@@ -170,7 +170,9 @@ The original dependency order for epic #634, with the current fixture command be
    with a local server under the headless compositor. A pass requires the main screen's "New thread" button in the
    accessibility tree within 60 s, a presented frame, clean exit and no startup errors, including `console.error`.
    The screenshot above LogBox's toast must match `packages/test-harness/e2e/goldens/t3code-main-screen.png` (#807).
-   On failure, the fixture reports the error and the last accessibility tree it saw. #641 tracks the main screen.
+   Run the fixture in the CI container image, whose Mesa and fonts match the golden. The comparison allows zero
+   differing pixels, and the golden is taken from the run's `screenshot-cropped.png`. If the button never appears,
+   the fixture reports the names in the last accessibility tree. #641 tracks the main screen.
    Hermes is built optimised in Debug configures (#814). `"main"` runs about 3.1 s after launch. The paired main
    screen shows 0–2 s later and is drawn within the five-second settle. With Hermes slow-debug checks, `"main"`
    takes about 90 s to run and the fixture fails.
