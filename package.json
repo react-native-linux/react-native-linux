@@ -6,16 +6,16 @@
       "packages/*"
     ],
     "catalog": {
-      "@types/node": "26.4.0",
+      "@types/node": "26.6.12",
       "@types/pngjs": "6.0.5",
-      "@vitest/coverage-v8": "4.1.11",
-      "jscpd": "5.1.1",
-      "knip": "6.34.0",
+      "@vitest/coverage-v8": "4.1.12",
+      "jscpd": "5.3.3",
+      "knip": "6.57.0",
       "pngjs": "7.0.0",
-      "react-native-platform-override": "0.84.0",
+      "react-native-platform-override": "0.84.1",
       "react-native-worklets": "0.13.1",
-      "typescript": "7.0.2",
-      "vitest": "4.1.11"
+      "typescript": "7.1.2",
+      "vitest": "4.1.12"
     }
   },
   "type": "module",
@@ -66,7 +66,7 @@
     "@react-native/codegen": "0.88.1",
     "@types/pngjs": "catalog:",
     "@vitest/coverage-v8": "catalog:",
-    "create-react-native-library": "0.63.0",
+    "create-react-native-library": "0.63.1",
     "jscpd": "catalog:",
     "knip": "catalog:",
     "pngjs": "catalog:",
