@@ -57,5 +57,5 @@ const report = renderOverrideReport(rows, baseVersion, vendoredVersion);
 if (!isCheck) {
   writeFileSync(reportPath, report);
 } else if (readFileSync(reportPath, "utf8") !== report) {
-  throw new Error("docs/override-report.md is stale; regenerate it with: pnpm override:report");
+  throw new Error("docs/override-report.md is stale; regenerate it with: bun run override:report");
 }

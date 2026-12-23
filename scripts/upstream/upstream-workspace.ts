@@ -79,8 +79,8 @@ const patchFileNameOf = (patchNumber: number, patchName: string): string =>
 const describeConflictPlaybook = (context: LibraryContext, patchFileName: string): readonly string[] => [
   `${describeLibraryPath(context.libraryName, UPSTREAM_DIRECTORY_NAME)} holds ${context.lock.tag} with the queue applied up to ${patchFileName}.`,
   "Resolve the conflict there, then run:",
-  `  pnpm upstream:patch ${context.libraryName} ${patchNameOf(patchFileName)}`,
-  `  pnpm upstream:bump ${context.libraryName} ${context.lock.tag}`,
+  `  bun run upstream:patch ${context.libraryName} ${patchNameOf(patchFileName)}`,
+  `  bun run upstream:bump ${context.libraryName} ${context.lock.tag}`,
 ];
 
 const cloneUpstream = (lock: UpstreamLock, directory: string, environment: UpstreamEnvironment): readonly string[] => {

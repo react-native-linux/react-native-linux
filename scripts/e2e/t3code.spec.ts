@@ -7,7 +7,7 @@ import {
   gradeWindowRun,
   installVariants,
   overlayInstallArguments,
-  overlayPackArguments,
+  overlayPackageDirectories,
   readPairingUrl,
   tailLines,
 } from "./t3code.ts";
@@ -177,18 +177,12 @@ describe("tailLines", () => {
   });
 });
 
-describe("overlayPackArguments", () => {
+describe("overlayPackageDirectories", () => {
   it("packs every overlay package the alias table names, and nothing else", () => {
-    expect(overlayPackArguments(packageAliases, "/build/t3code/overlays")).toStrictEqual([
-      "--filter",
-      "@react-native-linux/enriched-markdown",
-      "--filter",
-      "@react-native-linux/gesture-handler",
-      "--filter",
-      "@react-native-linux/reanimated",
-      "pack",
-      "--pack-destination",
-      "/build/t3code/overlays",
+    expect(overlayPackageDirectories(packageAliases, "/repository")).toStrictEqual([
+      "/repository/packages/enriched-markdown",
+      "/repository/packages/gesture-handler",
+      "/repository/packages/reanimated",
     ]);
   });
 });

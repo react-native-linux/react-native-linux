@@ -111,7 +111,7 @@ describe("the scaffolded sources and documentation", () => {
 
     expect(readme).toContain(`vendored at \`${TAG}\``);
     expect(readme).toContain("| Patch | What it changes | Deletion trigger |");
-    expect(readme).toContain("pnpm e2e --scenario");
+    expect(readme).toContain("bun run e2e --scenario");
   });
 
   it("tells the maintainer to register the metro alias and to unset private", () => {

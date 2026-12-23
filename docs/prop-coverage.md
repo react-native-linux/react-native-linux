@@ -1,8 +1,8 @@
 # Prop coverage
 
 Every prop the shipped components declare is in exactly one of three states — `implemented`, `deviating`
-or `not-implemented` — and a prop in none of them fails `pnpm prop-coverage:check`, which the `validate` job
-runs. This file is generated: edit `docs/prop-coverage.json` and run `pnpm prop-coverage:report`.
+or `not-implemented` — and a prop in none of them fails `bun run prop-coverage:check`, which the `validate` job
+runs. This file is generated: edit `docs/prop-coverage.json` and run `bun run prop-coverage:report`.
 
 ## How the list is derived
 

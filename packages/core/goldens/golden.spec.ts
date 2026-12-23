@@ -53,7 +53,7 @@ const decodePng = (filePath: string): { data: Uint8Array; height: number; width:
 };
 
 const buildMissingGoldenMessage = (goldenPath: string): string =>
-  `${goldenPath} does not exist. Regenerate it with "pnpm test:golden:update", review the image, then commit it.`;
+  `${goldenPath} does not exist. Regenerate it with "bun run test:golden:update", review the image, then commit it.`;
 
 /**
  * #82: a release build runs `hermesc -O` bytecode, not the source a development build runs, and
@@ -230,7 +230,7 @@ if (isWindowRigUnavailable) {
 }
 
 const buildMissingWindowGoldenMessage = (goldenPath: string): string =>
-  `${goldenPath} does not exist. Regenerate it with "pnpm test:golden:window:update", review the image, then commit it.`;
+  `${goldenPath} does not exist. Regenerate it with "bun run test:golden:window:update", review the image, then commit it.`;
 
 describe.skipIf(isWindowRigUnavailable)("window goldens", () => {
   it("renders every fixture through the window path", () => {

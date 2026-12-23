@@ -17,7 +17,7 @@ describe("describeManifestSchemaDrift", () => {
 
   it("reports drift when the on-disk contents differ from the rendered schema", () => {
     expect(describeManifestSchemaDrift("{}")).toBe(
-      "packages/cli/schemas/linux-bundle-manifest.schema.json is stale. Regenerate it with: pnpm manifest-schema:generate",
+      "packages/cli/schemas/linux-bundle-manifest.schema.json is stale. Regenerate it with: bun run manifest-schema:generate",
     );
   });
 

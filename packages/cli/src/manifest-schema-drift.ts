@@ -8,6 +8,6 @@ const renderManifestSchemaJson = (): string =>
 const describeManifestSchemaDrift = (onDiskContents: string | null): string | null =>
   onDiskContents === renderManifestSchemaJson()
     ? null
-    : "packages/cli/schemas/linux-bundle-manifest.schema.json is stale. Regenerate it with: pnpm manifest-schema:generate";
+    : "packages/cli/schemas/linux-bundle-manifest.schema.json is stale. Regenerate it with: bun run manifest-schema:generate";
 
 export { describeManifestSchemaDrift, renderManifestSchemaJson };

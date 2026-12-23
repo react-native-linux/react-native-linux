@@ -123,6 +123,6 @@ describe("react-native-keyboard-controller's linux bindings", () => {
       (match) => match.groups?.["name"],
     );
 
-    expect(Object.keys(bindings).toSorted()).toStrictEqual(fallbackExports.toSorted());
+    expect(new Set(Object.keys(bindings))).toStrictEqual(new Set(fallbackExports));
   });
 });

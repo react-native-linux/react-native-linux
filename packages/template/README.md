@@ -1,14 +1,14 @@
 # @react-native-linux/template
 
 The init template for a React Native application on Linux (#22). Our packages are not on npm yet
-(ADR-0001 §10), so an application installs them from the tarballs `pnpm pack:local` writes to `build/pack`
+(ADR-0001 §10), so an application installs them from the tarballs `bun run pack:local` writes to `build/pack`
 (#626), and runs the prebuilt `rnl_window` inside `@react-native-linux/core`.
 
 ```bash
 # in this repository, with a release build
 cmake --preset release && cmake --build build/release --target rnl_window
-pnpm --filter @react-native-linux/core vendor:fonts
-pnpm pack:local
+bun run --filter @react-native-linux/core vendor:fonts
+bun run pack:local
 
 # anywhere else
 npx @react-native-community/cli init MyApp --template file:///path/to/react-native-linux/packages/template --skip-install
@@ -32,7 +32,7 @@ runtime from, and its Babel plugin runs last in `.babelrc`, as worklets requires
 directive runs on the UI runtime through `scheduleOnUI`; the harness's `worklets-round-trip` e2e scenario proves it
 with this same Babel configuration.
 
-`pnpm test:fresh-project [build-directory]` is this whole flow as CI runs it in the `window` job (#57): it packs,
+`bun run test:fresh-project [build-directory]` is this whole flow as CI runs it in the `window` job (#57): it packs,
 initialises an app from this template outside the checkout, installs the tarballs, bundles, and renders the app's
 first screen with the packed `rnl_window` into `build/fresh-project/fresh-project.png`, which
 `packages/core/goldens/fresh-project.spec.ts` compares against the committed golden. `--update` writes the golden

@@ -1,22 +1,22 @@
 # Doctor
 
-`pnpm doctor` is a clean-machine preflight check. It looks at the running machine — not at the
+`bun run doctor` is a clean-machine preflight check. It looks at the running machine — not at the
 repository — and reports which of `docs/cpp-toolchain.md`'s prerequisites are present, which are
 missing, and the exact distro package to install for each one. It never builds, configures, or
 installs anything; every probe is a read-only inspection (`--version`, `--exists`, a directory
 listing, an environment variable read).
 
 ```bash
-pnpm doctor                 # every tier
-pnpm doctor --core          # just the hello_react baseline
-pnpm doctor --window        # + the Wayland/Vulkan/Skia stack rnl_window needs
-pnpm doctor --goldens       # + the weston/lavapipe window-golden rig
-pnpm doctor --coverage      # + llvm-cov/llvm-profdata for the C++ coverage gate
-pnpm doctor --json          # machine-readable report on stdout
-pnpm doctor --distro arch   # pin the remedy column instead of reading /etc/os-release
+bun run doctor                 # every tier
+bun run doctor --core          # just the hello_react baseline
+bun run doctor --window        # + the Wayland/Vulkan/Skia stack rnl_window needs
+bun run doctor --goldens       # + the weston/lavapipe window-golden rig
+bun run doctor --coverage      # + llvm-cov/llvm-profdata for the C++ coverage gate
+bun run doctor --json          # machine-readable report on stdout
+bun run doctor --distro arch   # pin the remedy column instead of reading /etc/os-release
 ```
 
-Tiers are additive when combined (`pnpm doctor --core --window`) and default to all four when no
+Tiers are additive when combined (`bun run doctor --core --window`) and default to all four when no
 tier flag is given. The command exits `0` only when every **required** check in the selected
 tiers passes. A missing check that has a documented fallback — Boost and glog, which
 `packages/core/CMakeLists.txt` fetches from source when `find_package` fails, and ccache and
@@ -55,5 +55,5 @@ window-golden rig itself uses — one detector, not two.
 the doctor's CLI entry point needs to import both the pure engine and `scripts/window-golden.ts`'s
 lavapipe detector, and this repo's oxlint config (`import/no-relative-parent-imports`) forbids any
 `../` import crossing a directory boundary, in either direction, without one. Wiring that dependency
-needs a `pnpm install`, which is out of scope here; moving the engine is a mechanical follow-up once
+needs a `bun install`, which is out of scope here; moving the engine is a mechanical follow-up once
 it lands.

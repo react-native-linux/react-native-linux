@@ -1,32 +1,49 @@
 {
   "name": "react-native-linux-monorepo",
   "private": true,
+  "workspaces": {
+    "packages": [
+      "packages/*"
+    ],
+    "catalog": {
+      "@types/node": "26.6.12",
+      "@types/pngjs": "6.0.5",
+      "@vitest/coverage-v8": "4.1.12",
+      "jscpd": "5.3.3",
+      "knip": "6.57.0",
+      "pngjs": "7.0.0",
+      "react-native-platform-override": "0.84.1",
+      "react-native-worklets": "0.13.1",
+      "typescript": "7.1.2",
+      "vitest": "4.1.12"
+    }
+  },
   "type": "module",
   "scripts": {
     "commitlint": "commitlint --from origin/main",
-    "codegen": "node scripts/codegen-core.ts",
-    "conformance": "pnpm test:golden && pnpm e2e",
+    "codegen": "bun scripts/codegen-core.ts",
+    "conformance": "bun run test:golden && bun run e2e",
     "cpd": "jscpd packages",
-    "create-package": "node scripts/create-package.ts",
+    "create-package": "bun scripts/create-package.ts",
     "deadcode": "knip",
-    "doctor": "node scripts/doctor.ts",
+    "doctor": "bun scripts/doctor.ts",
     "e2e": "node scripts/e2e.ts",
     "e2e:t3code": "node scripts/t3code-fixture.ts",
-    "format": "oxfmt .",
-    "format:check": "oxfmt --check .",
-    "format:cpp": "node scripts/format-cpp.ts",
-    "format:cpp:check": "node scripts/format-cpp.ts --check",
-    "lint": "oxlint --deny-warnings",
-    "dependency-floor:check": "node scripts/dependency-floor.ts",
-    "override:check": "node scripts/override-report.ts --check",
-    "override:report": "node scripts/override-report.ts",
+    "format": "bun fmt --no-script",
+    "format:check": "bun fmt --no-script --check",
+    "format:cpp": "bun scripts/format-cpp.ts",
+    "format:cpp:check": "bun scripts/format-cpp.ts --check",
+    "lint": "bun lint --no-script --type-aware --deny-warnings",
+    "dependency-floor:check": "bun scripts/dependency-floor.ts",
+    "override:check": "bun scripts/override-report.ts --check",
+    "override:report": "bun scripts/override-report.ts",
     "perf:electron": "node scripts/perf-electron.ts",
-    "manifest-schema:check": "node scripts/linux-bundle-manifest-schema.ts check",
-    "manifest-schema:generate": "node scripts/linux-bundle-manifest-schema.ts generate",
-    "focus-traversal:check": "node scripts/focus-traversal.ts",
-    "pack:local": "node scripts/pack-local.ts",
-    "prop-coverage:check": "node scripts/prop-coverage.ts check",
-    "prop-coverage:report": "node scripts/prop-coverage.ts report",
+    "manifest-schema:check": "bun scripts/linux-bundle-manifest-schema.ts check",
+    "manifest-schema:generate": "bun scripts/linux-bundle-manifest-schema.ts generate",
+    "focus-traversal:check": "bun scripts/focus-traversal.ts",
+    "pack:local": "bun scripts/pack-local.ts",
+    "prop-coverage:check": "bun scripts/prop-coverage.ts check",
+    "prop-coverage:report": "bun scripts/prop-coverage.ts report",
     "test": "vitest run --coverage",
     "test:golden": "vitest run packages/core/goldens",
     "test:golden:update": "RNL_UPDATE_GOLDENS=1 vitest run packages/core/goldens/golden.spec.ts",
@@ -35,13 +52,13 @@
     "test:golden:window:render": "node scripts/window-golden.ts",
     "test:golden:window:update": "RNL_UPDATE_GOLDENS=1 vitest run packages/core/goldens/golden.spec.ts -t \"through the window\"",
     "test:native": "cmake --preset test && cmake --build --preset test && ctest --preset test && node scripts/cpp-coverage.ts",
-    "ts": "tsc --noEmit",
-    "upstream:bump": "node scripts/upstream.ts bump",
-    "upstream:check": "node scripts/upstream.ts check",
-    "upstream:patch": "node scripts/upstream.ts patch",
-    "upstream:vendor": "node scripts/upstream.ts vendor",
-    "validate": "pnpm format:check && pnpm format:cpp:check && pnpm ts && pnpm lint && pnpm deadcode && pnpm cpd && pnpm test && pnpm manifest-schema:check && pnpm override:check && pnpm focus-traversal:check && pnpm validate:meta",
-    "validate:meta": "node scripts/validate-meta.ts"
+    "ts": "bun check --no-script",
+    "upstream:bump": "bun scripts/upstream.ts bump",
+    "upstream:check": "bun scripts/upstream.ts check",
+    "upstream:patch": "bun scripts/upstream.ts patch",
+    "upstream:vendor": "bun scripts/upstream.ts vendor",
+    "validate": "bun run format:check && bun run format:cpp:check && bun run ts && bun run lint && bun run deadcode && bun run cpd && bun run test && bun run manifest-schema:check && bun run override:check && bun run focus-traversal:check && bun run validate:meta",
+    "validate:meta": "bun scripts/validate-meta.ts"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.2",
@@ -49,10 +66,9 @@
     "@react-native/codegen": "0.88.1",
     "@types/pngjs": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "create-react-native-library": "0.63.1",
     "jscpd": "catalog:",
     "knip": "catalog:",
-    "oxfmt": "catalog:",
-    "oxlint": "catalog:",
     "pngjs": "catalog:",
     "react-native": "0.88.1",
     "react-native-platform-override": "catalog:",
@@ -61,7 +77,36 @@
     "vitest": "catalog:"
   },
   "engines": {
+    "bun": "1.5.0",
     "node": ">=22.12.0"
   },
-  "packageManager": "pnpm@11.25.0"
+  "packageManager": "bun@1.5.0",
+  "packageExtensions": {
+    "expo-constants@58": {
+      "peerDependenciesMeta": {
+        "expo": {
+          "optional": true
+        }
+      }
+    },
+    "expo-file-system@58": {
+      "peerDependenciesMeta": {
+        "expo": {
+          "optional": true
+        }
+      }
+    },
+    "react-native-keyboard-controller@1": {
+      "peerDependenciesMeta": {
+        "react-native-reanimated": {
+          "optional": true
+        }
+      }
+    }
+  },
+  "patchedDependencies": {
+    "react-native-worklets@0.13.1": "patches/react-native-worklets@0.13.1.patch",
+    "react-native@0.88.1": "patches/react-native@0.88.1.patch"
+  },
+  "trustedDependencies": []
 }

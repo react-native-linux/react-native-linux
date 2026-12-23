@@ -14,7 +14,7 @@ document only records what actually landed and why, not the survey.
   `'ios' | 'android' | 'macos' | 'windows' | 'web' | 'native'`, verified against `v0.87.1`; there is no `'linux'`
   member, so this patch is permanent, not a temporary shim to drop on the next upgrade). Ported from Flow to
   TypeScript; only the `LinuxPlatform` variant is kept (the iOS/Android/Windows/macOS/Web variant shapes are not
-  reproduced, since nothing in this repository consumes them and an unused export would fail `pnpm deadcode`).
+  reproduced, since nothing in this repository consumes them and an unused export would fail `bun run deadcode`).
 - `packages/core/src-linux/Libraries/Utilities/NativePlatformConstantsLinux.ts` — the TurboModule-shaped spec
   (`PlatformConstantsLinux`, `NativePlatformConstantsLinuxSpec`) that the native `PlatformConstants` module
   satisfies (#23). The host answers the React Native version it was compiled from and the kernel release, and
@@ -155,7 +155,7 @@ server that serves the bundle, #137 for the Babel plugin). At that point the smo
 `packages/core/e2e/reanimated-smoke.json` driving the bundled app — and the command is:
 
 ```bash
-pnpm e2e --scenario reanimated-smoke
+bun run e2e --scenario reanimated-smoke
 ```
 
 with the scenario's `expect` trace lines asserting the animated value progresses and its `frameBudget` recording
@@ -203,8 +203,7 @@ Two structural reasons this slice does not attempt it:
 
 ## Override tooling: react-native-platform-override
 
-**Version pinned:** `0.84.0` (published 2026-06-18, current `latest` — verified via `npm view
-react-native-platform-override version`). Added to the `catalog:` in `pnpm-workspace.yaml` and as a
+**Version pinned:** `0.84.1`. Added to the `catalog:` in the root `package.json` and as a
 `devDependency` of `packages/core`.
 
 **Hash algorithm, verified from source** (`packages/react-native-platform-override/src/Hash.ts` on
@@ -223,10 +222,10 @@ against the current `baseVersion` (`v0.88.1`), not left as placeholders.
 `upstream-view-configs.d.ts`, and `normalize-colors.d.ts`). The [override report](override-report.md) lists their
 full paths and owning issues; the manifest records each derived override's upstream file and hash.
 
-**Commands.** `pnpm override:check`, part of `pnpm validate`, runs `react-native-platform-override`'s
+**Commands.** `bun run override:check`, part of `bun run validate`, runs `react-native-platform-override`'s
 `validateManifest` against the *vendored* React Native tag (so a bump PR reports every override whose upstream file
 moved), requires every entry to name its issue, holds the count to the override budget (#86), and fails when
-`docs/override-report.md` is stale; `pnpm override:report` regenerates that report, which lists each override's
+`docs/override-report.md` is stale; `bun run override:report` regenerates that report, which lists each override's
 size against upstream and its age in React Native minors. The report pins Git's `myers` diff algorithm so local
 Git preferences cannot change the line counts checked by CI.
 
@@ -240,7 +239,7 @@ repository instead:
 
 ```bash
 mkdir -p ~/.cache/react-native-linux-tmp
-TMPDIR=~/.cache/react-native-linux-tmp pnpm override:check
+TMPDIR=~/.cache/react-native-linux-tmp bun run override:check
 ```
 
 When React Native is upgraded past `0.88.1`, run `react-native-platform-override upgrade` from `packages/core` to

@@ -1,6 +1,6 @@
 [files]
 extend-exclude = [
-  "pnpm-lock.yaml",
+  "bun.lock",
   "packages/*/patches/",
   "packages/*/upstream/",
   "packages/core/generated/",

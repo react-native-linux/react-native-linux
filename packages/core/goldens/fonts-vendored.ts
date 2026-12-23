@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-const VENDOR_COMMAND = "pnpm --filter @react-native-linux/core vendor:fonts";
+const VENDOR_COMMAND = "bun run --filter @react-native-linux/core vendor:fonts";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

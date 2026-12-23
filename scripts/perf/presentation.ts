@@ -20,7 +20,6 @@ const MEDIAN_FRACTION = 0.5;
 const PERCENTILE_95_FRACTION = 0.95;
 const ONE_BASED_RANK = 1;
 const NO_SAMPLES = 0;
-const FIRST_INDEX = 0;
 
 /** An interval this much longer than one refresh period means at least one deadline passed without a new frame. */
 const LATE_INTERVAL_FACTOR = 1.5;
@@ -104,6 +103,6 @@ const summarizeFramePacing = (log: PresentationLog, phase: Phase, refreshNanosec
 };
 
 const findFirstPresentedAfter = (log: PresentationLog, nanoseconds: number): number | null =>
-  log.presentedNanoseconds.filter((presented) => presented >= nanoseconds).at(FIRST_INDEX) ?? null;
+  log.presentedNanoseconds.find((presented) => presented >= nanoseconds) ?? null;
 
 export { findFirstPresentedAfter, parsePresentationLog, summarizeFramePacing };

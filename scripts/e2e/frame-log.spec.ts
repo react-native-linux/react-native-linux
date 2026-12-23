@@ -245,12 +245,12 @@ describe("findFrameBudgetFailures hang budget", () => {
   });
 });
 
+const frameLogOf = (...journalLines: readonly string[]): string =>
+  [...journalLines, healthySummary, healthyJournalSummary, ""].join("\n");
+
 describe("findInputTraceFailures", () => {
   const inputFrameLine = '{"journal":true,"dirtyToPresentNs":11000000,"inputEvents":2,"hang":false}';
   const noInputFrameLine = '{"journal":true,"dirtyToPresentNs":11000000,"hang":false}';
-
-  const frameLogOf = (...journalLines: readonly string[]): string =>
-    [...journalLines, healthySummary, healthyJournalSummary, ""].join("\n");
 
   it("asks nothing when the scenario does not opt in", () => {
     expect(findInputTraceFailures("", false, FRAME_LOG_PATH)).toEqual([]);

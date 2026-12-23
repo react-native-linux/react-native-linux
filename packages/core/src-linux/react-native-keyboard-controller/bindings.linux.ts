@@ -1,5 +1,5 @@
 import { Dimensions, TextInput } from "react-native";
-import type { EmitterSubscription } from "react-native";
+import type { EventSubscription } from "react-native";
 
 interface WindowSize {
   readonly height: number;
@@ -8,7 +8,7 @@ interface WindowSize {
 
 const doNothing = (): null => null;
 
-const subscriptionThatNeverFires = (): Pick<EmitterSubscription, "remove"> => ({ remove: doNothing });
+const subscriptionThatNeverFires = (): Pick<EventSubscription, "remove"> => ({ remove: doNothing });
 
 const KeyboardControllerNative = {
   addListener: doNothing,
@@ -31,7 +31,7 @@ const KeyboardEvents = { addListener: subscriptionThatNeverFires };
 const layoutSynchronizedListeners = new Set<() => void>();
 
 const FocusedInputEvents = {
-  addListener: (name: string, listener: () => void): Pick<EmitterSubscription, "remove"> => {
+  addListener: (name: string, listener: () => void): Pick<EventSubscription, "remove"> => {
     if (name !== "layoutDidSynchronize") {
       return subscriptionThatNeverFires();
     }
@@ -45,7 +45,7 @@ const FocusedInputEvents = {
 };
 
 const WindowDimensionsEvents = {
-  addListener: (_name: "windowDidResize", listener: (size: WindowSize) => void): Pick<EmitterSubscription, "remove"> =>
+  addListener: (_name: "windowDidResize", listener: (size: WindowSize) => void): Pick<EventSubscription, "remove"> =>
     Dimensions.addEventListener("change", ({ window }: { window: WindowSize }) => {
       listener({ height: window.height, width: window.width });
     }),

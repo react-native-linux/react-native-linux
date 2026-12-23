@@ -160,6 +160,8 @@ const renderCode = (node: MarkdownNode, context: RenderContext): React.ReactNode
 
 /** One block; a list item or a quote renders the blocks inside it through here again. */
 const renderBlock = (node: MarkdownNode, context: RenderContext): React.ReactNode => {
+  // Recurses into renderBlock, so at module scope one of the two would be used before it is defined.
+  // eslint-disable-next-line unicorn/consistent-function-scoping
   const renderChildren: RenderChildren = (nodes, childContext) =>
     nodes.map((child, index) => <View key={String(index)}>{renderBlock(child, childContext)}</View>);
 

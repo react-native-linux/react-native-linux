@@ -39,7 +39,7 @@ const runCheck = (): void => {
   const problems = [...findLedgerProblems(components, ledger, buildProofCorpus())];
 
   if (renderPropCoverage(components, ledger) !== readRepositoryFile(REPORT_PATH)) {
-    problems.push(`${REPORT_PATH} is stale. Regenerate it with: pnpm prop-coverage:report`);
+    problems.push(`${REPORT_PATH} is stale. Regenerate it with: bun run prop-coverage:report`);
   }
 
   if (problems.length === NO_PROBLEMS) {

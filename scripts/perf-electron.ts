@@ -12,7 +12,7 @@ import { runApp } from "./perf-session.ts";
  * #642: T3 Code's Electron build on one fixed workload in a private headless cage at a set refresh rate, measured
  * from the compositor's presentation events and /proc. From a T3 Code checkout that has run `vp run build:desktop`,
  * with rnl_inject built in build/dev:
- *   pnpm perf:electron --t3code <checkout> [--refresh-hz 120] [--renderer software|llvmpipe|gpu]
+ *   bun run perf:electron --t3code <checkout> [--refresh-hz 120] [--renderer software|llvmpipe|gpu]
  *     [--electron-arguments="<more Chromium switches>"]
  * See docs/research/t3code-electron-baseline.md for the method and the checked-in numbers.
  */

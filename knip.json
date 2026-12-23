@@ -4,7 +4,7 @@
     ".": {
       "entry": ["scripts/codegen-spec.ts"],
       "project": ["*.ts", "scripts/**/*.ts"],
-      "ignoreBinaries": ["cmake", "ctest", "dbus-daemon", "ldd", "readelf"],
+      "ignoreBinaries": ["cmake", "ctest", "dbus-daemon", "jq", "ldd", "readelf"],
       "ignoreDependencies": ["react-native", "react-native-worklets"]
     },
     "packages/*": {

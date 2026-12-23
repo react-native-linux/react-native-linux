@@ -32,6 +32,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install build prerequisites
         run: |
@@ -56,17 +58,26 @@ jobs:
             pkg-config \
             python3
 
-      - name: Enable corepack
-        run: corepack enable
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
 
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24
-          cache: pnpm
+          node-version-file: .nvmrc
+
+      - name: Restore Bun's install cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       # The newest release of the minor after the vendored one, or its newest release candidate if it has no release
       # yet. Nightlies are skipped: they have no git tag to vendor.
@@ -116,4 +127,4 @@ jobs:
 
       - name: Compare golden images
         if: steps.next.outputs.tag != ''
-        run: pnpm test:golden
+        run: bun run test:golden

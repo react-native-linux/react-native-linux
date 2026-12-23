@@ -10,7 +10,7 @@ type RequiredField = {
 
 /**
  * Every field SDK 58's `NativeConstants` declares required, kept complete by the type check: a field upstream adds
- * fails `pnpm ts` until it is listed here, and the `expo-constants` e2e then prints and asserts its value. `name`
+ * fails `bun run ts` until it is listed here, and the `expo-constants` e2e then prints and asserts its value. `name`
  * is left out because upstream's own `Constants.ts` strips it from the object it exports, on every platform.
  */
 const requiredConstantsSurface: Readonly<Record<Exclude<RequiredField, "name">, true>> = {

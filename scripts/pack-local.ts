@@ -1,6 +1,7 @@
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { argv } from "node:process";
 import { execFileSync } from "node:child_process";
+import { packPackage } from "./pack-local/pack-package.ts";
 import path from "node:path";
 import { planCoreBinary } from "./pack-local/core-binary-plan.ts";
 import { shippedLibraries } from "@react-native-linux/cli/dependency-floor.ts";
@@ -34,7 +35,9 @@ const plan = planCoreBinary({
 });
 
 rmSync(path.join(cliDirectory, "dist"), { force: true, recursive: true });
-execFileSync("pnpm", ["exec", "tsc", "-p", path.join(cliDirectory, "tsconfig.pack.json")], { stdio: "inherit" });
+execFileSync("bun", ["x", "--no-install", "tsc", "-p", path.join(cliDirectory, "tsconfig.pack.json")], {
+  stdio: "inherit",
+});
 
 rmSync(binDirectory, { force: true, recursive: true });
 mkdirSync(binDirectory, { recursive: true });
@@ -47,5 +50,5 @@ writeFileSync(path.join(binDirectory, "portable.marker"), "");
 rmSync(packDirectory, { force: true, recursive: true });
 
 for (const packageDirectory of [cliDirectory, coreDirectory]) {
-  execFileSync("pnpm", ["pack", "--pack-destination", packDirectory], { cwd: packageDirectory, stdio: "inherit" });
+  packPackage(packageDirectory, path.join(repositoryRoot, "LICENSE"), packDirectory);
 }

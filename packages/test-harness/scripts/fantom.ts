@@ -137,7 +137,7 @@ const fantomConfig = (testPath: string): typeof harnessMetroConfig => {
           resolve(context, specifier, platform),
         );
 
-        if (resolution.type !== "sourceFile" || !resolution.filePath.startsWith(vendoredReactNative)) {
+        if (resolution.type !== "sourceFile" || !String(resolution.filePath).startsWith(vendoredReactNative)) {
           return resolution;
         }
 

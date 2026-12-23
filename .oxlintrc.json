@@ -1,5 +1,4 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["eslint", "typescript", "react", "unicorn", "import", "promise", "jsx-a11y", "node", "oxc"],
   "categories": {
     "correctness": "error",
@@ -54,6 +53,19 @@
       }
     ],
     "react/react-in-jsx-scope": "off",
+    "typescript/dot-notation": ["error", { "allowIndexSignaturePropertyAccess": true }],
+    "typescript/consistent-return": "off",
+    "typescript/no-confusing-void-expression": "off",
+    "typescript/no-misused-promises": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-unsafe-argument": "off",
+    "typescript/no-unsafe-assignment": "off",
+    "typescript/no-unsafe-call": "off",
+    "typescript/no-unsafe-member-access": "off",
+    "typescript/no-unsafe-return": "off",
+    "typescript/prefer-readonly-parameter-types": "off",
+    "typescript/promise-function-async": "off",
+    "typescript/strict-void-return": "off",
     "unicorn/no-null": "off"
   },
   "overrides": [

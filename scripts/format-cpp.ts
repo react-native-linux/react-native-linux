@@ -27,7 +27,7 @@ const exitCode = runFormatCpp(
         return null;
       }
 
-      return versionCheck.stdout.match(versionPattern)?.groups?.["version"] ?? null;
+      return versionPattern.exec(versionCheck.stdout)?.groups?.["version"] ?? null;
     },
     report: (message) => {
       process.stdout.write(`${message}\n`);

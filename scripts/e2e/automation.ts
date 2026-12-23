@@ -237,7 +237,7 @@ const gradeMarkTestPassed = async (socketPath: string, inputs: AutomationInputs)
 const describeHangFailure = (answer: AutomationAnswer): string =>
   answer.failure === null
     ? `HangForTesting answered inside ${String(HANG_TIMEOUT_MS)}ms, so it never blocked`
-    : `HangForTesting failed instead of blocking: ${String(answer.failure)}`;
+    : `HangForTesting failed instead of blocking: ${answer.failure}`;
 
 const describeScreenshotFailure = (answer: AutomationAnswer, screenshotPath: string): readonly string[] => {
   if (answer.result === null) {

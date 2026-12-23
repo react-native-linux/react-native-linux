@@ -101,7 +101,9 @@ describe("T3 Code's rows in the ledger (#635)", () => {
 
       const owner = "issue" in row ? `#${row.issue}` : `\`${row.test}\``;
 
-      return owners.includes(owner) && ledgerStatesByStatus.get(status)?.includes(row.state) ? [] : [packageName];
+      return owners.includes(owner) && ledgerStatesByStatus.get(status)?.includes(row.state) === true
+        ? []
+        : [packageName];
     });
 
     expect(disagreements).toStrictEqual([]);

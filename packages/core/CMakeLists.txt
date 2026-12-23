@@ -416,7 +416,7 @@ add_library(yoga ALIAS yogacore)
 # ---------------------------------------------------------------------------
 # react_codegen_rncore
 #
-# The core codegen artifacts, produced by `pnpm codegen` and checked in under packages/core/generated. The
+# The core codegen artifacts, produced by `bun run codegen` and checked in under packages/core/generated. The
 # library upstream generates is called FBReactNativeSpec; the CMake target keeps the older `rncore` name because
 # GenerateModuleJniH.js does that rename, and every ReactCommon and ReactCxxPlatform CMakeLists in this graph
 # links the old name. One include root carries both spellings the sources expect:
@@ -439,7 +439,7 @@ add_library(yoga ALIAS yogacore)
 set(RNL_CODEGEN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/generated)
 
 if(NOT EXISTS ${RNL_CODEGEN_DIR}/FBReactNativeSpec/FBReactNativeSpecJSI.h)
-    message(FATAL_ERROR "Core codegen artifacts are missing. Run: pnpm codegen")
+    message(FATAL_ERROR "Core codegen artifacts are missing. Run: bun run codegen")
 endif()
 
 file(GLOB RNL_CODEGEN_SOURCES CONFIGURE_DEPENDS
@@ -1471,7 +1471,7 @@ endif()
 set(RNL_WORKLETS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../node_modules/react-native-worklets)
 
 if(NOT EXISTS ${RNL_WORKLETS_DIR}/Common/cpp/worklets)
-    message(FATAL_ERROR "react-native-worklets is not installed. Run: pnpm install")
+    message(FATAL_ERROR "react-native-worklets is not installed. Run: bun install")
 endif()
 
 file(READ ${RNL_WORKLETS_DIR}/package.json RNL_WORKLETS_PACKAGE_JSON)
