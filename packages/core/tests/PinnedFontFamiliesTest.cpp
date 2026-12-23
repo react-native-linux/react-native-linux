@@ -29,7 +29,7 @@ TEST(PinnedFontFamiliesTest, OneMissingFamilyNamesItAndTheVendorCommand) {
     EXPECT_NE(message->find("\"Noto Color Emoji\""), std::string::npos);
     EXPECT_EQ(message->find("\"Noto Sans\""), std::string::npos);
     EXPECT_NE(message->find("scripts/fonts.lock.json"), std::string::npos);
-    EXPECT_NE(message->find("pnpm --filter @react-native-linux/core vendor:fonts"), std::string::npos);
+    EXPECT_NE(message->find("bun run --filter @react-native-linux/core vendor:fonts"), std::string::npos);
 }
 
 TEST(PinnedFontFamiliesTest, EveryMissingFamilyIsNamed) {

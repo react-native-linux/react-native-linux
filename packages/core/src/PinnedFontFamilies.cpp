@@ -29,7 +29,7 @@ std::optional<std::string> pinnedFontFamiliesFatalMessage(const std::vector<Pinn
         message << "\"" << missingFamilies[index] << "\"";
     }
 
-    message << "; run \"pnpm --filter @react-native-linux/core vendor:fonts\" and retry";
+    message << "; run \"bun run --filter @react-native-linux/core vendor:fonts\" and retry";
 
     return message.str();
 }
