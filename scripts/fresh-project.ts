@@ -121,7 +121,7 @@ try {
     scratchDirectory,
   );
   run(
-    "bun",
+    "pnpm",
     [
       "add",
       "-D",
@@ -130,7 +130,7 @@ try {
     ],
     applicationDirectory,
   );
-  run("bun", ["run", "bundle:linux"], applicationDirectory);
+  run("pnpm", ["bundle:linux"], applicationDirectory);
   await renderApplication(applicationDirectory);
 } finally {
   rmSync(scratchDirectory, { force: true, recursive: true });

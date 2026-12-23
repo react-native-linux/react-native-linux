@@ -976,6 +976,9 @@ jobs:
       - name: Run the fresh-project smoke test
         run: |
           set -euo pipefail
+          # The template tells its users to run pnpm, so the test installs and bundles with it too.
+          corepack enable pnpm
+          (cd "$RUNNER_TEMP" && corepack prepare pnpm@11.25.0 --activate)
           bun run test:fresh-project build/dev 2>&1 | tee build/fresh-project.log
           bunx --no-install vitest run packages/core/goldens/fresh-project.spec.ts 2>&1 | tee -a build/fresh-project.log
 

@@ -21,8 +21,12 @@ const runPnpm = (pnpmArguments: readonly string[], directory: string): string | 
 const installOverlays = (repositoryRoot: string, overlayDirectory: string, checkout: string): string | null => {
   rmSync(overlayDirectory, { force: true, recursive: true });
 
-  for (const packageDirectory of overlayPackageDirectories(packageAliases, repositoryRoot)) {
-    packPackage(packageDirectory, path.join(repositoryRoot, "LICENSE"), overlayDirectory);
+  try {
+    for (const packageDirectory of overlayPackageDirectories(packageAliases, repositoryRoot)) {
+      packPackage(packageDirectory, path.join(repositoryRoot, "LICENSE"), overlayDirectory);
+    }
+  } catch (error) {
+    return String(error);
   }
 
   return (

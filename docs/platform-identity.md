@@ -203,8 +203,7 @@ Two structural reasons this slice does not attempt it:
 
 ## Override tooling: react-native-platform-override
 
-**Version pinned:** `0.84.0` (published 2026-06-18, current `latest` — verified via `npm view
-react-native-platform-override version`). Added to the `catalog:` in the root `package.json` and as a
+**Version pinned:** `0.84.1`. Added to the `catalog:` in the root `package.json` and as a
 `devDependency` of `packages/core`.
 
 **Hash algorithm, verified from source** (`packages/react-native-platform-override/src/Hash.ts` on

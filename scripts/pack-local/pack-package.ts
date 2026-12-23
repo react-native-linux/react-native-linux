@@ -1,6 +1,16 @@
-import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { tmpdir } from "node:os";
 
 const publishedManifest = (manifest: string): string => {
   const fields: unknown = JSON.parse(manifest);
@@ -14,37 +24,36 @@ const publishedManifest = (manifest: string): string => {
   return JSON.stringify(Object.assign(rest, publishConfig));
 };
 
-/** Copies the repository's license beside a package that has none; answers the files to remove again. */
-const addLicense = (packageDirectory: string, licensePath: string): readonly string[] => {
-  const packageLicensePath = path.join(packageDirectory, "LICENSE");
+/** Applies `publishConfig` to an unpacked package and adds the repository's license when it has none. */
+const completePackage = (unpackedDirectory: string, repositoryLicensePath: string): void => {
+  const manifestPath = path.join(unpackedDirectory, "package.json");
+  const licensePath = path.join(unpackedDirectory, "LICENSE");
 
-  if (existsSync(packageLicensePath)) {
-    return [];
+  writeFileSync(manifestPath, publishedManifest(readFileSync(manifestPath, "utf8")));
+
+  if (!existsSync(licensePath)) {
+    copyFileSync(repositoryLicensePath, licensePath);
   }
-
-  copyFileSync(licensePath, packageLicensePath);
-
-  return [packageLicensePath];
 };
 
 /**
  * `bun pm pack` ignores `publishConfig` and leaves the repository's license out of a workspace package, so both are put
- * in place for the pack and taken back after it.
+ * into the unpacked archive. The package itself is never touched, so an interrupted pack leaves the checkout as it was.
  */
 const packPackage = (packageDirectory: string, licensePath: string, destination: string): void => {
-  const manifestPath = path.join(packageDirectory, "package.json");
-  const manifest = readFileSync(manifestPath, "utf8");
-  const addedFiles = addLicense(packageDirectory, licensePath);
+  const scratchDirectory = mkdtempSync(path.join(tmpdir(), "rnl-pack-package-"));
 
   try {
-    writeFileSync(manifestPath, publishedManifest(manifest));
-    execFileSync("bun", ["pm", "pack", "--destination", destination], { cwd: packageDirectory, stdio: "inherit" });
-  } finally {
-    writeFileSync(manifestPath, manifest);
+    execFileSync("bun", ["pm", "pack", "--destination", scratchDirectory], { cwd: packageDirectory, stdio: "pipe" });
+    mkdirSync(destination, { recursive: true });
 
-    for (const addedFile of addedFiles) {
-      rmSync(addedFile);
+    for (const archive of readdirSync(scratchDirectory)) {
+      execFileSync("tar", ["-xzf", archive], { cwd: scratchDirectory });
+      completePackage(path.join(scratchDirectory, "package"), licensePath);
+      execFileSync("tar", ["-czf", path.join(destination, archive), "package"], { cwd: scratchDirectory });
     }
+  } finally {
+    rmSync(scratchDirectory, { force: true, recursive: true });
   }
 };
 
