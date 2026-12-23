@@ -54,7 +54,7 @@ describe("createPackage", () => {
     const { environment } = createRecordingEnvironment([]);
 
     expect(createPackage(ARGUMENTS, REPOSITORY_ROOT, environment).messages).toContain(
-      "  pnpm upstream:bump reanimated 3.19.0",
+      "  bun run upstream:bump reanimated 3.19.0",
     );
   });
 

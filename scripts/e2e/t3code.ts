@@ -82,16 +82,11 @@ const gradeWindowRun = (run: WindowRun): readonly string[] => {
   ];
 };
 
-/** The pnpm arguments that pack each overlay package the platform's Metro alias table names into `destination`. */
-const overlayPackArguments = (
+/** The directory of each overlay package the platform's Metro alias table names. */
+const overlayPackageDirectories = (
   aliases: readonly { readonly linux: string }[],
-  destination: string,
-): readonly string[] => [
-  ...aliases.flatMap(({ linux }) => ["--filter", linux]),
-  "pack",
-  "--pack-destination",
-  destination,
-];
+  repositoryRoot: string,
+): readonly string[] => aliases.map(({ linux }) => path.join(repositoryRoot, "packages", path.basename(linux)));
 
 /**
  * Why the fixture refuses to modify `checkout`, or null when its real path lies inside `fixtureDirectory`. Adding the
@@ -151,7 +146,7 @@ export {
   gradeWindowRun,
   installVariants,
   overlayInstallArguments,
-  overlayPackArguments,
+  overlayPackageDirectories,
   readPairingUrl,
   tailLines,
 };

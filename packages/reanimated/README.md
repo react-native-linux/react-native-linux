@@ -4,13 +4,13 @@ The Linux overlay of https://github.com/software-mansion/react-native-reanimated
 
 ## Layout
 
-- `upstream/` — the vendored tree at the locked tag with the patch queue applied. Checked in, so `pnpm install`
+- `upstream/` — the vendored tree at the locked tag with the patch queue applied. Checked in, so `bun install`
   needs no network, and generated: change it through the commands below, never by hand.
 - `patches/` — our deviations from upstream, applied in numeric order.
 - `linux/` — our native Linux sources; see `linux/README.md`.
 - `src/` — our own JavaScript, when a patch is not the right shape for it. Absent until something needs it:
   the package exports the vendored entry directly, so our typecheck and coverage never reach upstream's sources.
-- `e2e/` — conformance scenarios, discovered by `pnpm e2e`.
+- `e2e/` — conformance scenarios, discovered by `bun run e2e`.
 
 ## Upstream
 
@@ -26,14 +26,14 @@ declares `react-native-worklets` a peer, so an app's own copy is the one its bun
 shared C++ that `@react-native-linux/core` compiles as `rnl_reanimated` (#139; *react-native-reanimated* in
 `docs/cpp-toolchain.md`). `scripts/` is there because `src` imports `scripts/validate-worklets-version.js`, which the
 package exports. `react-native-worklets` is a sibling package in the same monorepo but releases under its
-own `worklets-<version>` tags, and `upstream.lock.json` holds exactly one tag. Its one JavaScript patch is a pnpm
+own `worklets-<version>` tags, and `upstream.lock.json` holds exactly one tag. Its one JavaScript patch is a Bun
 `patchedDependencies` entry (#671, see *react-native-worklets* in `docs/cpp-toolchain.md`); it becomes
 `packages/worklets` only if it needs a patch queue of its own.
 
 ```bash
-pnpm upstream:bump reanimated <tag>       # re-vendor at a new tag and replay the patch queue
-pnpm upstream:patch reanimated <name>     # capture the current edits to upstream/ as the next patch
-pnpm upstream:check reanimated            # prove the vendored tree still matches tag plus queue
+bun run upstream:bump reanimated <tag>       # re-vendor at a new tag and replay the patch queue
+bun run upstream:patch reanimated <name>     # capture the current edits to upstream/ as the next patch
+bun run upstream:check reanimated            # prove the vendored tree still matches tag plus queue
 ```
 
 ## Patches
@@ -51,7 +51,7 @@ accident. A patch that upstream merges is deleted on the bump that first contain
 ## Conformance
 
 Scenarios live in `e2e/*.json`, run against a real bundle under the headless compositor by
-`pnpm e2e --scenario <scenario name>`, and grade against `e2e/goldens` and `test-bundles` of this package.
+`bun run e2e --scenario <scenario name>`, and grade against `e2e/goldens` and `test-bundles` of this package.
 
 ## Before the first release
 

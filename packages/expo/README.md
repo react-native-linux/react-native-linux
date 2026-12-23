@@ -31,4 +31,4 @@ Bundle an Expo app with `expo/metro-config`, which installs Expo's `ReadableStre
 `FormData` request bodies (#687).
 
 `src/` holds each module's required-field list, typed against upstream's declarations. `test-bundles/` and `e2e/`
-are the scenarios `pnpm e2e` discovers; each installs the real upstream package.
+are the scenarios `bun run e2e` discovers; each installs the real upstream package.

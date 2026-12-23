@@ -17,7 +17,7 @@ Not when it compiles. All four of these hold first:
 2. **The patch queue is small and each patch has a reason.** A queue of thirty patches says the
    integration is still being discovered. A queue of three, each with a one-line rationale in the
    package README, is a proposal.
-3. **`pnpm upstream:check` is green against the library's current release**, not a tag from six
+3. **`bun run upstream:check` is green against the library's current release**, not a tag from six
    months ago. Asking a maintainer to adopt work against a stale base wastes their afternoon.
 4. **The conformance kit passes** — see [package-template.md](package-template.md). It is the
    evidence that replaces "trust us".
@@ -51,7 +51,7 @@ fallback on "this platform has no native Worklets module" rather than on `Platfo
 A package shrinks as upstream adopts pieces. Three outcomes, in order of preference:
 
 - **Upstream takes the seam.** The corresponding patch is deleted from the queue on the next
-  `pnpm upstream:bump`, and the package README records which release absorbed it. This is the goal:
+  `bun run upstream:bump`, and the package README records which release absorbed it. This is the goal:
   the package tends towards a thin `linux/` directory plus a lock file.
 - **Upstream takes nothing, and the library keeps moving.** The package stays, the queue is
   rebased on every release by the pipeline, and the drift gate tells us the day a rebase stops being

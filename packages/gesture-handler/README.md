@@ -6,9 +6,9 @@ version T3 Code pins (#634).
 ## Layout
 
 - `upstream/`: the vendored tree at the locked tag, with the patch queue applied. It is checked in and generated:
-  change it through `pnpm upstream:*`, never by hand.
+  change it through `bun run upstream:*`, never by hand.
 - `patches/`: our deviations from upstream, applied in numeric order.
-- `test-bundles/`, `e2e/`: the conformance scenarios `pnpm e2e` discovers. A `.tsx` bundle is a React application
+- `test-bundles/`, `e2e/`: the conformance scenarios `bun run e2e` discovers. A `.tsx` bundle is a React application
   entry, which the e2e driver builds with Metro through the harness app's config before it runs.
 
 ## How Linux runs gestures
@@ -110,9 +110,9 @@ inner double tap succeeds.
 | Sparse paths | `packages/react-native-gesture-handler/src` |
 
 ```bash
-pnpm upstream:bump gesture-handler <tag>       # re-vendor at a new tag and replay the patch queue
-pnpm upstream:patch gesture-handler <name>     # capture the current edits to upstream/ as the next patch
-pnpm upstream:check gesture-handler            # prove the vendored tree still matches tag plus queue
+bun run upstream:bump gesture-handler <tag>       # re-vendor at a new tag and replay the patch queue
+bun run upstream:patch gesture-handler <name>     # capture the current edits to upstream/ as the next patch
+bun run upstream:check gesture-handler            # prove the vendored tree still matches tag plus queue
 ```
 
 ## Patches

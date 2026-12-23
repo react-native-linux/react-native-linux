@@ -78,8 +78,8 @@ it("stops on the patch that does not apply and leaves a tree the user can fix", 
   expect(result.exitCode).toBe(FAILURE_EXIT_CODE);
   expect(joined(result)).toContain("0001-linux-greeting.patch does not apply to v3:");
   expect(result.messages).toContain("Resolve the conflict there, then run:");
-  expect(result.messages).toContain("  pnpm upstream:patch widget linux-greeting");
-  expect(result.messages).toContain("  pnpm upstream:bump widget v3");
+  expect(result.messages).toContain("  bun run upstream:patch widget linux-greeting");
+  expect(result.messages).toContain("  bun run upstream:bump widget v3");
   expect(readLockFile()).toContain('"tag": "v3"');
   expect(readTree(fixture, GREETING_PATH)).toContain(GREETING_V3.trim());
 });
@@ -144,7 +144,7 @@ it("rejects a patch name that is not lowercase kebab case", () => {
 it("requires a vendored tree before capturing a patch", () => {
   expect(runCommand(fixture, ["patch", LIBRARY_NAME, "linux-entry"])).toStrictEqual({
     exitCode: FAILURE_EXIT_CODE,
-    messages: ["packages/widget/upstream is missing; run pnpm upstream:vendor widget first"],
+    messages: ["packages/widget/upstream is missing; run bun run upstream:vendor widget first"],
   });
 });
 

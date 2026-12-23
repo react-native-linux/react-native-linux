@@ -41,7 +41,7 @@ const writeScaffold = (
       `created ${libraryPathOf(request.libraryName)} for ${request.repo} at ${request.tag}`,
       ...files.map((file) => `  ${libraryPathOf(request.libraryName)}/${file.relativePath}`),
       "vendor the locked tag next:",
-      `  pnpm upstream:bump ${request.libraryName} ${request.tag}`,
+      `  bun run upstream:bump ${request.libraryName} ${request.tag}`,
     ],
   };
 };

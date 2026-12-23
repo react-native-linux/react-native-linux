@@ -34,9 +34,7 @@ const resolveLinuxPlatformConstants = (nativeModule: NativePlatformConstantsLinu
 let cachedLinuxPlatformConstants: PlatformConstantsLinux | null = null;
 
 const readLinuxPlatformConstants = (): PlatformConstantsLinux => {
-  if (cachedLinuxPlatformConstants === null) {
-    cachedLinuxPlatformConstants = resolveLinuxPlatformConstants(readNativePlatformConstantsLinux());
-  }
+  cachedLinuxPlatformConstants ??= resolveLinuxPlatformConstants(readNativePlatformConstantsLinux());
 
   return cachedLinuxPlatformConstants;
 };

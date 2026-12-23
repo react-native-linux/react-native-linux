@@ -1142,7 +1142,7 @@ The pin is split because the rust-skia release ships archives without headers:
 
 Both live in `scripts/skia.lock.json` and are fetched by `scripts/vendor-skia.ts` into `third_party/skia`, which
 verifies the sha256 before extracting and writes a stamp so a re-run is a no-op. Re-pinning is an edit to the lock
-file followed by `pnpm --filter @react-native-linux/core vendor:skia`.
+file followed by `bun run --filter @react-native-linux/core vendor:skia`.
 
 **Tracked risk.** ADR-0001 already records that Skia has no ABI and no releases; this adds a second-hand build to
 that. The archive is produced by a Rust binding project for its own consumption, on its own schedule, from a fork
@@ -1170,7 +1170,7 @@ depend on a third party's release cadence.
 The Hermes tag is derived, never hardcoded: `hermes-v${HERMES_VERSION_NAME}`. `sdks/.hermesversion` was removed
 upstream and must not be used. The Hermes CMake library target is `hermesvm`, not `libhermes`.
 
-Re-vendoring on a React Native bump: edit `tag` in `scripts/vendor.lock.json`, run `pnpm --filter @react-native-linux/core vendor`,
+Re-vendoring on a React Native bump: edit `tag` in `scripts/vendor.lock.json`, run `bun run --filter @react-native-linux/core vendor`,
 reconfigure. The script re-clones when the pin changes and is a no-op when it has not.
 
 That reconfigure is also the bump gate for *Upstream animated tests* below: `UpstreamTestDriftOracleTest` (#230)
@@ -1187,7 +1187,7 @@ same `@react-native/codegen` entry points the upstream executor calls and writes
 `packages/core/generated`, which is checked in.
 
 ```bash
-pnpm codegen   # node scripts/codegen-core.ts
+bun run codegen   # node scripts/codegen-core.ts
 ```
 
 It reads every platform-agnostic spec file under `third_party/react-native/packages/react-native/src` — the
@@ -1245,7 +1245,7 @@ any template.
 
 `codegen.lock.json` records the codegen package version and the sha256 of every input, so a generation that
 predates a React Native bump is detectable without rerunning the generator. The `validate` CI job runs
-`pnpm codegen` and fails on any diff under `packages/core/generated`; that is issue #85's determinism gate.
+`bun run codegen` and fails on any diff under `packages/core/generated`; that is issue #85's determinism gate.
 
 Third-party library module specs are generated per autolinked library by `scripts/autolink.ts`; see
 *Autolinking* below. Deliberately not generated yet: third-party component specs, the
@@ -1330,7 +1330,7 @@ error-stack symbolication.
 
 `rnl_worklets` compiles react-native-worklets' shared C++ (`Common/cpp/worklets`, 49 translation units at `0.13.1`)
 from the installed package. There is no vendored copy: the version is pinned by the `react-native-worklets` entry in
-the `pnpm-workspace.yaml` catalog, the way `scripts/vendor.lock.json` pins React Native. `0.13.x` accepts React
+the root `package.json` catalog, the way `scripts/vendor.lock.json` pins React Native. `0.13.x` accepts React
 Native `0.86`–`0.88` and is the line Reanimated `4.7.x` (`packages/reanimated`) requires (#651). The root
 `package.json` also names `react-native`: worklets' `@react-native/metro-config` peer is installed once, outside any
 package, and resolves `react-native/setup-env` from the repository root. knip's `ignoreDependencies` names both
@@ -1345,14 +1345,14 @@ runtime version check. `0.13` compiles its networking (`Networking/`) unconditio
 worklet runtime in Bundle Mode, with the platform's `NetworkingBackend`; Bundle Mode is off here, so the host passes
 none.
 
-**Patch policy: one JavaScript patch.** `patches/react-native-worklets@0.13.1.patch`, applied by pnpm's
+**Patch policy: one JavaScript patch.** `patches/react-native-worklets@0.13.1.patch`, applied by Bun's
 `patchedDependencies`, makes the UI runtime's frame loop demand-driven (#671). Stock `nativeFlushQueue` requests the
 next native frame after every frame, so the frame clock never idles once the UI runtime starts. With the patch, a
 native frame is requested only by `requestAnimationFrame` (which worklets' `setTimeout`, `setImmediate` and
 `setInterval` polyfills are built on), `requestAnimationFrameFinalizer` or `queueMicrotask`. The upstream ask is
 software-mansion/react-native-reanimated#11237 (issue #10845), whose worklets half the patch is; it is deleted on
 the bump that contains it. The `worklets-round-trip` scenario's `maxJournalledFrames` is its proof: an idle window
-caps the run at 28 journalled frames (measured 20–22, against 388 unpatched), and a UI-runtime `setTimeout` started from idle still fires. pnpm applies `patchedDependencies` only in the workspace that declares it, so an app outside this repository must carry the same patch (pnpm `patchedDependencies` or patch-package) until the upstream ask ships; #681 owns delivering it to apps.
+caps the run at 28 journalled frames (measured 20–22, against 388 unpatched), and a UI-runtime `setTimeout` started from idle still fires. Bun applies `patchedDependencies` only in the workspace that declares it, so an app outside this repository must carry the same patch (its package manager's `patchedDependencies` or patch-package) until the upstream ask ships; #681 owns delivering it to apps.
 
 No C++ is patched. Where `Common/cpp` does not build on a third platform, `src/WorkletsLinuxPrefix.h` — the
 counterpart of the package's Android `WorkletsPCH.h`, compiled in as a precompiled prefix — makes up the
@@ -1462,12 +1462,12 @@ capped at 203 journalled frames (measured 152–156 with the longer animations o
 ## React Native bump procedure (#58)
 
 React Native's stability promise covers its JavaScript API, not its C++ or out-of-tree platforms, and this platform
-sits behind upstream on purpose. The oracle for "did this still work" is `pnpm conformance`: every golden image
+sits behind upstream on purpose. The oracle for "did this still work" is `bun run conformance`: every golden image
 (headless, plus the window goldens when weston and lavapipe are present) and every e2e scenario with its event
 trace and frame-timing budget, run against the vendored pin. A bump is:
 
-1. Move `tag` in `scripts/vendor.lock.json`, then run `node scripts/vendor-react-native.ts` and `pnpm codegen`.
-2. Build and run `pnpm conformance` before writing any adaptation code.
+1. Move `tag` in `scripts/vendor.lock.json`, then run `node scripts/vendor-react-native.ts` and `bun run codegen`.
+2. Build and run `bun run conformance` before writing any adaptation code.
 3. Triage every difference. A golden that changed is a behaviour change to explain in the pull request, not a golden
    to regenerate: regenerating one because it failed deletes the test.
 4. Only then adapt, each change citing the difference it answers.
@@ -1492,7 +1492,7 @@ installed. Every upstream change that needed a local edit:
 | `ShadowTree::commit` no longer emits `onLayout`; the `LayoutEventEmitter` commit hook `Scheduler` registers does | Nothing in the platform, which runs `Scheduler`. The tests' `PassThroughShadowTreeDelegate` forwards each commit to `LayoutEventEmitter`, as `Scheduler` would |
 | `getDirectManipulationAllowlist()` advertises `filter` | Listed in `AnimatedPropAllowlistTest`'s unpainted props; `filter` is not drawn yet |
 | Three new upstream tests in directories already linked (`TextAttributesHashTest`, `AccessibilityPropsTest`, `MountingTransactionTest`) and two new `tests/` directories | The drift oracle's file lists; the new files compile through the existing globs and pass. The two new directories are excluded with reasons |
-| Codegen drops `NativeModalManager` and adds `NativeResizeObserver` | `pnpm codegen`; nothing here used the dropped spec |
+| Codegen drops `NativeModalManager` and adds `NativeResizeObserver` | `bun run codegen`; nothing here used the dropped spec |
 | `TextAttributes::fontVariationSettings` | Ledgered not-implemented in `docs/prop-coverage.json`, owned by #655 |
 | Three derived overrides' bases moved: `BaseViewConfig.android.js` (unprefixed `background*` attributes, which arrive through the import), `PlatformTypes.js` (formatting), `PlatformColorValueTypes.android.js` (a trailing `{fallback}` argument) | New `baseHash` values. `PlatformColorValueTypes.linux.ts` ports the `{fallback}` argument (#656): a trailing object with a string `fallback` is kept beside the names and processed as a colour when none resolves; one anywhere else is ignored, as upstream ignores it |
 | react/react-native#57975, the nanosecond round trip `scripts/react-native-timing.patch` carried, is in the release | The patch and the code that applied it are deleted |
@@ -3134,7 +3134,7 @@ gcc remains the documented-but-untested alternative. CI builds one compiler, cla
 local development machine, Hermes' own Linux CI, and Meta's `react-native-fantom` host all use; a gcc column
 would double the wall-clock cost of the matrix to test a path nothing else exercises.
 
-`pnpm format:cpp:check` (part of `pnpm validate`) shells out to `clang-format-18` specifically, refusing to run
+`bun run format:cpp:check` (part of `bun run validate`) shells out to `clang-format-18` specifically, refusing to run
 under any other major version: the `validate` job installs the standalone `clang-format-18` apt package for it,
 separately from the `unit`/`native`/`window` jobs' `clang-tools-18`. Every branch that reformats `packages/core`
 against the checked-in `.clang-format` runs the same command; see `scripts/format-cpp.ts`.
@@ -3142,41 +3142,41 @@ against the checked-in `.clang-format` runs the same command; see `scripts/forma
 ## Commands
 
 ```bash
-pnpm --filter @react-native-linux/core vendor        # node scripts/vendor-react-native.ts
-pnpm --filter @react-native-linux/core vendor:skia   # node scripts/vendor-skia.ts
-pnpm --filter @react-native-linux/core vendor:fonts  # node scripts/vendor-fonts.ts — see *Text*
-pnpm codegen                                        # node scripts/codegen-core.ts — see *Core codegen*
-pnpm --filter @react-native-linux/core configure    # cmake -S <repo root> --preset dev
-pnpm --filter @react-native-linux/core build        # cmake --build build/dev
-pnpm --filter @react-native-linux/core run:hello    # build/dev/bin/hello_react
-pnpm --filter @react-native-linux/core run:fabric   # build/dev/bin/hello_react --fabric <bundle>
-pnpm --filter @react-native-linux/core run:golden   # hello_react --golden <bundle> /tmp/rnl-fabric-view.png
-pnpm --filter @react-native-linux/core run:golden:damage  # hello_react --damage-golden damage.js /tmp/rnl-damage.png
-pnpm --filter @react-native-linux/core run:golden:text    # hello_react --golden text.js /tmp/rnl-text.png
-pnpm --filter @react-native-linux/core run:golden:image   # hello_react --golden image.js /tmp/rnl-image.png
-pnpm --filter @react-native-linux/core run:golden:image:animated  # hello_react --animated-image animated-image.js ... 20
-pnpm --filter @react-native-linux/core run:golden:scroll  # hello_react --scroll-to scroll.js /tmp/rnl-scroll.png 160 100 3
-pnpm --filter @react-native-linux/core run:golden:focus   # hello_react --focus-tab focus.js /tmp/rnl-focus.png 3
-pnpm --filter @react-native-linux/core assets:test-image  # node scripts/make-test-image.ts — see *Image*
-pnpm --filter @react-native-linux/core assets:test-animation  # node scripts/make-test-animation.ts — see *Image*
-pnpm --filter @react-native-linux/core run:input    # hello_react --inject-pointer pressable.js 200 140
-pnpm --filter @react-native-linux/core run:animated-scroll  # hello_react --animated-scroll animated-scroll.js 160 100 3
-pnpm --filter @react-native-linux/core run:window   # build/dev/bin/rnl_window
-pnpm --filter @react-native-linux/core run:window:fabric  # build/dev/bin/rnl_window --fabric <bundle>
-pnpm --filter @react-native-linux/core run:window:ime      # build/dev/bin/rnl_window --ime-debug — see *IME*
+bun run --filter @react-native-linux/core vendor        # bun scripts/vendor-react-native.ts
+bun run --filter @react-native-linux/core vendor:skia   # bun scripts/vendor-skia.ts
+bun run --filter @react-native-linux/core vendor:fonts  # bun scripts/vendor-fonts.ts — see *Text*
+bun run codegen                                        # bun scripts/codegen-core.ts — see *Core codegen*
+bun run --filter @react-native-linux/core configure    # cmake -S <repo root> --preset dev
+bun run --filter @react-native-linux/core build        # cmake --build build/dev
+bun run --filter @react-native-linux/core run:hello    # build/dev/bin/hello_react
+bun run --filter @react-native-linux/core run:fabric   # build/dev/bin/hello_react --fabric <bundle>
+bun run --filter @react-native-linux/core run:golden   # hello_react --golden <bundle> /tmp/rnl-fabric-view.png
+bun run --filter @react-native-linux/core run:golden:damage  # hello_react --damage-golden damage.js /tmp/rnl-damage.png
+bun run --filter @react-native-linux/core run:golden:text    # hello_react --golden text.js /tmp/rnl-text.png
+bun run --filter @react-native-linux/core run:golden:image   # hello_react --golden image.js /tmp/rnl-image.png
+bun run --filter @react-native-linux/core run:golden:image:animated  # hello_react --animated-image animated-image.js ... 20
+bun run --filter @react-native-linux/core run:golden:scroll  # hello_react --scroll-to scroll.js /tmp/rnl-scroll.png 160 100 3
+bun run --filter @react-native-linux/core run:golden:focus   # hello_react --focus-tab focus.js /tmp/rnl-focus.png 3
+bun run --filter @react-native-linux/core assets:test-image  # node scripts/make-test-image.ts — see *Image*
+bun run --filter @react-native-linux/core assets:test-animation  # bun scripts/make-test-animation.ts — see *Image*
+bun run --filter @react-native-linux/core run:input    # hello_react --inject-pointer pressable.js 200 140
+bun run --filter @react-native-linux/core run:animated-scroll  # hello_react --animated-scroll animated-scroll.js 160 100 3
+bun run --filter @react-native-linux/core run:window   # build/dev/bin/rnl_window
+bun run --filter @react-native-linux/core run:window:fabric  # build/dev/bin/rnl_window --fabric <bundle>
+bun run --filter @react-native-linux/core run:window:ime      # build/dev/bin/rnl_window --ime-debug — see *IME*
 
-pnpm test:golden          # compare renders against the checked-in goldens
-pnpm test:golden:update   # regenerate the goldens, for review before committing
-pnpm test:golden:window          # the same, for the window goldens: weston + lavapipe + the real swapchain
-pnpm test:golden:window:update   # regenerate the window goldens
-pnpm test:golden:window:render   # run the rig alone, writing PNG files into build/window-goldens
-pnpm test:native          # configure/build the `test` preset, run ctest, gate on coverage — see *Unit tests and coverage*
+bun run test:golden          # compare renders against the checked-in goldens
+bun run test:golden:update   # regenerate the goldens, for review before committing
+bun run test:golden:window          # the same, for the window goldens: weston + lavapipe + the real swapchain
+bun run test:golden:window:update   # regenerate the window goldens
+bun run test:golden:window:render   # run the rig alone, writing PNG files into build/window-goldens
+bun run test:native          # configure/build the `test` preset, run ctest, gate on coverage — see *Unit tests and coverage*
 
-pnpm format:cpp           # clang-format -i over packages/core/src and packages/core/tests
-pnpm format:cpp:check     # the same, --dry-run --Werror; part of `pnpm validate`
+bun run format:cpp           # clang-format -i over packages/core/src and packages/core/tests
+bun run format:cpp:check     # the same, --dry-run --Werror; part of `bun run validate`
 ```
 
-The same sequence without pnpm, from the repository root:
+The same sequence without Bun, from the repository root:
 
 ```bash
 node scripts/vendor-react-native.ts
@@ -3311,7 +3311,7 @@ background filling the window with one blue `#3366CC` rounded rectangle inset 64
     ellipsis, centred and right-aligned lines, a letter-spaced line and an underlined one. Resize it — the text
     must not reflow, because every element is absolutely positioned and fixed-width, which is what makes the
     picture comparable to the golden. Run
-    `pnpm --filter @react-native-linux/core vendor:fonts` first; without it the paragraphs are shaped with a
+    `bun run --filter @react-native-linux/core vendor:fonts` first; without it the paragraphs are shaped with a
     system font and the window will not match the golden. See *Text*.
 
 15. `./build/dev/bin/rnl_window --fabric packages/core/test-bundles/image.js` shows the image golden's picture in
@@ -4117,7 +4117,7 @@ file is a list of `sources`, one per upstream repository, because the two faces 
 commits.
 
 ```bash
-pnpm --filter @react-native-linux/core vendor:fonts
+bun run --filter @react-native-linux/core vendor:fonts
 ```
 
 The directory path reaches the code as `RNL_BUNDLED_FONT_DIR`, an absolute path baked in at configure time. That
@@ -4820,7 +4820,7 @@ image does, which is what keeps core[#42132](https://github.com/facebook/react-n
 wrong under `resizeMode: repeat` — from having a place to happen.
 
 The fixture is `packages/core/assets/rnl-test-animation.gif`, written by
-`packages/core/scripts/make-test-animation.ts` (`pnpm --filter @react-native-linux/core assets:test-animation`): an
+`packages/core/scripts/make-test-animation.ts` (`bun run --filter @react-native-linux/core assets:test-animation`): an
 8x6 GIF89a of four frames, a hundred milliseconds each, looping forever, whose four quadrants rotate through the
 same palette the still asset uses. It is 241 bytes because its pixels are literal LZW codes separated by clear
 codes rather than compressed, which is a thirty-line encoder with no dictionary to get wrong. The golden is
@@ -5893,7 +5893,7 @@ order.
   dead keys, which are a keyboard concern rather than an input-method one.
 - **E2E traces.** Issue #18 also asks for hover/press traces and keyboard focus order under a headless compositor
   with virtual Wayland input. `--inject-pointer` is the unit-level and integration-level proof; the compositor-level
-  one is the first slice of #7 and is `pnpm e2e` — see *E2E driver (#7)*. Keyboard focus order under a compositor
+  one is the first slice of #7 and is `bun run e2e` — see *E2E driver (#7)*. Keyboard focus order under a compositor
   is still only covered by the one Tab press `text-input.json` makes.
 
 ## Focus and keyboard
@@ -6209,7 +6209,7 @@ click: the same event the pointer path produces, and therefore the same `onPress
 
 The golden `packages/core/goldens/focus.png` is the same run's picture: the ring on `epsilon`, the fifth view.
 It is registered in `goldens/fixtures.ts` alongside the scroll fixture and regenerates with
-`pnpm test:golden:update`.
+`bun run test:golden:update`.
 
 ### Tests
 
@@ -6444,7 +6444,7 @@ strings.
 `fcitx5 --replace -d`. It needs no `GTK_IM_MODULE` or `QT_IM_MODULE` for this: those environment variables are for
 toolkit clients, and a Wayland text-input client is reached through the compositor.
 
-1. `pnpm --filter @react-native-linux/core run:window:ime` opens the usual placeholder window and, once the
+1. `bun run --filter @react-native-linux/core run:window:ime` opens the usual placeholder window and, once the
    compositor focuses it, prints `[rnl-ime] enabled on the focused surface`. Nothing else is printed while typing
    with the input method off.
 2. Switch to Pinyin with fcitx5's toggle (`SUPER SPACE` on stock Omarchy) and type `nihao`. The candidate window
@@ -7376,15 +7376,15 @@ version of this one; see *Window goldens*.
 
 ### The workflow
 
-`packages/core/goldens/golden.spec.ts` runs under the ordinary `pnpm test`. It builds nothing. When
+`packages/core/goldens/golden.spec.ts` runs under the ordinary `bun run test`. It builds nothing. When
 `build/dev/bin/hello_react` is absent it prints why and skips, so a checkout without a C++ build stays green.
 
 Regenerating is explicit and never happens as a side effect of a normal run:
 
 ```bash
 cmake --build build/dev --target hello_react
-pnpm test:golden:update   # RNL_UPDATE_GOLDENS=1, writes packages/core/goldens/*.png
-pnpm test:golden          # compares; must pass immediately afterwards
+bun run test:golden:update   # RNL_UPDATE_GOLDENS=1, writes packages/core/goldens/*.png
+bun run test:golden          # compares; must pass immediately afterwards
 ```
 
 **A regenerated golden is reviewed like code.** Open the PNG, confirm it is the picture the change intended, and
@@ -7419,7 +7419,7 @@ one prop group. Left to right, top to bottom, on the same `#14161A` background:
    top**. A renderer that ignored `zIndex` would put blue on top instead, which is what makes this element a test.
 
 The third is `packages/core/test-bundles/text.js` to `packages/core/goldens/text.png`, the fixture for *Text*
-above. It needs `pnpm --filter @react-native-linux/core vendor:fonts` to have run; without the vendored faces the
+above. It needs `bun run --filter @react-native-linux/core vendor:fonts` to have run; without the vendored faces the
 paragraphs are shaped with whatever fontconfig finds and the comparison fails, which is the correct outcome. Every
 string is ASCII so that nothing falls through to a system font. On the same `#14161A` background, top to bottom:
 
@@ -7439,7 +7439,7 @@ The heading and the two aligned lines carry no `backgroundColor` and no border, 
 visibility rule: a node that paints only text is still emitted as a primitive.
 
 The fourth is `packages/core/test-bundles/image.js` to `packages/core/goldens/image.png`, the fixture for *Image*
-above. It needs `pnpm --filter @react-native-linux/core assets:test-image` to have produced
+above. It needs `bun run --filter @react-native-linux/core assets:test-image` to have produced
 `packages/core/assets/rnl-test-image.png`; that file is checked in, so the command is only needed when the asset
 itself changes. The asset is a 64x48 PNG with a 2 px light `#F2F4F8` border, four quadrants — red `#E06C75` top
 left, green `#98C379` top right, blue `#61AFEF` bottom left, amber `#E5C07B` bottom right — and an 8x8 dark
@@ -7880,13 +7880,13 @@ rig's own message when it exits 2.
 
 ```bash
 cmake --build build/dev --target rnl_window
-pnpm test:golden:window:update   # renders straight into packages/core/goldens
-pnpm test:golden:window          # compares; must pass immediately afterwards
+bun run test:golden:window:update   # renders straight into packages/core/goldens
+bun run test:golden:window          # compares; must pass immediately afterwards
 ```
 
 The review rule from *Golden images* applies unchanged: a regenerated golden is read as code, and one updated
 because the test failed is a deleted test. When a window golden is missing the spec fails and names
-`pnpm test:golden:window:update` rather than creating a baseline.
+`bun run test:golden:window:update` rather than creating a baseline.
 
 ### The CI job
 
@@ -7897,7 +7897,7 @@ test. On top of the native apt list it adds `libwayland-dev` and `wayland-protoc
 `libxkbcommon-dev` for the keymap, `libvulkan-dev` for the loader and headers, `mesa-vulkan-drivers` for the
 lavapipe ICD, and `weston`. It vendors React Native, Skia and the fonts from the same caches the native job uses,
 builds `--target rnl_window` — which is also the assertion that the window half configured, since a skipped target
-fails as an unknown target rather than silently — and runs `pnpm test:golden:window`.
+fails as an unknown target rather than silently — and runs `bun run test:golden:window`.
 
 That last step also greps its own output for `skipping window goldens` and fails if it finds it. The spec skips
 when weston, lavapipe or the binary is missing, which is what keeps a laptop green and what would otherwise let an
@@ -8129,7 +8129,7 @@ Same tag discipline as `[rnl-focus]`: `[rnl-present]`, not `[rnl-window]`, so th
 presentation does not trip `ERROR_TRACE_PATTERNS`.
 
 Every scenario with a keyboard step repeats `RNL_E2E_REPEAT` times (default 1, unchanged); run
-`RNL_E2E_REPEAT=10 pnpm e2e` to reproduce the ten-green-runs acceptance locally or in an ad hoc CI job. Each
+`RNL_E2E_REPEAT=10 bun run e2e` to reproduce the ten-green-runs acceptance locally or in an ad hoc CI job. Each
 repeat gets its own **attempt key** — `<name>` for the first, `<name>#2`, `<name>#3`... after, from
 `scripts/e2e/discovery.ts`'s `planAttemptKeys` — used for both the report line and the artifact directory under
 `build/e2e/`, so a later attempt's pass can never silently overwrite an earlier attempt's failing trace.
@@ -8199,7 +8199,7 @@ come from autolinking it, as an application's build does (*Autolinking*), so the
 node scripts/autolink-harness.ts build/autolinking-harness
 cmake --preset dev -DRNL_AUTOLINKING_CMAKE=$PWD/build/autolinking-harness/rnl_autolinking.cmake
 cmake --build build/dev --target rnl_window rnl_inject
-pnpm e2e
+bun run e2e
 ```
 
 `scripts/autolink-harness.ts` writes the `react-native config` JSON for each library in its `HARNESS_LIBRARIES`,
@@ -8621,9 +8621,9 @@ someone would otherwise have to crop by hand before committing it.
 ```bash
 cmake --build build/dev --target rnl_window
 cmake --build build/dev --target rnl_inject
-pnpm e2e                        # every scenario
-pnpm e2e --scenario pressable-click
-pnpm e2e --scenario animated-frames
+bun run e2e                        # every scenario
+bun run e2e --scenario pressable-click
+bun run e2e --scenario animated-frames
 ```
 
 A trailing `--scenario` with no name after it is an argument error rather than "every scenario": running the
@@ -8633,7 +8633,7 @@ would otherwise run nothing and read as a pass (#731).
 Like the window rig, the driver exits **2** with the reason on stderr when `cage`, the lavapipe ICD or either
 binary is missing, so a checkout without a graphics stack stays green. In CI that exit is a failure, which is what
 stops an incomplete apt list from passing as a silent skip. The `window` job installs `cage`, builds `rnl_inject`
-after the window goldens step, runs `pnpm e2e`, and always uploads `build/e2e` as the `e2e` artifact.
+after the window goldens step, runs `bun run e2e`, and always uploads `build/e2e` as the `e2e` artifact.
 
 ### The error gate (#233)
 
@@ -8978,7 +8978,7 @@ node scripts/cpp-coverage.ts
 or, from the root, the single script that chains all four steps:
 
 ```bash
-pnpm test:native
+bun run test:native
 ```
 
 `ctest --preset test` and `scripts/cpp-coverage.ts` both run every `TEST` in `rnl_core_tests`: the former for
@@ -9314,7 +9314,7 @@ with the version in a trailing comment; Renovate keeps those SHAs fresh through 
 
 | Job | Runner | Timeout | What it proves |
 | --- | --- | --- | --- |
-| `validate` | `ubuntu-24.04` | 15 min | `pnpm validate`: format, types, lint, deadcode, duplication, Vitest with its 100% coverage thresholds, meta files. |
+| `validate` | `ubuntu-24.04` | 15 min | `bun run validate`: format, types, lint, deadcode, duplication, Vitest with its 100% coverage thresholds, meta files. |
 | `meta` | `ubuntu-24.04` | 10 min | actionlint, typos, shellcheck, shfmt, gitleaks. |
 | `unit` | `ubuntu-24.04` | 30 min | `rnl_core_tests`, the Hermes-free GoogleTest suite for `RetainedScene` and `LinuxMountingManager`, run under `ctest` and gated at 100% line and branch coverage by `scripts/cpp-coverage.ts`. Needs neither Hermes nor Skia. |
 | `native (dev)` | `ubuntu-24.04` | 120 min | The whole C++ toolchain: vendor, configure, build, `rnl_core_hermes_tests` under `ctest`, including one shuffled single-process entry (#643), the four `hello_react` acceptance paths, and the golden-image comparison. |
@@ -9369,7 +9369,7 @@ must print a `Paragraph` line carrying the heading's text, which proves the desc
 `ParagraphState` reached the scene. It is `dev`-only because the sanitizer entries build the upstream stub, where
 every paragraph measures as zero.
 
-`pnpm test:golden` then runs on the `dev` entry only. It is not a smoke test: `golden.spec.ts` skips itself when the
+`bun run test:golden` then runs on the `dev` entry only. It is not a smoke test: `golden.spec.ts` skips itself when the
 binary is missing, so the assertion that it does *not* skip is what proves the Skia half configured at all, and the
 comparison is exact-equality against the checked-in PNG.
 
@@ -9393,7 +9393,7 @@ abort with `unexpected memory mapping` when the kernel hands out more ASLR entro
 | Vendored Skia | `third_party/skia` | `rnl-vendor-skia-ubuntu-24.04-<hash of scripts/skia.lock.json + scripts/vendor-skia.ts>` | ~93 MB |
 | Vendored fonts | `packages/core/fonts` | `rnl-vendor-fonts-ubuntu-24.04-<hash of scripts/fonts.lock.json + scripts/vendor-fonts.ts + scripts/vendor-fonts/>` | ~13 MB |
 | ccache | `.ccache` | `rnl-ccache-ubuntu-24.04-clang-18-<preset>-<hash of the CMake files and both lock files>-<run id>` | 2 GB ceiling per preset |
-| pnpm store | handled by `actions/setup-node` | `pnpm-lock.yaml` | small |
+| Bun install cache | `~/.bun/install/cache` | `bun-<os>-<hash of bun.lock>`, saved only from `main` | small |
 
 The three vendor caches are keyed on the lock file **and** the script that reads it, because a change to either
 can change the tree. Both keys are content-deterministic, so the plain `actions/cache` action is used and a miss saves
@@ -9528,7 +9528,7 @@ name on an unmapped version; the `CXXABI` floor rides along (one library ships b
 finer-grained epoch, and the lock records both). The PKGBUILD's `depends` carries `glibc>=floor` plus bare
 names — a rolling release has no meaningful per-symbol epoch.
 
-`pnpm dependency-floor:check` recomputes the floor from `build/dev/bin/rnl_window` and compares it against the
+`bun run dependency-floor:check` recomputes the floor from `build/dev/bin/rnl_window` and compares it against the
 checked-in `packages/cli/dependency-floor.lock.json`; `--update` rewrites the lock. The lock is the review
 artifact: a toolchain bump that silently raises the floor shows up as a reviewed diff, not as a user report.
 The floor is set by the build host and cannot be lowered afterwards — the machine that builds release artifacts

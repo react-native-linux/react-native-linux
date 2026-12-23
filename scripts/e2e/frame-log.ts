@@ -165,8 +165,8 @@ const findFrameJournalFailures = (
       : []),
     ...(maxJournalledFrames !== null && journalSummary.frames > maxJournalledFrames
       ? [
-          `${String(journalSummary.frames)} frames painted damage, the budget allows at most ` +
-            `${String(maxJournalledFrames)}`,
+          `${String(journalSummary.frames)} frames painted damage, the budget allows at ` +
+            `most ${String(maxJournalledFrames)}`,
         ]
       : []),
   ];

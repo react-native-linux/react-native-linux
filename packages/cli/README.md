@@ -6,7 +6,7 @@ Linux bundle manifest into installable artefacts. Tracks issue #356 (and its mer
 ## Packing for an application (#626)
 
 There is no npm publication yet (ADR-0001 §10), so an application installs this package and
-`@react-native-linux/core` from local tarballs. `pnpm pack:local [build-directory]` (default `build/release`)
+`@react-native-linux/core` from local tarballs. `bun run pack:local [build-directory]` (default `build/release`)
 writes both into `build/pack`:
 
 - `@react-native-linux/cli` is compiled to JavaScript in `dist/`, because Node does not strip types inside
@@ -98,14 +98,14 @@ schema this is read from, so identity is invented once rather than at every poin
   name being the same field is itself the bug, so the two are validated, and used, separately.
 - `linuxBundleManifestJsonSchema` is the canonical JSON Schema, generated from the same field-descriptor table the
   validator runs against (so the two cannot drift from each other) and checked in at
-  `schemas/linux-bundle-manifest.schema.json`. `pnpm manifest-schema:check` (part of `pnpm validate`) fails the
-  build when the checked-in file is stale; `pnpm manifest-schema:generate` regenerates it — the
+  `schemas/linux-bundle-manifest.schema.json`. `bun run manifest-schema:check` (part of `bun run validate`) fails the
+  build when the checked-in file is stale; `bun run manifest-schema:generate` regenerates it — the
   `check-generated-files` shape tauri-utils uses for its own config struct.
 - `src/linux-package-format-names.ts` derives per-format names from the manifest rather than taking them as
   input: `derivePackageName(manifest)` kebab-cases the *last* reverse-DNS segment of `applicationIdentifier` —
   never `displayName` — so a display-name change leaves the package name, and every artefact filename built from
   it, untouched. `deriveFormatArtifactNames(manifest, format, hostArchitecture)` looks up one rule table entry per
-  format (`formatNameRules`, a `Record` covering every declared `LinuxPackageFormat`, so `pnpm ts` fails a build
+  format (`formatNameRules`, a `Record` covering every declared `LinuxPackageFormat`, so `bun run ts` fails a build
   that adds a format without adding its rules) and returns the package name, the architecture token, and the
   artefact filename:
   - `deb` — `amd64` / `arm64`, `<name>_<version>_<arch>.deb` (Debian convention).

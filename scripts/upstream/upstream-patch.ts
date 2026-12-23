@@ -42,7 +42,7 @@ const validateCaptureRequest = (
     return {
       exitCode: FAILURE_EXIT_CODE,
       messages: [
-        `${describeLibraryPath(context.libraryName, UPSTREAM_DIRECTORY_NAME)} is missing; run pnpm upstream:vendor ${context.libraryName} first`,
+        `${describeLibraryPath(context.libraryName, UPSTREAM_DIRECTORY_NAME)} is missing; run bun run upstream:vendor ${context.libraryName} first`,
       ],
     };
   }

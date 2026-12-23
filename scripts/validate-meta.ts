@@ -23,10 +23,10 @@ const FAILURE_EXIT_STATUS = 1;
 /*
  * The build and third_party trees hold generated and vendored sources — FetchContent dependencies and the
  * vendored React Native — whose shell scripts are not ours to lint and which exist only once something has
- * been built, so without them `pnpm validate` passes on a fresh checkout and fails on a working one.
+ * been built, so without them `bun run validate` passes on a fresh checkout and fails on a working one.
  */
 const excludedDirectoryNames = new Set(["node_modules", ".git", "coverage", "build", "third_party"]);
-/** Vendored upstream trees (`pnpm upstream`): their shell scripts are upstream's, as `_typos.toml` already treats them. */
+/** Vendored upstream trees (`bun run upstream`): their shell scripts are upstream's, as `_typos.toml` already treats them. */
 const vendoredUpstreamPattern = /^packages\/[^/]+\/upstream$/u;
 
 const findShellScriptPaths = (directoryPath: string, rootPath: string): string[] => {

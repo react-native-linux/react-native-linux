@@ -103,13 +103,13 @@ The Linux overlay of ${request.repo}, vendored at \`${request.tag}\`.
 
 ## Layout
 
-- \`upstream/\` — the vendored tree at the locked tag with the patch queue applied. Checked in, so \`pnpm install\`
+- \`upstream/\` — the vendored tree at the locked tag with the patch queue applied. Checked in, so \`bun install\`
   needs no network, and generated: change it through the commands below, never by hand.
 - \`patches/\` — our deviations from upstream, applied in numeric order.
 - \`linux/\` — our native Linux sources; see \`linux/README.md\`.
 - \`src/\` — our own JavaScript, when a patch is not the right shape for it. Absent until something needs it:
   the package exports the vendored entry directly, so our typecheck and coverage never reach upstream's sources.
-- \`e2e/\` — conformance scenarios, discovered by \`pnpm e2e\`.
+- \`e2e/\` — conformance scenarios, discovered by \`bun run e2e\`.
 
 ## Upstream
 
@@ -120,9 +120,9 @@ The Linux overlay of ${request.repo}, vendored at \`${request.tag}\`.
 | Sparse paths | ${request.sparsePaths.map((sparsePath) => `\`${sparsePath}\``).join(", ")} |
 
 \`\`\`bash
-pnpm upstream:bump ${request.libraryName} <tag>       # re-vendor at a new tag and replay the patch queue
-pnpm upstream:patch ${request.libraryName} <name>     # capture the current edits to upstream/ as the next patch
-pnpm upstream:check ${request.libraryName}            # prove the vendored tree still matches tag plus queue
+bun run upstream:bump ${request.libraryName} <tag>       # re-vendor at a new tag and replay the patch queue
+bun run upstream:patch ${request.libraryName} <name>     # capture the current edits to upstream/ as the next patch
+bun run upstream:check ${request.libraryName}            # prove the vendored tree still matches tag plus queue
 \`\`\`
 
 ## Patches
@@ -137,7 +137,7 @@ accident. A patch that upstream merges is deleted on the bump that first contain
 ## Conformance
 
 Scenarios live in \`e2e/*.json\`, run against a real bundle under the headless compositor by
-\`pnpm e2e --scenario <scenario name>\`, and grade against \`e2e/goldens\` and \`test-bundles\` of this package.${buildReadmeChecklist(request)}
+\`bun run e2e --scenario <scenario name>\`, and grade against \`e2e/goldens\` and \`test-bundles\` of this package.${buildReadmeChecklist(request)}
 `;
 
 const buildPackageFiles = (request: CreatePackageRequest): readonly ScaffoldFile[] => [

@@ -68,6 +68,8 @@ interface RunResult {
 /** All CPU ticks of a tree whatever the roles: the compositor's, which has no backend and no GPU process. */
 const sumCpuTicks = (usage: TreeUsage): number => usage.backend.cpuTicks + usage.client.cpuTicks + usage.gpu.cpuTicks;
 
+const readFeatureStatus = (value: unknown): string => (typeof value === "string" ? value : "unknown");
+
 /** Chromium's GL renderer and its compositing and raster status, from `SystemInfo.getInfo`. */
 const readGpuFeatures = (gpuInfo: unknown): { compositing: string; rasterization: string; renderer: string } => {
   const gpu = isRecord(gpuInfo) && isRecord(gpuInfo["gpu"]) ? gpuInfo["gpu"] : {};
@@ -75,8 +77,8 @@ const readGpuFeatures = (gpuInfo: unknown): { compositing: string; rasterization
   const renderer = isRecord(gpu["auxAttributes"]) ? gpu["auxAttributes"]["glRenderer"] : null;
 
   return {
-    compositing: String(status["gpu_compositing"] ?? "unknown"),
-    rasterization: String(status["rasterization"] ?? "unknown"),
+    compositing: readFeatureStatus(status["gpu_compositing"]),
+    rasterization: readFeatureStatus(status["rasterization"]),
     renderer: typeof renderer === "string" && renderer !== "" ? renderer : "unknown",
   };
 };

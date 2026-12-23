@@ -24,10 +24,10 @@ release is a manual merge that only the person who did it understands.
 The patch queue makes every deviation from upstream a reviewable, ordered, replayable artifact:
 
 - A code review reads `patches/0003-linux-shadow-nodes.patch`, not a 40,000-line vendored diff.
-- `pnpm upstream:bump` replays the queue against a new tag and fails loudly on the patches that no
+- `bun run upstream:bump` replays the queue against a new tag and fails loudly on the patches that no
   longer apply, so upgrade cost is visible per change instead of being discovered at runtime.
 - A patch is already the shape of an upstream contribution — see *Graduating a patch* below.
-- CI can prove nobody edited `upstream/` behind the queue's back: `pnpm upstream:check`.
+- CI can prove nobody edited `upstream/` behind the queue's back: `bun run upstream:check`.
 
 `upstream/` is therefore generated output that happens to be checked in. Treat it exactly like
 `packages/core/generated`: change it through the generator, never by hand.
@@ -58,10 +58,10 @@ The patch queue makes every deviation from upstream a reviewable, ordered, repla
 ## Commands
 
 ```bash
-pnpm upstream:vendor <lib>          # clone the locked tag, verify sha256, apply the queue
-pnpm upstream:bump <lib> <tag>      # re-vendor at a new tag, replay the queue, rewrite the lock
-pnpm upstream:patch <lib> <name>    # capture upstream/'s current diff as the next numbered patch
-pnpm upstream:check [<lib>]         # regenerate into a temp dir and diff — the CI drift gate
+bun run upstream:vendor <lib>          # clone the locked tag, verify sha256, apply the queue
+bun run upstream:bump <lib> <tag>      # re-vendor at a new tag, replay the queue, rewrite the lock
+bun run upstream:patch <lib> <name>    # capture upstream/'s current diff as the next numbered patch
+bun run upstream:check [<lib>]         # regenerate into a temp dir and diff — the CI drift gate
 ```
 
 All four are `node scripts/upstream.ts <command>`; the implementation is pure functions over injected
@@ -75,7 +75,7 @@ git inside this repository's working tree, and a failed clone can never delete a
 ### Bootstrapping a new package
 
 Write the lock with the repo, the tag and the sparse paths, leave `"sha256": {}`, then run
-`pnpm upstream:bump <lib> <tag>` with the same tag. Bump does not verify digests — it writes them —
+`bun run upstream:bump <lib> <tag>` with the same tag. Bump does not verify digests — it writes them —
 so the first run fills the lock in and vendors the tree. From then on, `vendor` and `check` verify.
 
 ### Capturing a patch
@@ -83,7 +83,7 @@ so the first run fills the lock in and vendors the tree. From then on, `vendor` 
 Edit files in `packages/<lib>/upstream/` as you would any source, then:
 
 ```bash
-pnpm upstream:patch reanimated linux-shadow-nodes
+bun run upstream:patch reanimated linux-shadow-nodes
 ```
 
 The pristine reference is re-cloned into a temporary directory and the existing queue replayed onto
@@ -97,7 +97,7 @@ a conflict gets resolved without renumbering the queue.
 ## Bumping, and the conflict playbook
 
 ```bash
-pnpm upstream:bump reanimated 3.20.0
+bun run upstream:bump reanimated 3.20.0
 ```
 
 On success the lock is rewritten (new tag, new digests), the tree is replaced, and the summary says
@@ -110,8 +110,8 @@ When a patch stops applying, the bump stops on it:
 error: patch failed: Common/cpp/ShadowNodes.cpp:112
 packages/reanimated/upstream holds 3.20.0 with the queue applied up to 0003-linux-shadow-nodes.patch.
 Resolve the conflict there, then run:
-  pnpm upstream:patch reanimated linux-shadow-nodes
-  pnpm upstream:bump reanimated 3.20.0
+  bun run upstream:patch reanimated linux-shadow-nodes
+  bun run upstream:bump reanimated 3.20.0
 ```
 
 The lock is already at the new tag and the tree already holds the new tag with the queue applied up
@@ -120,10 +120,10 @@ where it could not. So:
 
 1. Resolve the conflict in `packages/<lib>/upstream/` by hand. That tree is the new upstream plus
    everything ahead of the failing patch, so you are resolving one patch, not the whole queue.
-2. `pnpm upstream:patch <lib> <name>` — refreshes that patch in place against the new tag.
-3. `pnpm upstream:bump <lib> <tag>` — replays from the top; the refreshed patch now applies and the
+2. `bun run upstream:patch <lib> <name>` — refreshes that patch in place against the new tag.
+3. `bun run upstream:bump <lib> <tag>` — replays from the top; the refreshed patch now applies and the
    run continues to the next one, which may conflict in turn. Repeat until it succeeds.
-4. `pnpm upstream:check` to confirm, then commit the lock, the tree and the refreshed patches
+4. `bun run upstream:check` to confirm, then commit the lock, the tree and the refreshed patches
    together in one commit.
 
 If a patch turns out to be obsolete — upstream fixed it — delete the file and renumber the ones after
@@ -131,7 +131,7 @@ it before re-running the bump.
 
 ## The drift gate
 
-`pnpm upstream:check` runs in the `validate` job after the codegen check. For each
+`bun run upstream:check` runs in the `validate` job after the codegen check. For each
 `packages/*/upstream.lock.json` it re-clones, verifies the pristine digests against the lock, replays
 the queue and compares the result with the checked-in tree, printing every `added`, `removed` and
 `changed` path and exiting 1 on any of them. It also fails when the upstream tag no longer hashes to
@@ -145,7 +145,7 @@ baseline: the gate is wired before the first ecosystem package exists.
 
 `upstream/` is third-party source held to upstream's standards, not ours, so it sits outside the
 repository-wide quality gates that assume our own code. Those exclusions, the rest of the package
-layout, `pnpm create-package`, and the Metro alias that points a `linux` bundle at the overlay are
+layout, `bun run create-package`, and the Metro alias that points a `linux` bundle at the overlay are
 [issue #180](https://github.com/react-native-linux/react-native-linux/issues/180), documented in
 `docs/ecosystem/package-template.md`. Our Linux sources in `packages/<lib>/src` stay inside every gate.
 
@@ -166,4 +166,4 @@ git -C ~/src/react-native-reanimated apply /path/to/packages/reanimated/patches/
 Open the PR with the evidence the library maintainers need: what breaks on Linux without it, the test
 that covers it here, and the platform's out-of-tree status. When it merges, delete the patch on the
 bump that first contains it — the file disappears from the queue and the tree keeps the same content,
-which `pnpm upstream:check` confirms in the same commit.
+which `bun run upstream:check` confirms in the same commit.

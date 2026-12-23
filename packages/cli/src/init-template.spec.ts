@@ -63,10 +63,8 @@ describe("the init template", () => {
   });
 
   it("pins react-native-worklets to the version core compiles the worklets runtime from", () => {
-    const catalogVersion = /^\s+react-native-worklets: (?<version>\S+)$/mu.exec(
-      readFileSync(path.join(repositoryRoot, "pnpm-workspace.yaml"), "utf8"),
-    )?.groups?.["version"];
-
-    expect(appVersions["react-native-worklets"]).toBe(catalogVersion);
+    expect(readJson(path.join(repositoryRoot, "package.json"))).toMatchObject({
+      workspaces: { catalog: { "react-native-worklets": appVersions["react-native-worklets"] } },
+    });
   });
 });

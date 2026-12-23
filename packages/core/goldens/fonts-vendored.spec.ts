@@ -50,7 +50,7 @@ describe("checkFontsAreVendored", () => {
 
   it("names the missing file and the vendor command when a pinned face is absent", () => {
     withFixtureDirectory((lockFilePath, vendorDirectory) => {
-      const message = `${path.join(vendorDirectory, FILE.name)} is missing. Run "pnpm --filter @react-native-linux/core vendor:fonts" and retry.`;
+      const message = `${path.join(vendorDirectory, FILE.name)} is missing. Run "bun run --filter @react-native-linux/core vendor:fonts" and retry.`;
 
       expect(() => checkFontsAreVendored(lockFilePath, vendorDirectory)).toThrow(message);
     });
@@ -69,7 +69,7 @@ describe("checkFontsAreVendored", () => {
     withFixtureDirectory((lockFilePath, vendorDirectory) => {
       writeFileSync(path.join(vendorDirectory, FILE.name), "font bytes");
 
-      const message = `${path.join(vendorDirectory, ".vendor-stamp.json")} is missing. Run "pnpm --filter @react-native-linux/core vendor:fonts" and retry.`;
+      const message = `${path.join(vendorDirectory, ".vendor-stamp.json")} is missing. Run "bun run --filter @react-native-linux/core vendor:fonts" and retry.`;
 
       expect(() => checkFontsAreVendored(lockFilePath, vendorDirectory)).toThrow(message);
     });
@@ -81,7 +81,7 @@ describe("checkFontsAreVendored", () => {
       writeFileSync(path.join(vendorDirectory, ".vendor-stamp.json"), JSON.stringify({ sources: [] }));
 
       const stampFilePath = path.join(vendorDirectory, ".vendor-stamp.json");
-      const message = `${stampFilePath} does not match ${lockFilePath}. Run "pnpm --filter @react-native-linux/core vendor:fonts" and retry.`;
+      const message = `${stampFilePath} does not match ${lockFilePath}. Run "bun run --filter @react-native-linux/core vendor:fonts" and retry.`;
 
       expect(() => checkFontsAreVendored(lockFilePath, vendorDirectory)).toThrow(message);
     });

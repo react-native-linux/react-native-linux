@@ -22,21 +22,39 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Enable corepack
-        run: corepack enable
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
 
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24
-          cache: pnpm
+          node-version-file: .nvmrc
+
+      - name: Restore Bun's install cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
+
+      - name: Save Bun's install cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
 
       # format:cpp shells out to clang-format-18 (docs/cpp-toolchain.md, Toolchain paragraph); it is the only
-      # part of `pnpm validate` that needs a native tool on PATH.
+      # part of `bun run validate` that needs a native tool on PATH.
       # desktop-file-validate is what packages/cli's desktop-entry spec runs the generated entry through, so the
       # spec-conformance assertion is real rather than a string comparison.
       - name: Install clang-format and desktop-file-utils
@@ -51,7 +69,7 @@ jobs:
           desktop-file-validate --version
 
       - name: Validate
-        run: pnpm validate
+        run: bun run validate
 
       - name: Cache vendored React Native
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -67,7 +85,7 @@ jobs:
       - name: Assert the checked-in core codegen is current
         run: |
           set -euo pipefail
-          pnpm codegen
+          bun run codegen
           git add --intent-to-add -- packages/core/generated
           git diff --exit-code -- packages/core/generated
 
@@ -75,14 +93,14 @@ jobs:
       # queue replayed, then compared with the checked-in packages/*/upstream tree. A hand edit to a vendored
       # file that never became a patch fails here. With no lock files present the step passes and says so.
       - name: Assert the vendored upstream trees match their locks and patch queues
-        run: pnpm upstream:check
+        run: bun run upstream:check
 
       # Issue #69: every prop the five shipped components declare is enumerated from the vendored props headers
       # and has to be in docs/prop-coverage.json, every "implemented" entry has to name a test or golden that
       # still exists, and docs/prop-coverage.md has to be the rendering of that ledger. It runs after the vendor
       # step because the headers it parses are the vendored ones.
       - name: Assert the prop-coverage ledger covers every declared prop
-        run: pnpm prop-coverage:check
+        run: bun run prop-coverage:check
 
   meta:
     name: meta
@@ -93,18 +111,23 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Enable corepack
-        run: corepack enable
-
-      - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: 24
-          cache: pnpm
+          bun-version-file: package.json
+          no-cache: true
+
+      - name: Restore Bun's install cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
 
       - name: Install commitlint
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       # Both steps need pull_request context (a title, and a base to diff against); a push or a manual
       # dispatch of this workflow has neither, and linting the branch's own commits is the pull request's job.
@@ -112,11 +135,11 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: echo "$PR_TITLE" | npx commitlint
+        run: echo "$PR_TITLE" | bunx --bun --no-install commitlint
 
       - name: Lint the pull request's commits
         if: github.event_name == 'pull_request'
-        run: npx commitlint --from="${{ github.event.pull_request.base.sha }}" --to="${{ github.event.pull_request.head.sha }}"
+        run: bunx --bun --no-install commitlint --from="${{ github.event.pull_request.base.sha }}" --to="${{ github.event.pull_request.head.sha }}"
 
       - name: Run actionlint
         run: |
@@ -152,7 +175,7 @@ jobs:
           sudo install /tmp/gitleaks /usr/local/bin/gitleaks
 
       - name: Run shellcheck, shfmt, and gitleaks
-        run: node scripts/validate-meta.ts
+        run: bun scripts/validate-meta.ts
 
   unit:
     name: unit
@@ -167,6 +190,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The test preset never touches Hermes or Skia: RNL_BUILD_TESTS stops the configure before
       # either is reached, so this job needs only the ReactCommon/folly prerequisites and LLVM's
@@ -200,17 +225,26 @@ jobs:
           clang-18 --version
           cmake --version
 
-      - name: Enable corepack
-        run: corepack enable
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
 
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24
-          cache: pnpm
+          node-version-file: .nvmrc
+
+      - name: Restore Bun's install cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       - name: Cache vendored React Native
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -302,6 +336,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Mirrors the Ubuntu prerequisites in docs/cpp-toolchain.md. libboost-dev is 1.83.0 on 24.04, exactly
       # RNL_BOOST_VERSION, and ships BoostConfig.cmake, so find_package(Boost CONFIG) hits and the 145 MB
@@ -338,17 +374,26 @@ jobs:
           clang-18 --version
           cmake --version
 
-      - name: Enable corepack
-        run: corepack enable
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
 
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24
-          cache: pnpm
+          node-version-file: .nvmrc
+
+      - name: Restore Bun's install cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       - name: Cache vendored React Native
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -443,7 +488,7 @@ jobs:
           git -C "$t3code" checkout -q FETCH_HEAD
           t3_highlights="$t3code/apps/mobile/modules/t3-highlights"
           cp -r packages/test-harness/modules/t3-highlights/linux "$t3_highlights/"
-          pnpm dlx create-react-native-library@0.63.0 react-native-cpp-smoke \
+          bunx --no-install create-react-native-library react-native-cpp-smoke \
             --directory "$scaffolded_library" --slug react-native-cpp-smoke \
             --description "C++ autolinking smoke test" --no-local --no-interactive \
             --type turbo-module --languages cpp --tools jest \
@@ -711,7 +756,7 @@ jobs:
 
       - name: Compare golden images
         if: matrix.skia == 'ON'
-        run: pnpm test:golden
+        run: bun run test:golden
 
       # #210/#423: upstream's own *-itest.js files, unmodified, through upstream Fantom's in-runtime harness in
       # hello_react. packages/core/fantom-expectations.json names the corpus and every known failure's issue.
@@ -744,6 +789,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The native list plus what rnl_window needs to build and what the rig needs to run: libwayland-dev and
       # wayland-protocols for the xdg-shell client, libxkbcommon-dev for the keymap, libvulkan-dev for the loader
@@ -787,17 +834,26 @@ jobs:
           dpkg -L mesa-vulkan-drivers | grep -iE "lvp|icd" || true
           ls /usr/share/vulkan/icd.d
 
-      - name: Enable corepack
-        run: corepack enable
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
 
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24
-          cache: pnpm
+          node-version-file: .nvmrc
+
+      - name: Restore Bun's install cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       - name: Cache vendored React Native
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -903,7 +959,7 @@ jobs:
       - name: Compare window goldens
         run: |
           set -euo pipefail
-          pnpm test:golden:window | tee /tmp/rnl-window-golden.log
+          bun run test:golden:window | tee /tmp/rnl-window-golden.log
           ! grep -q "skipping window goldens" /tmp/rnl-window-golden.log
 
       - name: Upload the rendered window images
@@ -920,8 +976,8 @@ jobs:
       - name: Run the fresh-project smoke test
         run: |
           set -euo pipefail
-          pnpm test:fresh-project build/dev 2>&1 | tee build/fresh-project.log
-          pnpm exec vitest run packages/core/goldens/fresh-project.spec.ts 2>&1 | tee -a build/fresh-project.log
+          bun run test:fresh-project build/dev 2>&1 | tee build/fresh-project.log
+          bunx --no-install vitest run packages/core/goldens/fresh-project.spec.ts 2>&1 | tee -a build/fresh-project.log
 
       - name: Upload the fresh-project render
         if: failure()
@@ -953,14 +1009,14 @@ jobs:
         run: |
           echo "::notice::No Mesa shader cache was restored; warming it with one untimed pass of the hang-gated scenarios"
           for scenario in $(jq -r 'select(.frameBudget.maxHangs != null) | .name' packages/*/e2e/*.json); do
-            pnpm e2e --scenario "$scenario" || true
+            bun run e2e --scenario "$scenario" || true
           done
           rm -rf build/e2e
 
-      # pnpm e2e exits 2 when the compositor, the lavapipe ICD or a binary is missing, so an incomplete apt list
+      # bun run e2e exits 2 when the compositor, the lavapipe ICD or a binary is missing, so an incomplete apt list
       # fails the job here rather than passing as a silent skip.
       - name: Run the e2e scenarios
-        run: pnpm e2e
+        run: bun run e2e
 
       # Always, not only on failure: build/e2e carries the wp_presentation frame logs of #7, and a passing run's
       # numbers are the baseline the next run's budget is judged against. It is also where the picture the

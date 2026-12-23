@@ -2,4 +2,4 @@
 
 *.png binary
 
-pnpm-lock.yaml linguist-generated=true -diff
+bun.lock linguist-generated=true -diff

@@ -8,7 +8,7 @@ pipeline that fills the package with upstream source is
 [issue #180](https://github.com/react-native-linux/react-native-linux/issues/180).
 
 ```bash
-pnpm create-package <lib> <upstream-repo-url> <tag> [--sparse <path>...]
+bun run create-package <lib> <upstream-repo-url> <tag> [--sparse <path>...]
 ```
 
 `node scripts/create-package.ts` is the same command. `<lib>` is lowercase kebab case, the sparse paths default to
@@ -29,8 +29,8 @@ packages/<lib>/
 ```
 
 `upstream/` is **checked in**, and nothing about it goes into `.gitignore`. A vendored tree in the repository is
-what makes `pnpm install` need no network, a `git clone` enough to build, and a code review able to see what we
-actually ship. Nothing is lost by checking it in, because `pnpm upstream:check` reproduces the tree from the lock
+what makes `bun install` need no network, a `git clone` enough to build, and a code review able to see what we
+actually ship. Nothing is lost by checking it in, because `bun run upstream:check` reproduces the tree from the lock
 and the patch queue on every CI run and fails on any drift — the tree is generated output whose generator is
 proven in CI, not a hand-maintained fork.
 
@@ -44,11 +44,11 @@ The scaffold is deliberately incomplete in two places, both listed as checkboxes
 ## The order of the first commands
 
 ```bash
-pnpm create-package reanimated https://github.com/software-mansion/react-native-reanimated 4.6.0 \
+bun run create-package reanimated https://github.com/software-mansion/react-native-reanimated 4.6.0 \
   --sparse packages/react-native-reanimated/src
-pnpm upstream:bump reanimated 4.6.0      # vendors the tree and fills "sha256" in
-pnpm upstream:patch reanimated <name>    # captures edits to upstream/ as the next patch
-pnpm upstream:check reanimated           # the drift gate, also run for every package in CI
+bun run upstream:bump reanimated 4.6.0      # vendors the tree and fills "sha256" in
+bun run upstream:patch reanimated <name>    # captures edits to upstream/ as the next patch
+bun run upstream:check reanimated           # the drift gate, also run for every package in CI
 ```
 
 That is the real invocation `packages/reanimated` was created with. The sparse cone is one path, not two, because
@@ -58,7 +58,7 @@ monorepo does with `worklets-<version>` — needs one package per tag namespace,
 exactly one tag.
 
 Scaffold and bump belong in one sitting: until the tree is vendored, `src/index.ts` re-exports a file that does not
-exist, so `pnpm ts` and `pnpm deadcode` fail on the package.
+exist, so `bun run ts` and `bun run deadcode` fail on the package.
 
 ## Metro alias registration
 
@@ -104,7 +104,7 @@ Our own sources in `packages/<lib>/src`, `linux/` and `e2e/` stay inside every g
 the entry point re-exports the vendored tree that sits beside `src/`, and `upstream/` is not a package it could
 import by name.
 
-`pnpm-workspace.yaml` already globs `packages/*`, so a scaffolded package is a workspace with no edit at all.
+The root `package.json`'s `workspaces` already globs `packages/*`, so a scaffolded package is a workspace with no edit at all.
 
 ## Conformance
 
@@ -115,8 +115,8 @@ A package ships scenarios as `packages/<lib>/e2e/*.json`, in the format `scripts
 the driver itself is unchanged apart from asking discovery instead of one hardcoded directory.
 
 ```bash
-pnpm e2e                          # every package's scenarios
-pnpm e2e --scenario <name>        # one of them
+bun run e2e                          # every package's scenarios
+bun run e2e --scenario <name>        # one of them
 ```
 
 ## Publishing

@@ -29,7 +29,7 @@ const parseResolvedLibraries = (lddOutput: string): ReadonlyMap<string, string> 
 const sonameStem = (name: string): string => name.replace(/\.so(?:\.\d+)*$/u, ".so");
 
 /**
- * What `pnpm pack:local` copies into `packages/core/bin`: the release `rnl_window`, every library the dependency
+ * What `bun run pack:local` copies into `packages/core/bin`: the release `rnl_window`, every library the dependency
  * floor names as shipped payload rather than a host dependency (#357), taken from wherever `ldd` resolved it for
  * this build and found again through the binary's `$ORIGIN` runpath, and the vendored fonts. `portable.marker`,
  * written beside them, is what makes `ResourceResolver` read the fonts from there (#361). A shipped library is

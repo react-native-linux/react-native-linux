@@ -76,9 +76,7 @@ const compareLock = (computed: ComputedFloor): number => {
 const run = (): number => {
   const scriptArguments = process.argv.slice(COMMAND_ARGUMENTS_START);
   const updateRequested = scriptArguments.includes(UPDATE_FLAG);
-  const firstArgumentIndex = 0;
-  const binaryPath =
-    scriptArguments.filter((argument) => argument !== UPDATE_FLAG)[firstArgumentIndex] ?? defaultBinaryPath;
+  const binaryPath = scriptArguments.find((argument) => argument !== UPDATE_FLAG) ?? defaultBinaryPath;
 
   if (!existsSync(binaryPath)) {
     process.stderr.write(`${binaryPath} is missing; build it first — the floor is read off the ELF, not guessed.\n`);

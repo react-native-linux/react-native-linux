@@ -4,7 +4,7 @@ const RENDERER_ROOT = "third_party/react-native/packages/react-native/ReactCommo
 const COMPONENTS_ROOT = `${RENDERER_ROOT}/components`;
 
 /**
- * The codegen output `pnpm codegen` checks in. `Switch` and `ActivityIndicatorView` have no props class under
+ * The codegen output `bun run codegen` checks in. `Switch` and `ActivityIndicatorView` have no props class under
  * `third_party/react-native` at all — their specs are JavaScript, and upstream's C++ for them is generated
  * per-platform — so this file is where their declared props live, exactly as `TextInputComponent.h` is where this
  * platform's own `<TextInput>` props live.

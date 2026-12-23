@@ -16,7 +16,7 @@
     }
   },
   "scripts": {
-    "assets:test-animation": "node scripts/make-test-animation.ts",
+    "assets:test-animation": "bun scripts/make-test-animation.ts",
     "assets:test-image": "node scripts/make-test-image.ts",
     "build": "cmake --build ../../build/dev",
     "configure": "cmake -S ../.. --preset dev",
@@ -36,9 +36,9 @@
     "run:window": "../../build/dev/bin/rnl_window",
     "run:window:fabric": "../../build/dev/bin/rnl_window --fabric test-bundles/fabric-view.js",
     "run:window:ime": "../../build/dev/bin/rnl_window --ime-debug",
-    "vendor": "node ../../scripts/vendor-react-native.ts",
-    "vendor:fonts": "node ../../scripts/vendor-fonts.ts",
-    "vendor:skia": "node ../../scripts/vendor-skia.ts"
+    "vendor": "bun ../../scripts/vendor-react-native.ts",
+    "vendor:fonts": "bun ../../scripts/vendor-fonts.ts",
+    "vendor:skia": "bun ../../scripts/vendor-skia.ts"
   },
   "dependencies": {
     "@react-native/normalize-colors": "0.88.1"

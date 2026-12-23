@@ -82,7 +82,7 @@ const readScenarioRuns = (
     .filter((run) => requestedName === null || run.scenario.name === requestedName);
 
 /**
- * The scenarios one `pnpm e2e` runs: every package's, or the single one `--scenario <name>` names. A trailing
+ * The scenarios one `bun run e2e` runs: every package's, or the single one `--scenario <name>` names. A trailing
  * `--scenario` with nothing after it is an argument error rather than "all of them", because the whole suite is
  * the most expensive thing a mistyped targeted run could do. A name no scenario has is an error too, or a mistyped
  * targeted run would run nothing and read as a pass (#731).

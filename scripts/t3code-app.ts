@@ -1,5 +1,6 @@
-import { CHECKOUT_INSTALL_ARGUMENTS, overlayInstallArguments, overlayPackArguments } from "./e2e/t3code.ts";
+import { CHECKOUT_INSTALL_ARGUMENTS, overlayInstallArguments, overlayPackageDirectories } from "./e2e/t3code.ts";
 import { readdirSync, rmSync } from "node:fs";
+import { packPackage } from "./pack-local/pack-package.ts";
 import { packageAliases } from "@react-native-linux/cli/package-aliases.ts";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -20,13 +21,15 @@ const runPnpm = (pnpmArguments: readonly string[], directory: string): string | 
 const installOverlays = (repositoryRoot: string, overlayDirectory: string, checkout: string): string | null => {
   rmSync(overlayDirectory, { force: true, recursive: true });
 
+  for (const packageDirectory of overlayPackageDirectories(packageAliases, repositoryRoot)) {
+    packPackage(packageDirectory, path.join(repositoryRoot, "LICENSE"), overlayDirectory);
+  }
+
   return (
-    runPnpm(overlayPackArguments(packageAliases, overlayDirectory), repositoryRoot) ??
     runPnpm(
       overlayInstallArguments(readdirSync(overlayDirectory).map((name) => path.join(overlayDirectory, name))),
       checkout,
-    ) ??
-    runPnpm(CHECKOUT_INSTALL_ARGUMENTS, checkout)
+    ) ?? runPnpm(CHECKOUT_INSTALL_ARGUMENTS, checkout)
   );
 };
 

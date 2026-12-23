@@ -117,7 +117,7 @@ describe("discoverLinuxAutolinking, the fallback's guard", () => {
   ])("rejects a source reading %s, naming the source and %s", (line, include) => {
     const sourcePath = "/node_modules/react-native-cpp-library/cpp/Platform.cpp";
     const files = {
-      [cppLibraryCMakeListsPath]: `file(GLOB sources "$${"{"}CMAKE_CURRENT_SOURCE_DIR}/../cpp/*.cpp")`,
+      [cppLibraryCMakeListsPath]: `file(GLOB sources "\${CMAKE_CURRENT_SOURCE_DIR}/../cpp/*.cpp")`,
       [sourcePath]: `${line}\n`,
     };
 
