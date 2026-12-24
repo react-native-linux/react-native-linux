@@ -16,7 +16,7 @@ const COMMAND_ARGUMENTS_START = 2;
 const MODULE_FLAG_PATTERN = /--module (?<key>\S+)/u;
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
-const [buildArgument] = argv.slice(COMMAND_ARGUMENTS_START).filter((argument) => argument !== UPDATE_FLAG);
+const buildArgument = argv.slice(COMMAND_ARGUMENTS_START).find((argument) => argument !== UPDATE_FLAG);
 const buildDirectory = path.resolve(buildArgument ?? path.join(repositoryRoot, "build", "release"));
 const packDirectory = path.join(repositoryRoot, "build", "pack");
 const outputDirectory = path.join(repositoryRoot, "build", "fresh-project");

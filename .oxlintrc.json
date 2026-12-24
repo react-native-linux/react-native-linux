@@ -4,6 +4,7 @@
     "correctness": "error",
     "suspicious": "error",
     "pedantic": "error",
+    "perf": "error",
     "style": "error",
     "restriction": "error"
   },
@@ -37,6 +38,7 @@
     "node/no-sync": "off",
     "node/no-top-level-await": "off",
     "oxc/no-async-await": "off",
+    "oxc/no-map-spread": "off",
     "oxc/no-optional-chaining": "off",
     "oxc/no-rest-spread-properties": "off",
     "react/forbid-component-props": "off",
@@ -69,6 +71,18 @@
     "unicorn/no-null": "off"
   },
   "overrides": [
+    {
+      "files": ["scripts/**", "packages/test-harness/scripts/**"],
+      "rules": {
+        "eslint/no-await-in-loop": "off"
+      }
+    },
+    {
+      "files": ["packages/enriched-markdown/src/**"],
+      "rules": {
+        "react/no-array-index-key": "off"
+      }
+    },
     {
       "files": ["*.config.ts", "**/*.config.ts"],
       "rules": {

@@ -1,4 +1,4 @@
-import { createContext, createElement, useContext, useEffect, useSyncExternalStore } from "react";
+import { createContext, createElement, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 // oxlint-disable-next-line import/no-relative-parent-imports -- src-linux mirrors upstream's Libraries tree, which imports across it.
 import { mountAlertRoot, readAlertRequests, subscribeAlertRequests } from "../Alert/alertRequests.ts";
 // oxlint-disable-next-line import/no-relative-parent-imports -- src-linux mirrors upstream's Libraries tree, which imports across it.
@@ -37,6 +37,7 @@ const AppContainer = (props: AppContainerProps): React.JSX.Element => {
   const isNested = useContext(HostedContext);
   const requests = useSyncExternalStore(subscribeAlertRequests, readAlertRequests);
   const { rootTag } = props;
+  const rootTagValue = useMemo(() => createRootTag(rootTag), [rootTag]);
 
   useEffect(() => (isNested ? doNothing : mountAlertRoot(rootTag)), [isNested, rootTag]);
 
@@ -45,7 +46,7 @@ const AppContainer = (props: AppContainerProps): React.JSX.Element => {
   ) : (
     <HostedContext.Provider value>
       {createElement(UpstreamAppContainer, props)}
-      <RootTagContext.Provider value={createRootTag(rootTag)}>
+      <RootTagContext.Provider value={rootTagValue}>
         {requests
           .filter((request) => request.rootTag === rootTag)
           .map((request) => (
