@@ -26,10 +26,12 @@ class SkCanvas;
 
 namespace react_native_linux {
 
-/** What Skia still holds on the GPU once every resource nothing references has been purged. */
+/** Persistent renderer handles and Skia resources after purging the unlocked cache. */
 struct RetainedGpuResources {
     int resourceCount{0};
     size_t resourceBytes{0};
+    size_t swapchainImages{0};
+    size_t semaphoreCount{0};
 };
 
 /**
@@ -151,6 +153,8 @@ private:
     void createDevice();
     void createDirectContext();
     void createSwapchain();
+    VkSemaphore createSemaphore();
+    void destroySemaphore(VkSemaphore semaphore) noexcept;
     void createBackbuffers(VkFormat imageFormat, VkImageUsageFlags imageUsage);
     void destroyBackbuffers() noexcept;
     void submitIdleFrame(VkSemaphore acquireSemaphore, Backbuffer& backbuffer);
@@ -186,6 +190,7 @@ private:
     std::vector<sk_sp<SkSurface>> imageSurfaces_;
     std::vector<SceneDamage> imageDamage_;
     std::vector<Backbuffer> backbuffers_;
+    size_t ownedSemaphores_{0};
     size_t currentBackbufferIndex_{0};
     uint32_t extraSwapchainImages_{0};
     uint32_t consecutiveAcquireStarvations_{0};

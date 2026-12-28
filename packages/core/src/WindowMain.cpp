@@ -1634,7 +1634,9 @@ int main(int argc, char** argv) {
                             broughtUp.vulkanRenderer->purgeAndMeasureRetainedResources();
 
                         std::cout << "[rnl-teardown] gpu-resources=" << retained.resourceCount
-                                  << " gpu-bytes=" << retained.resourceBytes << std::endl;
+                                  << " gpu-bytes=" << retained.resourceBytes
+                                  << " vk-images=" << retained.swapchainImages
+                                  << " vk-semaphores=" << retained.semaphoreCount << std::endl;
                     }
 
                     startSession();

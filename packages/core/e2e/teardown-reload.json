@@ -6,14 +6,15 @@
   "steps": ["sleep 100"],
   "steadyAcrossReloads": true,
   "windowFlags": ["--no-decorations", "--inject-key-sequence", "{Tab}{Preedit:ni}"],
+  "reject": ["vk-images=0", "vk-semaphores=0"],
   "expect": [
     "[rnl-ime] field focused",
     "teardown: composing \"ni\"",
-    "[rnl-teardown]",
+    "vk-semaphores=",
     "teardown: instance 2 committed",
-    "[rnl-teardown]",
+    "vk-semaphores=",
     "teardown: instance 3 committed",
-    "[rnl-teardown]",
+    "vk-semaphores=",
     "teardown: instance 4 committed"
   ]
 }

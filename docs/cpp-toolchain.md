@@ -8233,10 +8233,14 @@ with the new value.
 
 **The reload leak gate (#76).** A reload is the window's second instance, and a lifetime bug only shows up on the
 second instance. Between destroying the old session and starting the new one, the loop prints
-`[rnl-teardown] gpu-resources=<n> gpu-bytes=<b>`: `SkiaVulkanRenderer::purgeAndMeasureRetainedResources` waits
+`[rnl-teardown] gpu-resources=<n> gpu-bytes=<b> vk-images=<i> vk-semaphores=<s>`: `SkiaVulkanRenderer::purgeAndMeasureRetainedResources` waits
 for submitted GPU work, so no frame in flight still holds anything, purges every resource Skia's cache holds
 unlocked, and counts what is left, so a texture an unloaded instance still
-references survives and shows up. That is the still-reachable leak ASan cannot see. `packages/core/e2e/teardown-reload.json`
+references survives and shows up. That is the still-reachable leak ASan cannot see. The Vulkan counts cover the current swapchain images
+and semaphores the renderer created and has neither destroyed nor handed to Skia. An idle frame keeps its acquire
+semaphore until the backbuffer is reused. The probe discounts only those still in their slots, so losing a handle
+without destroying it raises the count. Skia's internal pipeline caches are outside these counters.
+`packages/core/e2e/teardown-reload.json`
 runs `test-bundles/teardown-reload.js`, which paints an image, a paragraph and a view whose `opacity` a
 native-driven animation loops forever, and reloads itself through `DevSettings.reload` until it has run as four
 instances. Every teardown therefore stops a running animation. Instance 1 also
