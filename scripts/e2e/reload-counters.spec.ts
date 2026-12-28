@@ -49,6 +49,13 @@ describe("describeReloadCounterFailures on a leak", () => {
     ]);
   });
 
+  it("rejects a retained Vulkan semaphore even when Skia and the image count are steady", () => {
+    const stable = `${PROBE} vk-images=3 vk-semaphores=4`;
+    const leaked = `${PROBE} vk-images=3 vk-semaphores=5`;
+
+    expect(describeReloadCounterFailures([stable, leaked])).toHaveLength(ONE_FAILURE);
+  });
+
   it("names GPU resources a reload left behind", () => {
     const grown = "[rnl-teardown] gpu-resources=8 gpu-bytes=8192";
 

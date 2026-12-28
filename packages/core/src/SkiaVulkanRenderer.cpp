@@ -221,6 +221,14 @@ RetainedGpuResources SkiaVulkanRenderer::purgeAndMeasureRetainedResources() {
     directContext_->purgeUnlockedResources(GrPurgeResourceOptions::kAllResources);
     directContext_->getResourceCacheUsage(&retained.resourceCount, &retained.resourceBytes);
 
+    retained.swapchainImages = images_.size();
+    retained.semaphoreCount = ownedSemaphores_;
+    for (const Backbuffer& backbuffer : backbuffers_) {
+        if (backbuffer.idleAcquireSemaphore != VK_NULL_HANDLE) {
+            --retained.semaphoreCount;
+        }
+    }
+
     return retained;
 }
 
@@ -267,15 +275,11 @@ bool SkiaVulkanRenderer::drawFrame(WaylandWindow& window, const SceneDamage& fra
     // cannot be destroyed. Coming back round to this backbuffer is the same retirement guarantee that lets its
     // render semaphore be reused, so it is also when the previous acquire semaphore can go.
     if (backbuffer.idleAcquireSemaphore != VK_NULL_HANDLE) {
-        vkDestroySemaphore(device_, backbuffer.idleAcquireSemaphore, nullptr);
+        destroySemaphore(backbuffer.idleAcquireSemaphore);
         backbuffer.idleAcquireSemaphore = VK_NULL_HANDLE;
     }
 
-    const VkSemaphoreCreateInfo semaphoreCreateInfo{
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = nullptr, .flags = 0};
-    VkSemaphore acquireSemaphore = VK_NULL_HANDLE;
-    checkVulkanResult(vkCreateSemaphore(device_, &semaphoreCreateInfo, nullptr, &acquireSemaphore),
-                      "vkCreateSemaphore");
+    const VkSemaphore acquireSemaphore = createSemaphore();
 
     // The injected result replaces the call rather than its return value: a successful acquire leaves a pending
     // signal on the semaphore, and destroying a semaphore in that state is undefined.
@@ -300,7 +304,7 @@ bool SkiaVulkanRenderer::drawFrame(WaylandWindow& window, const SceneDamage& fra
     }
 
     if (acquireRecovery != VulkanRecovery::Proceed && acquireRecovery != VulkanRecovery::PresentThenRecreateSwapchain) {
-        vkDestroySemaphore(device_, acquireSemaphore, nullptr);
+        destroySemaphore(acquireSemaphore);
         applyRecovery(acquireRecovery, acquireResult, "vkAcquireNextImageKHR");
 
         if (injectedAcquireResult.has_value()) {
@@ -325,7 +329,9 @@ bool SkiaVulkanRenderer::drawFrame(WaylandWindow& window, const SceneDamage& fra
         SkSurface* imageSurface = imageSurfaces_[backbuffer.imageIndex].get();
         GrBackendSemaphore acquiredSemaphore = GrBackendSemaphores::MakeVk(acquireSemaphore);
 
-        imageSurface->wait(1, &acquiredSemaphore);
+        if (imageSurface->wait(1, &acquiredSemaphore)) {
+            --ownedSemaphores_;
+        }
         paint(*imageSurface->getCanvas(), swapchainSize_, imageDamage);
         imageDamage.clear();
 
@@ -799,6 +805,20 @@ void SkiaVulkanRenderer::createSwapchain() {
               << " composite-alpha=" << describeSurfaceAlphaChoice(alphaChoice) << std::endl;
 }
 
+VkSemaphore SkiaVulkanRenderer::createSemaphore() {
+    const VkSemaphoreCreateInfo createInfo{
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = nullptr, .flags = 0};
+    VkSemaphore semaphore = VK_NULL_HANDLE;
+    checkVulkanResult(vkCreateSemaphore(device_, &createInfo, nullptr, &semaphore), "vkCreateSemaphore");
+    ++ownedSemaphores_;
+    return semaphore;
+}
+
+void SkiaVulkanRenderer::destroySemaphore(VkSemaphore semaphore) noexcept {
+    vkDestroySemaphore(device_, semaphore, nullptr);
+    --ownedSemaphores_;
+}
+
 void SkiaVulkanRenderer::createBackbuffers(VkFormat imageFormat, VkImageUsageFlags imageUsage) {
     uint32_t imageCount = 0;
     checkVulkanResult(vkGetSwapchainImagesKHR(device_, swapchain_, &imageCount, nullptr), "vkGetSwapchainImagesKHR");
@@ -846,10 +866,7 @@ void SkiaVulkanRenderer::createBackbuffers(VkFormat imageFormat, VkImageUsageFla
     backbuffers_.resize(imageCount + 1);
 
     for (Backbuffer& backbuffer : backbuffers_) {
-        const VkSemaphoreCreateInfo semaphoreCreateInfo{
-            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = nullptr, .flags = 0};
-        checkVulkanResult(vkCreateSemaphore(device_, &semaphoreCreateInfo, nullptr, &backbuffer.renderSemaphore),
-                          "vkCreateSemaphore");
+        backbuffer.renderSemaphore = createSemaphore();
     }
 
     currentBackbufferIndex_ = backbuffers_.size() - 1;
@@ -867,11 +884,11 @@ void SkiaVulkanRenderer::destroyBackbuffers() noexcept {
 
     for (Backbuffer& backbuffer : backbuffers_) {
         if (backbuffer.renderSemaphore != VK_NULL_HANDLE) {
-            vkDestroySemaphore(device_, backbuffer.renderSemaphore, nullptr);
+            destroySemaphore(backbuffer.renderSemaphore);
         }
 
         if (backbuffer.idleAcquireSemaphore != VK_NULL_HANDLE) {
-            vkDestroySemaphore(device_, backbuffer.idleAcquireSemaphore, nullptr);
+            destroySemaphore(backbuffer.idleAcquireSemaphore);
         }
     }
 
