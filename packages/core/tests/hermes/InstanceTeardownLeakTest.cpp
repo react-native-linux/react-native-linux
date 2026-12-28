@@ -1,5 +1,7 @@
 #include "AutomationProtocol.h"
+#include "FabricHost.h"
 #include "FantomTester.h"
+#include "MountTreeText.h"
 #include "ReactHost.h"
 
 #include <algorithm>
@@ -246,6 +248,40 @@ TEST(InstanceTeardownLeakTest, RepeatedFabricInstancesLeaveNoThreadOrFaultBehind
     }
 
     EXPECT_EQ(firstMountTree, kExpectedMountTree);
+    expectNothingSurvivedTheUnload(probes);
+}
+
+TEST(InstanceTeardownLeakTest, RepeatedSurfacesStopWithAnotherFrameRequested) {
+    const std::string script = std::string{"requestAnimationFrame(() => {\n"} + kInstanceTask + "\n});";
+    std::vector<InstanceProbe> probes;
+
+    for (size_t instance = 0; instance < kInstanceCount; ++instance) {
+        SCOPED_TRACE(instance);
+
+        {
+            ReactHost reactHost;
+            FabricHost fabricHost{reactHost, kSurfaceSize};
+
+            reactHost.loadScript(std::make_unique<facebook::react::JSBigStdString>(script), "InstanceFrame.js");
+            reactHost.drainJavaScriptThread();
+
+            const auto now = std::chrono::steady_clock::now();
+            fabricHost.tickAnimations(now);
+            reactHost.dispatchAnimationFrames(now);
+            static_cast<void>(fabricHost.takeFrame());
+            reactHost.drainJavaScriptThread();
+
+            EXPECT_EQ(renderMountTree(fabricHost.visualTreeNodes()), kExpectedMountTree);
+            EXPECT_TRUE(reactHost.hasPendingFrameRequests());
+
+            fabricHost.stopSurface();
+            reactHost.drainJavaScriptThread();
+            EXPECT_EQ(renderMountTree(fabricHost.visualTreeNodes()), kUnloadedMountTree);
+        }
+
+        probes.push_back(probeAfterTeardown());
+    }
+
     expectNothingSurvivedTheUnload(probes);
 }
 
