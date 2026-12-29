@@ -134,6 +134,18 @@ Pure-JS dependencies that need nothing: `@lingui/*`, `@reduxjs/toolkit`, `react-
 `react-native-web` (web only), `@expo/config-plugins`, `@expo/fingerprint`, `eas-build-cache-provider`
 (build-time only) [V].
 
+### Current op-sqlite verification (#582)
+
+| Package | Version | State | Test |
+| --- | --- | --- | --- |
+| `@op-engineering/op-sqlite` | 18.2.5 | works | [`op-sqlite-reload`](../../packages/test-harness/e2e/op-sqlite-reload.json) |
+| `@effect/sql-sqlite-react-native` | 4.2.1 | works | [`op-sqlite-reload`](../../packages/test-harness/e2e/op-sqlite-reload.json) |
+
+The Metro scenario writes through Effect SQL, closes the Effect scope, reloads the JS host, and reads the committed row
+through a fresh Effect SQL scope. Linux stores the unencrypted database under `$XDG_DATA_HOME/<app-id>/op-sqlite/`,
+falling back to `$HOME/.local/share/<app-id>/op-sqlite/` when `XDG_DATA_HOME` is unset. `encryptionKey` (SQLCipher),
+bundled mobile asset databases, dylib paths, remote sync and extension engines are unsupported on Linux.
+
 ### The shape of the flagship's problem
 
 - **30 direct dependencies ship native code. 19 of them are Expo modules**, 20 counting `expo-modules-core`,

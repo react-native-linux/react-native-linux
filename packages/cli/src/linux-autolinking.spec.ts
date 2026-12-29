@@ -203,8 +203,14 @@ describe("discoverLinuxAutolinking, op-sqlite", () => {
 
   it("lets the application's opt-out take precedence over the package rule", () => {
     expect(
-      discoverOne(packageAt("@op-engineering/op-sqlite"), noFiles, new Set(["@op-engineering/op-sqlite"])),
-    ).toMatchObject({ kind: "opted-out" });
+      discover([packageAt("@op-engineering/op-sqlite")], noFiles, new Set(["@op-engineering/op-sqlite"])),
+    ).toStrictEqual([
+      {
+        kind: "opted-out",
+        message: `@op-engineering/op-sqlite: not linked, opted out by platforms.linux: null in ${applicationConfigPath}; remove that entry to link it`,
+        packageName: "@op-engineering/op-sqlite",
+      },
+    ]);
   });
 });
 

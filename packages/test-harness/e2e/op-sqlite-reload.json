@@ -1,0 +1,14 @@
+{
+  "name": "op-sqlite-reload",
+  "bundle": "op-sqlite-reload.tsx",
+  "ready": "op-sqlite: ready",
+  "frames": 600,
+  "windowFlags": ["--no-decorations", "--app-id", "org.reactnative.linux.e2e.op-sqlite"],
+  "steps": ["await op-sqlite: complete"],
+  "expect": [
+    "op-sqlite: instance 1 read [] count 1",
+    "[rnl-reload] reloaded",
+    "op-sqlite: instance 2 read [1] count 1"
+  ],
+  "reject": ["op-sqlite: FAILED", "op-sqlite: instance 3"]
+}

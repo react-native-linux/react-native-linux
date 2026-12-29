@@ -281,8 +281,18 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
     substitute:
       "core components: Suuudokuuu's own bottom sheet, and a core-component variant of each T3 Code view on it",
   },
-  { flagshipVersion: "18.2.5", issue: 582, packageName: "@op-engineering/op-sqlite", state: "in progress" },
-  { flagshipVersion: "4.0.0", issue: 582, packageName: "@effect/sql-sqlite-react-native", state: "in progress" },
+  {
+    flagshipVersion: "18.2.5",
+    packageName: "@op-engineering/op-sqlite",
+    state: "works",
+    test: "packages/test-harness/e2e/op-sqlite-reload.json",
+  },
+  {
+    flagshipVersion: "4.2.1",
+    packageName: "@effect/sql-sqlite-react-native",
+    state: "works",
+    test: "packages/test-harness/e2e/op-sqlite-reload.json",
+  },
   { flagshipVersion: "0.3.2", issue: 164, packageName: "@react-native-masked-view/masked-view", state: "blocked" },
   { flagshipVersion: "2.13.1", issue: 169, packageName: "@shopify/react-native-skia", state: "blocked" },
   { flagshipVersion: "4.7.0", issue: 144, packageName: "react-native-reanimated", state: "blocked" },
