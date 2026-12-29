@@ -926,6 +926,8 @@ add_library(rnl_react_core STATIC
     src/ScrollPhysics.cpp
     src/SerialWorker.cpp
     src/StubMessageQueue.cpp
+    src/SvgAdapter.cpp
+    src/SvgContent.cpp
     src/SwitchComponent.cpp
     src/SwitchContent.cpp
     src/TextInputComponent.cpp
@@ -996,7 +998,7 @@ endif()
 # ---------------------------------------------------------------------------
 
 if(TARGET rnl_skia)
-    add_library(rnl_scene_painter STATIC src/ColorStops.cpp src/GradientShader.cpp src/ScenePainter.cpp)
+    add_library(rnl_scene_painter STATIC src/ColorStops.cpp src/GradientShader.cpp src/ScenePainter.cpp src/SvgPainter.cpp)
     target_compile_options(rnl_scene_painter PRIVATE -Wall -Wextra)
     target_include_directories(rnl_scene_painter PUBLIC src)
     target_link_libraries(rnl_scene_painter PUBLIC rnl_react_core rnl_skia)
@@ -1587,6 +1589,11 @@ if(RNL_AUTOLINKING_CMAKE)
     add_library(reactnative INTERFACE)
     target_link_libraries(reactnative INTERFACE rnl_react_core)
     include(${RNL_AUTOLINKING_CMAKE})
+    if(TARGET react_codegen_rnsvg)
+        target_compile_definitions(rnl_react_core PRIVATE RNL_HAS_SVG)
+        target_link_libraries(rnl_react_core PRIVATE react_codegen_rnsvg)
+    endif()
+
     # The file an unregistered component's warning names (#56).
     target_compile_definitions(rnl_react_core PRIVATE "RNL_AUTOLINKING_SOURCE=\"${RNL_AUTOLINKING_SOURCES}\"")
 

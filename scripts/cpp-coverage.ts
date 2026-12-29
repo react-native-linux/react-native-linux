@@ -90,6 +90,8 @@ const scopedSourcePaths: readonly string[] = [
   "packages/core/src/StubMessageQueue.cpp",
   "packages/core/src/SurfaceCommitGate.cpp",
   "packages/core/src/SurfacePresentationPolicy.cpp",
+  "packages/core/src/SvgAdapter.cpp",
+  "packages/core/src/SvgContent.cpp",
   "packages/core/src/SwitchContent.cpp",
   "packages/core/src/TextInputSession.cpp",
   "packages/core/src/TextInputV3State.cpp",

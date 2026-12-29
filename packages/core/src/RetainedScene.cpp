@@ -3,6 +3,7 @@
 #include "ActivityIndicatorContent.h"
 #include "ImageContent.h"
 #include "ScrollIndicator.h"
+#include "SvgContent.h"
 #include "SwitchContent.h"
 #include "TextInputComponent.h"
 
@@ -1487,6 +1488,10 @@ void RetainedScene::insertChild(facebook::react::Tag parentTag, const facebook::
     damageSubtree(childShadowView.tag);
 
     SceneNode& child = writeNode(childShadowView);
+    if (child.svg && child.parentTag != 0) {
+        eraseChildTag(nodes_, child.parentTag, child.tag);
+    }
+
     child.parentTag = parentTag;
 
     const auto parent = nodes_.find(parentTag);
@@ -1901,6 +1906,7 @@ SceneNode& RetainedScene::writeNode(const facebook::react::ShadowView& shadowVie
     node.componentName = readComponentName(shadowView);
     node.layoutMetrics = shadowView.layoutMetrics;
     node.isOverlayRoot = node.componentName == facebook::react::ModalHostViewComponentName;
+    node.svg = readSvgNode(shadowView);
     readPaintProps(node, shadowView);
     readTextContent(node, shadowView);
     readEditorContent(node, shadowView);
@@ -1932,8 +1938,31 @@ std::vector<facebook::react::Tag> RetainedScene::sortedRootTags() const {
     return rootTags;
 }
 
+std::shared_ptr<const SvgNode> RetainedScene::svgSubtree(const SceneNode& node) const {
+    if (node.childTags.empty()) {
+        return node.svg;
+    }
+
+    if (!node.svgTree) {
+        auto tree = std::make_shared<SvgNode>(*node.svg);
+        tree->children.reserve(node.childTags.size());
+
+        for (const auto tag : node.childTags) {
+            const SceneNode& child = nodes_.at(tag);
+
+            if (child.svg) {
+                tree->children.push_back(svgSubtree(child));
+            }
+        }
+
+        node.svgTree = std::move(tree);
+    }
+
+    return node.svgTree;
+}
+
 void RetainedScene::appendPrimitives(SceneSnapshot& primitives, facebook::react::Tag tag, const ScenePaintState& state,
-                                     bool isOverlayWalk) const {
+                                     bool isOverlayWalk, bool damageOnly) const {
     const auto entry = nodes_.find(tag);
 
     if (entry == nodes_.end() || (entry->second.isOverlayRoot && !isOverlayWalk)) {
@@ -1962,12 +1991,19 @@ void RetainedScene::appendPrimitives(SceneSnapshot& primitives, facebook::react:
         indicatorBars.push_back(barPrimitive(visit.primitive, indicator.thumb, visit.childState));
     }
 
-    if (isPrimitiveVisible(visit.primitive)) {
-        primitives.push_back(std::move(visit.primitive));
-    }
+    if (node.svg) {
+        if (node.svg->isRoot && visit.childState.opacity > 0) {
+            visit.primitive.svg = damageOnly ? node.svg : svgSubtree(node);
+            primitives.push_back(std::move(visit.primitive));
+        }
+    } else {
+        if (isPrimitiveVisible(visit.primitive)) {
+            primitives.push_back(std::move(visit.primitive));
+        }
 
-    for (facebook::react::Tag childTag : node.childTags) {
-        appendPrimitives(primitives, childTag, visit.childState);
+        for (facebook::react::Tag childTag : node.childTags) {
+            appendPrimitives(primitives, childTag, visit.childState, false, damageOnly);
+        }
     }
 
     primitives.insert(primitives.end(), indicatorBars.begin(), indicatorBars.end());
@@ -2009,7 +2045,7 @@ SceneHit RetainedScene::hitTestNode(facebook::react::Tag tag, facebook::react::P
         }
     }
 
-    if (arePointerChildrenTargets(node) && !node.childTags.empty()) {
+    if (!node.svg && arePointerChildrenTargets(node) && !node.childTags.empty()) {
         const ScenePaintState childState = childPaintState(node, state, geometry, state.opacity * node.opacity);
 
         // Backwards, because child order is paint order and the last sibling painted is the one on top.
@@ -2032,7 +2068,7 @@ SceneHit RetainedScene::hitTestNode(facebook::react::Tag tag, facebook::react::P
 std::optional<facebook::react::Rect> RetainedScene::subtreeExtent(facebook::react::Tag tag) const {
     SceneSnapshot primitives;
 
-    appendPrimitives(primitives, tag, paintStateOfAncestors(nodes_, tag), /*isOverlayWalk=*/true);
+    appendPrimitives(primitives, tag, paintStateOfAncestors(nodes_, tag), /*isOverlayWalk=*/true, /*damageOnly=*/true);
 
     std::optional<facebook::react::Rect> extent;
 
@@ -2054,6 +2090,20 @@ std::optional<facebook::react::Rect> RetainedScene::subtreeExtent(facebook::reac
 }
 
 void RetainedScene::damageSubtree(facebook::react::Tag tag) {
+    for (auto entry = nodes_.find(tag); entry != nodes_.end(); entry = nodes_.find(entry->second.parentTag)) {
+        SceneNode& node = entry->second;
+
+        if (!node.svg) {
+            break;
+        }
+
+        node.svgTree.reset();
+
+        if (node.svg->isRoot) {
+            tag = node.tag;
+        }
+    }
+
     const std::optional<facebook::react::Rect> extent = subtreeExtent(tag);
 
     if (extent.has_value()) {

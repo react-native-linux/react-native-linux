@@ -3,6 +3,7 @@
 #include "ActivityIndicatorContent.h"
 #include "GradientShader.h"
 #include "ImageContent.h"
+#include "SvgPainter.h"
 #include "SwitchContent.h"
 #include "TextGeometry.h"
 #include "TextPipeline.h"
@@ -701,6 +702,10 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, Paragraph
     // Before the border, because React Native draws borders inside the frame and therefore over the content.
     if (primitive.image.has_value()) {
         paintImage(canvas, primitive, primitive.image.value(), outer);
+    }
+
+    if (primitive.svg) {
+        paintSvg(canvas, *primitive.svg, primitive.frame);
     }
 
     if (primitive.switchControl.has_value()) {

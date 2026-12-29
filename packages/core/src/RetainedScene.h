@@ -32,6 +32,8 @@
 
 namespace react_native_linux {
 
+struct SvgNode;
+
 /**
  * A 2D affine transform in surface coordinates: `x' = scaleX * x + skewX * y + translateX` and
  * `y' = skewY * x + scaleY * y + translateY`.
@@ -361,6 +363,7 @@ struct ScenePrimitive {
     float backgroundImageOpacity{1.0F};
     std::optional<SceneTextContent> text;
     std::optional<SceneImageContent> image;
+    std::shared_ptr<const SvgNode> svg;
     std::optional<SceneEditorContent> editor;
     std::optional<SceneSwitchContent> switchControl;
     std::optional<SceneActivityIndicatorContent> activityIndicator;
@@ -553,6 +556,8 @@ struct SceneNode {
     bool clipsChildren{false};
     std::optional<SceneTextContent> text;
     std::optional<SceneImageContent> image;
+    mutable std::shared_ptr<const SvgNode> svgTree;
+    std::shared_ptr<const SvgNode> svg;
     std::optional<SceneEditorContent> editor;
 
     /**
@@ -863,8 +868,9 @@ public:
 private:
     SceneNode& writeNode(const facebook::react::ShadowView& shadowView);
     std::vector<facebook::react::Tag> sortedRootTags() const;
+    std::shared_ptr<const SvgNode> svgSubtree(const SceneNode& node) const;
     void appendPrimitives(SceneSnapshot& primitives, facebook::react::Tag tag, const ScenePaintState& state,
-                          bool isOverlayWalk = false) const;
+                          bool isOverlayWalk = false, bool damageOnly = false) const;
     SceneHit hitTestNode(facebook::react::Tag tag, facebook::react::Point surfacePoint,
                          const ScenePaintState& state) const;
     void appendNode(std::string& output, facebook::react::Tag tag, size_t depth) const;

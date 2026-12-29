@@ -101,6 +101,8 @@ set(RNL_CORE_SCENE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/SingleInstanceActivation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/SurfaceCommitGate.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/SurfacePresentationPolicy.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/SvgAdapter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/SvgContent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/SwitchComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/SwitchContent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/TextInputComponent.cpp
@@ -116,7 +118,15 @@ set(RNL_CORE_SCENE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/WindowControlSequence.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/WindowDecorations.cpp)
 
+find_program(RNL_NODE node REQUIRED)
+set(RNL_TEST_AUTOLINKING ${CMAKE_CURRENT_BINARY_DIR}/autolinking)
+execute_process(
+    COMMAND ${RNL_NODE} ${CMAKE_SOURCE_DIR}/scripts/autolink-harness.ts ${RNL_TEST_AUTOLINKING}
+    COMMAND_ERROR_IS_FATAL ANY)
+set(RNL_SVG_CODEGEN ${RNL_TEST_AUTOLINKING}/codegen/rnsvg)
+
 add_executable(rnl_core_tests
+    ${RNL_SVG_CODEGEN}/react/renderer/components/rnsvg/Props.cpp
     ActivationTest.cpp
     ApplicationKeyTest.cpp
     AppStateTest.cpp
@@ -183,6 +193,8 @@ add_executable(rnl_core_tests
     SeededTestSchedulerTest.cpp
     ScrollIndicatorTest.cpp
     ScrollTest.cpp
+    SvgContentTest.cpp
+    SvgSceneTest.cpp
     SwitchTest.cpp
     ShadowTreeCommitTest.cpp
     SingleInstanceActivationTest.cpp
@@ -217,6 +229,8 @@ add_executable(rnl_core_tests
     ${RNL_UPSTREAM_CSS_TESTS}
     ${RNL_UPSTREAM_GRAPHICS_TESTS}
     ${RNL_UPSTREAM_TIMELINE_TESTS})
+target_compile_definitions(rnl_core_tests PRIVATE RNL_HAS_SVG)
+target_include_directories(rnl_core_tests PRIVATE ${RNL_SVG_CODEGEN})
 
 # core and mounting: the suites that need react/renderer/element's ComponentBuilder compile separately from the
 # standalone ones so the element-linked half of the tranche is explicit.
