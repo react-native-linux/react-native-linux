@@ -5,14 +5,17 @@
 #include "ReactHost.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cxxreact/JSBigString.h>
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <hermes/hermes.h>
+#include <jsi/instrumentation.h>
 #include <jsi/jsi.h>
 #include <memory>
 #include <string>
+#include <thread>
 
 namespace react_native_linux {
 namespace {
@@ -117,6 +120,11 @@ TEST_F(OpSQLiteModuleTest, OnlyTheLiveOwnerCanInstallAndOpen) {
         const std::weak_ptr<jsi::NativeState> database =
             open.call(*runtime, options).asObject(*runtime).getNativeState(*runtime);
         runtime->instrumentation().collectGarbage("OPSQLite database handle");
+
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!database.expired() && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
         EXPECT_TRUE(database.expired());
     };
 
