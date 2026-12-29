@@ -34,6 +34,7 @@ using TextSegmenter = std::function<TextSegments(const std::string&)>;
  * else. The fallback described on `TextSegments`.
  */
 TextSegments segmentUtf8CodePoints(const std::string& text);
+std::string maskGraphemes(const TextSegments& segments);
 
 /**
  * The number of UTF-16 code units in the first `byteOffset` bytes of a UTF-8 string.

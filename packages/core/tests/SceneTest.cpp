@@ -1860,6 +1860,29 @@ TEST(RetainedSceneTextInputTest, TheStateBecomesTheTextAndTheNodeBecomesAnEditor
     EXPECT_FALSE(snapshot[0].editor.value().state.isCaretVisible);
 }
 
+TEST(RetainedSceneTextInputTest, SecureMountAndControlledUpdateMaskTextBeforeTheControllerPublishes) {
+    const auto secure = textInputProps();
+    secure->secureTextEntry = true;
+    RetainedScene scene;
+
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, makeTextInput(2, textInputFrame(), "sample", secure));
+
+    const SceneSnapshot initial = scene.snapshot();
+
+    ASSERT_EQ(initial.size(), 1U);
+    ASSERT_TRUE(initial[0].text.has_value());
+    EXPECT_EQ(initial[0].text.value().attributedString->getString(), "••••••");
+
+    scene.updateNode(makeTextInput(2, textInputFrame(), "replacement", secure));
+
+    const SceneSnapshot updated = scene.snapshot();
+
+    ASSERT_EQ(updated.size(), 1U);
+    ASSERT_TRUE(updated[0].text.has_value());
+    EXPECT_EQ(updated[0].text.value().attributedString->getString(), "•••••••••••");
+}
+
 TEST(RetainedSceneTextInputTest, AnEmptyValueDrawsThePlaceholderInItsOwnColour) {
     const std::shared_ptr<react_native_linux::TextInputProps> withPlaceholder = textInputProps();
 

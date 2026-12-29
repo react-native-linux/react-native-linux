@@ -144,7 +144,7 @@ public:
     void setTextInputFocusSink(TextInputFocusSink* textInputFocusSink) noexcept;
 
     /**
-     * The content purpose of the focused field, or nothing at all when no field holds the caret.
+     * The content purpose of the focused editable field, if any.
      *
      * This is the app half of the text-input session's enable policy, and it is a question rather than a
      * notification because the answer changes without focus moving: a "show password" toggle flips
@@ -188,8 +188,10 @@ private:
         facebook::react::Size emittedContentSize{};
         bool hasEmittedContentSize{false};
         int writtenEventCount{-1};
+        bool writtenSecure{false};
     };
 
+    TextInputField* focusedEditableField();
     TextInputField* focusedField();
     TextInputField* fieldUnderPointer(facebook::react::Point surfacePoint);
     const TextInputField* focusedField() const;

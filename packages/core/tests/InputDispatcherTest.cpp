@@ -193,6 +193,31 @@ TEST_F(InputDispatcherTest, FocusingTheSameFieldAgainProducesNoSecondCall) {
     EXPECT_EQ(sink_.calls.size(), 1U);
 }
 
+TEST_F(InputDispatcherTest, ChangingEditabilityRefreshesTheImeWithoutMovingFocus) {
+    focus(kFieldAlphaTag);
+    ASSERT_EQ(sink_.calls.size(), 1U);
+    recordedEventTypes_->clear();
+
+    ChildList readOnlyFields{makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("editable", false))};
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(readOnlyFields)));
+    dispatcher_->dispatch({});
+
+    ASSERT_EQ(sink_.calls.size(), 2U);
+    EXPECT_FALSE(sink_.calls.back().isFocus);
+    dispatcher_->dispatch({});
+    EXPECT_EQ(sink_.calls.size(), 2U);
+
+    commitFields({kFieldAlphaTag, kFieldBetaTag});
+    dispatcher_->dispatch({});
+
+    ASSERT_EQ(sink_.calls.size(), 3U);
+    expectFocusFieldCall(sink_.calls.back(), kFieldAlphaTag);
+    for (const auto& type : *recordedEventTypes_) {
+        EXPECT_NE(type, "topFocus");
+        EXPECT_NE(type, "topBlur");
+    }
+}
+
 TEST_F(InputDispatcherTest, BlurCommandOnlyClearsTheFieldThatOwnsFocus) {
     focus(kFieldAlphaTag);
     dispatcher_->dispatchCommands({{.tag = kFieldBetaTag, .name = "blur", .args = folly::dynamic::array()}});

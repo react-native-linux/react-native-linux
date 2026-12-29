@@ -2,6 +2,7 @@
 
 #include "Clipboard.h"
 #include "ShadowTreeTestSupport.h"
+#include "TextInputSession.h"
 
 #include <algorithm>
 #include <folly/dynamic.h>
@@ -129,6 +130,7 @@ protected:
         for (const auto* shortcut : {"c", "x"}) {
             SCOPED_TRACE(shortcut);
             for (const bool pending : {false, true}) {
+                SCOPED_TRACE(pending);
                 setClipboardText("earlier");
                 if (!pending) {
                     takeClipboardPublish();
@@ -144,7 +146,9 @@ protected:
                 EXPECT_EQ(countRecorded(kSelectionChangeEvent), 0U);
             }
         }
+    }
 
+    void expectCopyAfterDisablingSecureEntry() {
         updateTextInput(folly::dynamic::object());
         controller_->handleKey(key("c", {.control = true}));
         EXPECT_EQ(clipboardText(), "amp");
@@ -291,6 +295,7 @@ TEST_F(TextInputControllerTest, SecureFieldsBlockCopyAndCutEvenWhenReadOnly) {
         commitTextInput(folly::dynamic::object("secureTextEntry", true)("readOnly", readOnly));
         setTextAndSelection(folly::dynamic::array(0, "sample", 1, 4));
         expectCopyAndCutBlocked();
+        expectCopyAfterDisablingSecureEntry();
     }
 }
 
@@ -299,6 +304,86 @@ TEST_F(TextInputControllerTest, EnablingSecureEntryWhileFocusedImmediatelyBlocks
     setTextAndSelection(folly::dynamic::array(0, "sample", 1, 4));
     updateTextInput(folly::dynamic::object("secureTextEntry", true));
     expectCopyAndCutBlocked();
+    expectCopyAfterDisablingSecureEntry();
+}
+
+TEST_F(TextInputControllerTest, TogglingSecureEntryWithoutEditingRefreshesThePublishedTextOnce) {
+    std::vector<facebook::react::StateUpdate> stateWrites;
+    const auto stateDispatcher = react_native_linux::makeListeningEventDispatcher(
+        [](const facebook::react::RawEvent& /*event*/) { return true; },
+        [&stateWrites](const facebook::react::StateUpdate& update) {
+            if (update.family != nullptr) {
+                stateWrites.push_back(update);
+            }
+        });
+    const auto takeStateWrites = [&] {
+        stateDispatcher->dispatchStateUpdate({}, facebook::react::EventQueue::UpdateMode::unstable_Immediate);
+        return std::exchange(stateWrites, {});
+    };
+    react_native_linux::TextInputComponentDescriptor stateFieldDescriptor{ComponentDescriptorParameters{
+        .eventDispatcher = stateDispatcher, .contextContainer = contextContainer_, .flavor = nullptr}};
+    react_native_linux::commitChildren(
+        *shadowTree_, std::make_shared<const ChildList>(ChildList{react_native_linux::makeConfiguredShadowNode(
+                          stateFieldDescriptor, kFieldTag, kSurfaceId, contextContainer_,
+                          folly::dynamic::object("width", 200)("height", 40), std::make_shared<const ChildList>())}));
+    controller_ = std::make_unique<TextInputController>(uiManager_, mountingManager_, kSurfaceId);
+    controller_->setMountedFields({newestFieldNode()});
+    controller_->setFocusedNode(newestFieldNode());
+    type("sample");
+    controller_->synchronize();
+
+    const auto edits = takeStateWrites();
+    ASSERT_EQ(edits.size(), 1U);
+    uiManager_->updateState(edits.front());
+    EXPECT_EQ(newestFieldNode()->getStateData().attributedStringBox.getValue().getString(), "sample");
+    const auto editEventCount = newestFieldNode()->getStateData().mostRecentEventCount;
+    controller_->setFocusedNode(nullptr);
+
+    const auto setSecureEntry = [&](bool secure) {
+        const auto props = stateFieldDescriptor.cloneProps(PropsParserContext{kSurfaceId, *contextContainer_},
+                                                           newestFieldNode()->getProps(),
+                                                           RawProps{folly::dynamic::object("secureTextEntry", secure)});
+        react_native_linux::commitChildren(
+            *shadowTree_, std::make_shared<const ChildList>(ChildList{newestFieldNode()->clone({.props = props})}));
+        controller_->synchronize();
+    };
+
+    for (const bool secure : {true, false}) {
+        SCOPED_TRACE(secure);
+        setSecureEntry(secure);
+        const auto writes = takeStateWrites();
+        ASSERT_EQ(writes.size(), 1U);
+        controller_->synchronize();
+        EXPECT_TRUE(takeStateWrites().empty());
+
+        uiManager_->updateState(writes.front());
+        const auto mounted = newestFieldNode();
+        const auto& state = mounted->getStateData();
+        EXPECT_EQ(state.attributedStringBox.getValue().getString(), secure ? "••••••" : "sample");
+        EXPECT_EQ(state.mostRecentEventCount, editEventCount);
+        controller_->synchronize();
+        EXPECT_TRUE(takeStateWrites().empty());
+    }
+
+    setSecureEntry(true);
+    const auto maskedWrites = takeStateWrites();
+    ASSERT_EQ(maskedWrites.size(), 1U);
+    setSecureEntry(false);
+    const auto revealedWrites = takeStateWrites();
+    ASSERT_EQ(revealedWrites.size(), 1U);
+    uiManager_->updateState(maskedWrites.front());
+    uiManager_->updateState(revealedWrites.front());
+    EXPECT_EQ(newestFieldNode()->getStateData().attributedStringBox.getValue().getString(), "sample");
+    controller_->synchronize();
+    EXPECT_TRUE(takeStateWrites().empty());
+
+    setTextAndSelection(folly::dynamic::array(editEventCount, "", 0, 0));
+    const auto clearedWrites = takeStateWrites();
+    ASSERT_EQ(clearedWrites.size(), 1U);
+    uiManager_->updateState(clearedWrites.front());
+    controller_->synchronize();
+    setSecureEntry(true);
+    EXPECT_TRUE(takeStateWrites().empty());
 }
 
 TEST_F(TextInputControllerTest, SecurePasteReplacesTheSelectionAndOrdinaryCopyAndCutStillWork) {
@@ -334,8 +419,18 @@ TEST_F(TextInputControllerTest, SecurePasteReplacesTheSelectionAndOrdinaryCopyAn
     EXPECT_EQ(countRecorded(kChangeEvent), 2U);
     controller_->handleKey(key("a", control));
     controller_->handleKey(key("c", control));
-    EXPECT_EQ(clipboardText(), "");
-    EXPECT_TRUE(takeClipboardPublish());
+    EXPECT_EQ(clipboardText(), "apastec");
+    EXPECT_FALSE(takeClipboardPublish());
+}
+
+TEST_F(TextInputControllerTest, CopyAndCutAtACollapsedCaretLeaveTheClipboardAndFieldUnchanged) {
+    commitTextInput(folly::dynamic::object());
+    setTextAndSelection(folly::dynamic::array(0, "sample", 2, 2));
+    expectCopyAndCutBlocked();
+
+    controller_->handleKey(key("ArrowRight", {.shift = true}));
+    controller_->handleKey(key("c", {.control = true}));
+    EXPECT_EQ(clipboardText(), "m");
 }
 
 /**
@@ -410,6 +505,8 @@ TEST_F(TextInputControllerTest, ATextKeyIsConsumedAndAnUnfocusedControllerIgnore
 
     EXPECT_EQ(unfocused.handleKey(key("a")), TextInputKeyResult::Ignored);
     EXPECT_EQ(unfocused.handleKey(key("Enter")), TextInputKeyResult::Ignored);
+    unfocused.onImePreedit("draft", 5, 5);
+    EXPECT_FALSE(unfocused.isComposing());
 }
 
 // Issue #256, and the prop that decides both routing sites. `scrollEnabled` is not on upstream's
@@ -532,6 +629,81 @@ TEST_F(TextInputControllerTest, AFieldCommitsWithNoLineLimitAndNoEllipsisWhateve
 
     EXPECT_EQ(props.paragraphAttributes.maximumNumberOfLines, 0);
     EXPECT_EQ(props.paragraphAttributes.ellipsizeMode, facebook::react::EllipsizeMode::Clip);
+}
+
+TEST_F(TextInputControllerTest, MakingAComposingFieldReadOnlyCancelsAndRejectsCurrentSerialEdits) {
+    for (const bool multiline : {false, true}) {
+        for (const auto* prop : {"readOnly", "editable"}) {
+            SCOPED_TRACE(multiline);
+            SCOPED_TRACE(prop);
+            const bool readOnlyValue = std::string(prop) == "readOnly";
+            const folly::dynamic editableProps = folly::dynamic::object("multiline", multiline);
+            folly::dynamic readOnlyProps = editableProps;
+            readOnlyProps[prop] = readOnlyValue;
+            commitTextInput(editableProps);
+            setTextAndSelection(folly::dynamic::array(0, "sample", 6, 6));
+
+            react_native_linux::TextInputSession session;
+            const auto deliverCurrentSerial = [&]() {
+                for (const auto& event : session.applyDone()) {
+                    react_native_linux::deliverImeEvent(event, *controller_);
+                }
+                controller_->publishPendingChange();
+            };
+            session.enter();
+            session.focusField(kFieldTag, react_native_linux::TextInputContentPurpose::Normal);
+            EXPECT_TRUE(session.takeBatch().enable);
+            session.recordPreeditString("draft", 5, 5);
+            deliverCurrentSerial();
+            ASSERT_TRUE(controller_->isComposing());
+
+            updateTextInput(editableProps);
+            EXPECT_TRUE(controller_->isComposing());
+
+            updateTextInput(readOnlyProps);
+            controller_->publishPendingChange();
+            EXPECT_FALSE(controller_->isComposing());
+            EXPECT_FALSE(controller_->focusedContentPurpose().has_value());
+            recordedEventTypes_->clear();
+
+            session.recordCommitString("denied");
+            deliverCurrentSerial();
+            EXPECT_EQ(countRecorded(kChangeEvent), 0U);
+            session.recordDeleteSurroundingText(1, 0);
+            deliverCurrentSerial();
+            EXPECT_EQ(countRecorded(kChangeEvent), 0U);
+            session.recordPreeditString("denied", 6, 6);
+            deliverCurrentSerial();
+            EXPECT_FALSE(controller_->isComposing());
+            EXPECT_EQ(countRecorded(kChangeEvent), 0U);
+
+            const InputModifiers control{.control = true};
+            EXPECT_EQ(controller_->handleKey(key("a", control)), TextInputKeyResult::Consumed);
+            EXPECT_EQ(controller_->handleKey(key("c", control)), TextInputKeyResult::Consumed);
+            EXPECT_EQ(clipboardText(), "sample");
+            controller_->handleKey(key("End"));
+            EXPECT_EQ(controller_->handleKey(key("Tab")), TextInputKeyResult::Ignored);
+            controller_->publishPendingChange();
+            EXPECT_EQ(countRecorded(kChangeEvent), 0U);
+
+            updateTextInput(editableProps);
+            EXPECT_TRUE(controller_->focusedContentPurpose().has_value());
+            session.recordCommitString("!");
+            deliverCurrentSerial();
+            EXPECT_EQ(countRecorded(kChangeEvent), 1U);
+            controller_->handleKey(key("a", control));
+            controller_->handleKey(key("c", control));
+            EXPECT_EQ(clipboardText(), "sample!");
+
+            controller_->handleKey(key("End"));
+            session.recordDeleteSurroundingText(1, 0);
+            deliverCurrentSerial();
+            EXPECT_EQ(countRecorded(kChangeEvent), 2U);
+            controller_->handleKey(key("a", control));
+            controller_->handleKey(key("c", control));
+            EXPECT_EQ(clipboardText(), "sample");
+        }
+    }
 }
 
 } // namespace

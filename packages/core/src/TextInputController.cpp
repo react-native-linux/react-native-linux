@@ -51,6 +51,8 @@ constexpr char kEscapeKey[] = "Escape";
 constexpr char kBackspaceKeyPressText[] = "";
 constexpr char kNewlineText[] = "\n";
 
+bool allowsEditing(const TextInputProps& props) { return props.editable && !props.readOnly; }
+
 facebook::react::AttributedString makeAttributedString(const TextInputProps& props, const std::string& text) {
     facebook::react::AttributedString attributedString;
     const facebook::react::TextAttributes textAttributes = props.getEffectiveTextAttributes(1.0F);
@@ -115,8 +117,14 @@ void TextInputController::setMountedFields(const std::vector<std::shared_ptr<con
         const auto existing = fields_.find(shadowNode->getTag());
 
         if (existing != fields_.end()) {
-            existing->second.shadowNode = shadowNode;
-            mounted.emplace(shadowNode->getTag(), std::move(existing->second));
+            TextInputField& field = existing->second;
+            field.shadowNode = shadowNode;
+
+            if (field.editor.isComposing() && !allowsEditing(shadowNode->getConcreteProps())) {
+                field.editor.applyPreedit("", 0, 0);
+            }
+
+            mounted.emplace(shadowNode->getTag(), std::move(field));
 
             continue;
         }
@@ -179,7 +187,7 @@ TextInputKeyResult TextInputController::handleKey(const InputEvent& event) {
     }
 
     const TextInputProps& props = field->shadowNode->getConcreteProps();
-    const bool isEditable = props.editable && !props.readOnly;
+    const bool isEditable = allowsEditing(props);
 
     isCaretVisible_ = true;
     blinkMilliseconds_ = 0.0;
@@ -224,7 +232,7 @@ TextInputKeyResult TextInputController::handleShortcut(const InputEvent& event, 
     }
 
     if (event.key == kCopyKey || event.key == kCutKey) {
-        if (field.shadowNode->getConcreteProps().secureTextEntry) {
+        if (field.shadowNode->getConcreteProps().secureTextEntry || !field.editor.hasSelection()) {
             return TextInputKeyResult::Consumed;
         }
 
@@ -508,11 +516,15 @@ std::optional<TextInputContentPurpose> TextInputController::focusedContentPurpos
 
     const TextInputProps& props = field->shadowNode->getConcreteProps();
 
+    if (!allowsEditing(props)) {
+        return std::nullopt;
+    }
+
     return textInputContentPurpose(props.secureTextEntry, props.keyboardType);
 }
 
 void TextInputController::onImePreedit(const std::string& text, int32_t cursorBegin, int32_t cursorEnd) {
-    TextInputField* field = focusedField();
+    TextInputField* field = focusedEditableField();
 
     if (field != nullptr) {
         field->editor.applyPreedit(text, cursorBegin, cursorEnd);
@@ -520,7 +532,7 @@ void TextInputController::onImePreedit(const std::string& text, int32_t cursorBe
 }
 
 void TextInputController::onImeCommit(const std::string& text) {
-    TextInputField* field = focusedField();
+    TextInputField* field = focusedEditableField();
 
     if (field != nullptr) {
         field->editor.insertText(text);
@@ -528,11 +540,17 @@ void TextInputController::onImeCommit(const std::string& text) {
 }
 
 void TextInputController::onImeDeleteSurrounding(uint32_t beforeLength, uint32_t afterLength) {
-    TextInputField* field = focusedField();
+    TextInputField* field = focusedEditableField();
 
     if (field != nullptr) {
         field->editor.deleteSurrounding(beforeLength, afterLength);
     }
+}
+
+TextInputController::TextInputField* TextInputController::focusedEditableField() {
+    TextInputField* field = focusedField();
+
+    return field != nullptr && allowsEditing(field->shadowNode->getConcreteProps()) ? field : nullptr;
 }
 
 TextInputController::TextInputField* TextInputController::focusedField() {
@@ -569,14 +587,18 @@ void TextInputController::publish(TextInputField& field) {
 
     const std::string displayed = field.editor.displayText();
     const facebook::react::TextInputState& stateData = field.shadowNode->getStateData();
+    const int eventCount = field.editor.mostRecentEventCount();
     const bool isStateCurrent = stateData.attributedStringBox.getValue().getString() == displayed &&
-                                stateData.mostRecentEventCount == field.editor.mostRecentEventCount();
+                                stateData.mostRecentEventCount == eventCount;
+    const bool supersedesSecureWrite = field.writtenEventCount != -1 && field.writtenSecure != props.secureTextEntry;
 
-    // The second test is what stops a commit per frame while the first one is still in flight: a state write is
-    // asynchronous, so the shadow node this loop reads is the pre-write one until the commit lands.
-    if (!isStateCurrent && field.writtenEventCount != field.editor.mostRecentEventCount()) {
+    // A prior write can still be queued even when the mounted state already matches the new security mode.
+    if (supersedesSecureWrite || (!isStateCurrent && field.writtenEventCount != eventCount)) {
         writeState(field);
-        field.writtenEventCount = field.editor.mostRecentEventCount();
+        field.writtenEventCount = eventCount;
+        field.writtenSecure = props.secureTextEntry;
+    } else if (isStateCurrent) {
+        field.writtenEventCount = -1;
     }
 
     const bool isFocused = field.shadowNode->getTag() == focusedTag_;
@@ -641,7 +663,7 @@ void TextInputController::publish(TextInputField& field) {
         editorState.scrollOffsetX = field.scrollOffsetX;
     }
 
-    if (isFocused && textInputFocusSink_ != nullptr) {
+    if (isFocused && textInputFocusSink_ != nullptr && allowsEditing(props)) {
         const EditorModel::SurroundingText surrounding = field.editor.surroundingText();
 
         textInputFocusSink_->setSurroundingText(surrounding.text, static_cast<int32_t>(surrounding.cursorByte),
