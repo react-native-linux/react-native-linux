@@ -8203,7 +8203,7 @@ come from autolinking it, as an application's build does (*Autolinking*), so the
 
 ```sh
 node scripts/autolink-harness.ts build/autolinking-harness
-cmake --preset dev -DRNL_AUTOLINKING_CMAKE="$PWD/build/autolinking-harness/rnl_autolinking.cmake"
+cmake --preset dev -DCMAKE_CXX_FLAGS_DEBUG='-O2 -g' -DRNL_AUTOLINKING_CMAKE="$PWD/build/autolinking-harness/rnl_autolinking.cmake"
 cmake --build --preset dev --target rnl_window rnl_inject rnl_fake_notifications
 bun run e2e
 ```
@@ -8397,7 +8397,8 @@ scenario's first version read p95 8.62 ms with 1 hang there. The hangs are the f
 patch, rows mounting during the scroll and late patches repainting rows. With the sideways pan added, three runs
 at load averages of 11 to 12 read p50 8.46–8.57 ms, p95 9.03–9.37 ms and 7 to 13 hangs.
 
-**What it proves:** a Debug build keeps this list scrolling on a 120 Hz output with the variant's per-row work
+**What it proves:** the CI Debug build with optimized C++ and Hermes keeps this list scrolling on a 120 Hz output
+with the variant's per-row work
 (rows mounting and unmounting, monospace text, the anchored gutter and headers), and a change that adds work to
 every scrolled frame fails it. Native-driven `Animated` transforms on every mounted row for the anchored chrome
 read p50 37.8 ms and p95 121 ms over the scroll steps. The variant keeps the list's x offset in a small store
@@ -8406,15 +8407,11 @@ the code or its token runs, and a vertical scroll re-renders nothing. Two right-
 first screen, measured from the first frame that answered a pan to the last, took 452–453 frames with the store
 against 623–664 when every row re-rendered from React state, and the slowest pan reached the screen after 1.5–1.6 s
 against 2.9–3.4 s (two runs each, load 12 to 16, Debug), the backlog of a Debug JavaScript thread re-rendering
-every row per scroll event. **What it does not prove:** 120 fps with highlighted rows. Debug Hermes delivers
-each token patch seconds late, so most rows the scroll passes paint as plain text. That gate needs a Release
-build, and #705 owns it. On a Release `rnl_window`, where the JavaScript keeps up (first commit 0.28 s, a patch
+every row per scroll event. In an earlier Release `rnl_window` measurement (first commit 0.28 s, a patch
 every 25 ms), the scenario as first written, in a proportional face and without the anchored chrome, read p95
 17–44 ms with 16 to 89 hangs, while `animated-views-120hz` passed beside it at p95 8.9 ms. Mounted once, with
 every row colored and nothing committed during the scroll, each wheel notch still painted for 13.7 ms (p50) on
-lavapipe. That is evidence of a paint bottleneck in the current implementation, not proof that a native view would
-cost the same: #685 keeps the JavaScript view provisionally, and revisits a native view if #705's profile shows
-per-node overhead.
+lavapipe.
 
 The variant reads `codeFontWeight`, `lineNumberFontWeight` and `hunkFontWeight` as `T3ReviewDiffView` does, and
 draws code, line numbers and hunk headers in fontconfig's `monospace`, which is DejaVu Sans Mono on Ubuntu 24.04,

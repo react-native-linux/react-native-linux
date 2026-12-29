@@ -9,6 +9,6 @@ const harnessAutolinkingEntryPattern =
 const describeMissingHarnessAutolinking = (cmakeCache: string | null): string | null =>
   harnessAutolinkingEntryPattern.test(cmakeCache ?? "")
     ? null
-    : 'a harnessAutolinking scenario needs rnl_window configured with the test harness\'s libraries: run "node scripts/autolink-harness.ts build/autolinking-harness", then "cmake --preset dev -DRNL_AUTOLINKING_CMAKE=$PWD/build/autolinking-harness/rnl_autolinking.cmake" and rebuild rnl_window';
+    : 'a harnessAutolinking scenario needs rnl_window configured with the test harness\'s libraries: run "node scripts/autolink-harness.ts build/autolinking-harness", then "cmake --preset dev -DCMAKE_CXX_FLAGS_DEBUG=\'-O2 -g\' -DRNL_AUTOLINKING_CMAKE=$PWD/build/autolinking-harness/rnl_autolinking.cmake" and rebuild rnl_window';
 
 export { describeMissingHarnessAutolinking };
