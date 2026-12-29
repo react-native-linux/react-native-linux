@@ -1,7 +1,7 @@
 import type { AutolinkedLibrary, AutolinkingDependency, AutolinkingVerdict } from "./linux-autolinking-types.ts";
 import { describe, expect, it } from "vitest";
-import { generateAutolinkingCMake } from "./autolinking-cmake.ts";
 import { discoverLinuxAutolinking } from "./linux-autolinking.ts";
+import { generateAutolinkingCMake } from "./autolinking-cmake.ts";
 
 const applicationConfigPath = "/app/react-native.config.js";
 const packageRoot = "/node_modules/@op-engineering/op-sqlite";
@@ -59,11 +59,7 @@ describe("op-sqlite Linux autolinking", () => {
   });
 
   it("emits the package root without adding a CMake subdirectory", () => {
-    const cmake = generateAutolinkingCMake(
-      [packageVerdict],
-      [],
-      "/app/build/autolinking/codegen",
-    );
+    const cmake = generateAutolinkingCMake([packageVerdict], [], "/app/build/autolinking/codegen");
 
     expect(cmake).toContain(`set(RNL_OP_SQLITE_ROOT "${packageRoot}")`);
     expect(cmake).not.toContain("add_subdirectory");
