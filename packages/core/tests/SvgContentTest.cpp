@@ -17,12 +17,19 @@ TEST(SvgContentTest, ResolvesNumbersPercentagesAndRejectsBadLengths) {
     EXPECT_EQ(svgLength(12, 50), 12);
     EXPECT_EQ(svgLength("-1.5", 50), -1.5F);
     EXPECT_EQ(svgLength("20%", 50), 10);
+    EXPECT_EQ(svgLength(" +10% ", 50), 5);
+    EXPECT_EQ(svgLength("\t+2px\n", 50), 2);
     EXPECT_EQ(svgLength("2px", 50), 2);
     EXPECT_EQ(svgLength(nullptr, 50), 0);
     EXPECT_EQ(svgLength(true, 50), 0);
+    testing::internal::CaptureStderr();
+    EXPECT_EQ(svgLength("1em", 50), 0);
+    EXPECT_EQ(testing::internal::GetCapturedStderr(),
+              "react-native-svg: unsupported length (expected a number, px or %)\n");
+    EXPECT_EQ(svgLength("++2", 50), 0);
+    EXPECT_EQ(svgLength("+-2", 50), 0);
     EXPECT_EQ(svgLength("", 50), 0);
     EXPECT_EQ(svgLength("bad", 50), 0);
-    EXPECT_EQ(svgLength("12em", 50), 0);
     EXPECT_EQ(svgLength("nan", 50), 0);
     EXPECT_EQ(svgLength(std::numeric_limits<double>::infinity(), 50), 0);
 }
@@ -91,11 +98,11 @@ TEST(SvgContentTest, AlignsMeetSliceAndStretchedViewBoxes) {
     EXPECT_EQ(svgViewport(root, 30, 40).scaleX, 1);
     root.align = "xMidYMid";
     EXPECT_EQ(svgViewport(root, 30, 40).scaleX, 0);
-    root.width = 10;
+    root.vbWidth = 10;
     EXPECT_EQ(svgViewport(root, 30, 40).scaleY, 0);
-    root.height = 10;
-    root.x = -1;
-    root.y = 2;
+    root.vbHeight = 10;
+    root.minX = -1;
+    root.minY = 2;
     const auto meet = svgViewport(root, 30, 40);
     EXPECT_EQ(meet.scaleX, 3);
     EXPECT_EQ(meet.scaleY, 3);
@@ -121,21 +128,31 @@ TEST(SvgContentTest, AlignsMeetSliceAndStretchedViewBoxes) {
 TEST(SvgContentTest, RejectsNonPositiveScalesAndOverflowInEitherPartOfTheTransform) {
     SvgNode root;
     root.align = "none";
-    root.width = 1;
-    root.height = 1;
+    root.vbWidth = 1;
+    root.vbHeight = 1;
     EXPECT_EQ(svgViewport(root, -1, 10).scaleY, 0);
     EXPECT_EQ(svgViewport(root, 10, 0).scaleX, 0);
     const float largest = std::numeric_limits<float>::max();
-    root.width = 0.5;
+    root.vbWidth = 0.5F;
     EXPECT_EQ(svgViewport(root, largest, 10).scaleX, 0);
-    root.width = 1;
-    root.height = 0.5;
+    root.vbWidth = 1;
+    root.vbHeight = 0.5F;
     EXPECT_EQ(svgViewport(root, 10, largest).scaleY, 0);
-    root.x = largest;
+    root.minX = largest;
     EXPECT_EQ(svgViewport(root, 2, 1).scaleX, 0);
-    root.x = 0;
-    root.y = -largest;
+    root.minX = 0;
+    root.minY = -largest;
     EXPECT_EQ(svgViewport(root, 1, 1).scaleY, 0);
+    root.minY = std::numeric_limits<float>::infinity();
+    EXPECT_EQ(svgViewport(root, 1, 1).scaleX, 0);
+    root.minY = 0;
+    root.minX = -std::numeric_limits<float>::infinity();
+    EXPECT_EQ(svgViewport(root, 1, 1).scaleY, 0);
+    root.minX = 0;
+    root.align = "xMinYMin";
+    root.meetOrSlice = 1;
+    root.vbWidth = std::numeric_limits<float>::infinity();
+    EXPECT_EQ(svgViewport(root, 1, 1).scaleX, 0);
 }
 
 #if RNL_HAS_SVG

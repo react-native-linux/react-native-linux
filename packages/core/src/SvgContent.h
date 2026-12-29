@@ -36,6 +36,7 @@ struct SvgNode {
     std::string path;
     std::string align;
     int meetOrSlice{};
+    float minX{}, minY{}, vbWidth{}, vbHeight{};
     folly::dynamic bbWidth, bbHeight;
     folly::dynamic x, y, width, height, radiusX, radiusY;
     float opacity{1};

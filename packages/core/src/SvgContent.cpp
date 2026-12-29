@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <folly/String.h>
 #include <iostream>
 #include <mutex>
 #include <unordered_set>
@@ -23,7 +24,10 @@ float svgLength(const folly::dynamic& value, float reference) {
     if (value.isNumber()) {
         length = static_cast<float>(value.asDouble());
     } else if (value.isString()) {
-        std::string_view text(value.getString());
+        std::string_view text = folly::trimWhitespace(value.getString());
+        if (text.starts_with('+') && !text.starts_with("+-")) {
+            text.remove_prefix(1);
+        }
         if (text.ends_with('%')) {
             reference /= 100;
             text.remove_suffix(1);
@@ -35,7 +39,7 @@ float svgLength(const folly::dynamic& value, float reference) {
         }
         const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), length);
         if (error != std::errc{} || end != text.data() + text.size()) {
-            warnSvg("length");
+            warnSvg("length (expected a number, px or %)");
             return 0;
         }
         length *= reference;
@@ -108,13 +112,11 @@ SvgViewport svgViewport(const SvgNode& root, float width, float height) {
     if (root.align.empty()) {
         return {1, 1, 0, 0};
     }
-    const float boxWidth = svgLength(root.width, width);
-    const float boxHeight = svgLength(root.height, height);
-    if (boxWidth <= 0 || boxHeight <= 0) {
+    if (root.vbWidth <= 0 || root.vbHeight <= 0) {
         return {};
     }
-    float horizontal = width / boxWidth;
-    float vertical = height / boxHeight;
+    float horizontal = width / root.vbWidth;
+    float vertical = height / root.vbHeight;
     if (root.align != "none") {
         horizontal = vertical = root.meetOrSlice == 1 ? std::max(horizontal, vertical) : std::min(horizontal, vertical);
     }
@@ -122,10 +124,10 @@ SvgViewport svgViewport(const SvgNode& root, float width, float height) {
         return align.starts_with("Mid") ? extra / 2 : align.starts_with("Max") ? extra : 0.0F;
     };
     const std::string_view align(root.align);
-    const float x = offset(align.substr(1), width - boxWidth * horizontal) - svgLength(root.x, width) * horizontal;
-    const float y = offset(align.substr(std::min<size_t>(5, align.size())), height - boxHeight * vertical) -
-                    svgLength(root.y, height) * vertical;
-    const auto values = {horizontal, vertical, x, y};
+    const float x = offset(align.substr(1), width - root.vbWidth * horizontal) - root.minX * horizontal;
+    const float y = offset(align.substr(std::min<size_t>(5, align.size())), height - root.vbHeight * vertical) -
+                    root.minY * vertical;
+    const auto values = {root.vbWidth, root.vbHeight, horizontal, vertical, x, y};
     if (horizontal <= 0 || vertical <= 0 ||
         !std::ranges::all_of(values, [](float value) { return std::isfinite(value); })) {
         return {};

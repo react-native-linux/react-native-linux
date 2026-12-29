@@ -804,7 +804,8 @@ public:
      * being correct where it was as well as where it now is. This is the fourth thing besides a mutation, a decode
      * and a focus change that decides what the next frame paints, and the only one React never commits.
      *
-     * SVG groups and shapes paint from the root's immutable content. They reject every key before damage.
+     * Nested `Svg` views, groups and shapes paint from the outer SVG's immutable content. They reject every
+     * key before damage.
      * For views, `kAnimatableProps` determines which keys the animation driver can write.
      *
      * Returns the props it dropped, in arrival order, each with why — unsupported, or carrying a value that

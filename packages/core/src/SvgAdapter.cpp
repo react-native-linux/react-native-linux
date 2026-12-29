@@ -66,10 +66,10 @@ std::shared_ptr<const SvgNode> readSvgNode(const facebook::react::ShadowView& vi
         node->bbWidth = root->bbWidth;
         node->bbHeight = root->bbHeight;
         node->opacity = root->opacity;
-        node->x = root->minX;
-        node->y = root->minY;
-        node->width = root->vbWidth;
-        node->height = root->vbHeight;
+        node->minX = root->minX;
+        node->minY = root->minY;
+        node->vbWidth = root->vbWidth;
+        node->vbHeight = root->vbHeight;
         node->align = root->align;
         node->meetOrSlice = root->meetOrSlice;
         node->style.color = static_cast<uint32_t>(*root->color);

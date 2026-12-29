@@ -168,7 +168,7 @@ TEST(ScenePainterTest, SvgPercentagesUseViewBoxAxesEvenWhenLetterboxed) {
     root.isRoot = true;
     root.children = {rect};
     root.align = "xMidYMid";
-    root.width = root.height = 20;
+    root.vbWidth = root.vbHeight = 20;
     SkPixmap pixels;
     ASSERT_TRUE(surface->peekPixels(&pixels));
     canvas.clear(SK_ColorWHITE);
@@ -200,9 +200,9 @@ TEST(ScenePainterTest, NestedSvgClipsItsViewBoxAndInheritsFillUnderItsOwnOpacity
     inner->isRoot = true;
     inner->bbWidth = "50%";
     inner->bbHeight = 20;
-    inner->x = 2;
-    inner->y = 3;
-    inner->width = inner->height = 10;
+    inner->minX = 2;
+    inner->minY = 3;
+    inner->vbWidth = inner->vbHeight = 10;
     inner->align = "xMidYMid";
     inner->opacity = 0.5F;
     inner->children = {rect};

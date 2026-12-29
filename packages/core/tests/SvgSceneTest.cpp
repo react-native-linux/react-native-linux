@@ -110,6 +110,7 @@ TEST(SvgSceneTest, RejectsAnimatedDescendantPropsWithoutInvalidatingTheViewport)
     RetainedScene scene;
     scene.createNode(svgRoot(2, makeRect(0, 0, 50, 50)));
     addChild(scene, 2, group(3));
+    addChild(scene, 3, svgRoot(4, makeRect(0, 0, 10, 10)));
     const auto original = scene.snapshot().front().svg;
     scene.takeDamage();
 
@@ -117,15 +118,20 @@ TEST(SvgSceneTest, RejectsAnimatedDescendantPropsWithoutInvalidatingTheViewport)
     const auto transform = dynamic::array(dynamic::object("translateX", 10));
     const dynamic props =
         dynamic::object("opacity", 0.25)("backgroundColor", -1)("transform", transform)("strokeDashoffset", 4);
-    const auto rejected = scene.applyAnimatedProps(3, props);
-    ASSERT_EQ(rejected.size(), props.size());
-    for (const auto& prop : rejected) {
-        EXPECT_EQ(prop.rejection, react_native_linux::AnimatedPropRejection::Unsupported);
-        EXPECT_TRUE(props.count(prop.name));
+    for (const Tag tag : {3, 4}) {
+        SCOPED_TRACE(tag);
+        const auto rejected = scene.applyAnimatedProps(tag, props);
+        ASSERT_EQ(rejected.size(), props.size());
+        for (const auto& prop : rejected) {
+            EXPECT_EQ(prop.rejection, react_native_linux::AnimatedPropRejection::Unsupported);
+            EXPECT_TRUE(props.count(prop.name));
+        }
+        EXPECT_TRUE(scene.takeDamage().empty());
+        EXPECT_EQ(scene.nodes().at(tag).opacity, 1);
+        EXPECT_EQ(scene.snapshot().front().svg, original);
     }
-    EXPECT_TRUE(scene.takeDamage().empty());
-    EXPECT_EQ(scene.nodes().at(3).opacity, 1);
-    EXPECT_EQ(scene.snapshot().front().svg, original);
+    EXPECT_TRUE(scene.applyAnimatedProps(2, dynamic::object("opacity", 0.25)).empty());
+    EXPECT_EQ(scene.nodes().at(2).opacity, 0.25F);
 }
 
 TEST(SvgSceneTest, RewritingAnSvgTagDropsBothItsPropsAndItsCachedTree) {

@@ -1758,12 +1758,15 @@ std::vector<RejectedAnimatedProp> RetainedScene::applyAnimatedProps(facebook::re
 
     SceneNode& node = entry->second;
 
-    if (node.svg && !node.svg->isRoot) {
-        for (const auto& key : props.keys()) {
-            rejectedProps.push_back(
-                RejectedAnimatedProp{.name = key.asString(), .rejection = AnimatedPropRejection::Unsupported});
+    if (node.svg) {
+        const auto parent = nodes_.find(node.parentTag);
+        if (!node.svg->isRoot || (parent != nodes_.end() && parent->second.svg)) {
+            for (const auto& key : props.keys()) {
+                rejectedProps.push_back(
+                    RejectedAnimatedProp{.name = key.asString(), .rejection = AnimatedPropRejection::Unsupported});
+            }
+            return rejectedProps;
         }
-        return rejectedProps;
     }
 
     damageSubtree(tag);

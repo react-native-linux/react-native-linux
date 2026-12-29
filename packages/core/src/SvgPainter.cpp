@@ -5,9 +5,7 @@
 #include "include/core/SkMatrix.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPath.h"
-#include "include/core/SkPathBuilder.h"
 #include "include/core/SkPathEffect.h"
-#include "include/core/SkRRect.h"
 #include "include/effects/SkDashPathEffect.h"
 #include "include/utils/SkParsePath.h"
 
@@ -37,26 +35,26 @@ SkPath shapePath(const SvgNode& node, Viewport viewport) {
     }
     const float x = svgLength(node.x, viewport.width);
     const float y = svgLength(node.y, viewport.height);
+    if (node.component == "RNSVGCircle") {
+        const float radius = svgLength(node.radiusX, viewport.diagonal);
+        return radius > 0 ? SkPath::Circle(x, y, radius) : SkPath{};
+    }
     const float width = svgLength(node.width, viewport.width);
     const float height = svgLength(node.height, viewport.height);
+    if (node.component == "RNSVGLine") {
+        return SkPath::Line({x, y}, {width, height});
+    }
     const float radiusX = svgLength(node.radiusX, viewport.width);
     const float radiusY = svgLength(node.radiusY, viewport.height);
-    SkPathBuilder path;
-    if (node.component == "RNSVGLine") {
-        path.moveTo(x, y).lineTo(width, height);
-    } else if (node.component == "RNSVGRect" && width > 0 && height > 0) {
+    if (node.component == "RNSVGRect" && width > 0 && height > 0) {
         const float rx = std::clamp(node.radiusX.isNull() ? radiusY : radiusX, 0.0F, width / 2);
         const float ry = std::clamp(node.radiusY.isNull() ? radiusX : radiusY, 0.0F, height / 2);
-        path.addRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(x, y, width, height), rx, ry));
-    } else if (node.component == "RNSVGCircle") {
-        const float radius = svgLength(node.radiusX, viewport.diagonal);
-        if (radius > 0) {
-            path.addCircle(x, y, radius);
-        }
-    } else if (node.component == "RNSVGEllipse" && radiusX > 0 && radiusY > 0) {
-        path.addOval(SkRect::MakeLTRB(x - radiusX, y - radiusY, x + radiusX, y + radiusY));
+        return SkPath::RRect(SkRect::MakeXYWH(x, y, width, height), rx, ry);
     }
-    return path.detach();
+    if (node.component == "RNSVGEllipse" && radiusX > 0 && radiusY > 0) {
+        return SkPath::Oval(SkRect::MakeLTRB(x - radiusX, y - radiusY, x + radiusX, y + radiusY));
+    }
+    return {};
 }
 
 void paintShape(SkCanvas& canvas, const SvgNode& node, const SvgStyle& style, Viewport viewport) {
@@ -111,8 +109,8 @@ void paintNode(SkCanvas& canvas, const SvgNode& node, const SvgStyle& parent, Vi
         canvas.clipRect(SkRect::MakeWH(width, height));
         canvas.translate(transform.translateX, transform.translateY);
         canvas.scale(transform.scaleX, transform.scaleY);
-        viewport.width = node.align.empty() ? width : svgLength(node.width, width);
-        viewport.height = node.align.empty() ? height : svgLength(node.height, height);
+        viewport.width = node.align.empty() ? width : node.vbWidth;
+        viewport.height = node.align.empty() ? height : node.vbHeight;
         viewport.diagonal =
             std::hypot(width / transform.scaleX, height / transform.scaleY) / std::numbers::sqrt2_v<float>;
     }
