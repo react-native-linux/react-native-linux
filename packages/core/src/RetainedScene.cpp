@@ -1906,6 +1906,7 @@ SceneNode& RetainedScene::writeNode(const facebook::react::ShadowView& shadowVie
     node.componentName = readComponentName(shadowView);
     node.layoutMetrics = shadowView.layoutMetrics;
     node.isOverlayRoot = node.componentName == facebook::react::ModalHostViewComponentName;
+    node.svgTree.reset();
     node.svg = readSvgNode(shadowView);
     readPaintProps(node, shadowView);
     readTextContent(node, shadowView);

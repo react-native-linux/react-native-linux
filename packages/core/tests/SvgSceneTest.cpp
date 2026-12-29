@@ -106,6 +106,19 @@ TEST(SvgSceneTest, NestedMutationsDamageTheClippedTransformedViewportAndOnlyTheR
     EXPECT_EQ(scene.snapshot().size(), 1U);
 }
 
+TEST(SvgSceneTest, RewritingAnSvgTagDropsBothItsPropsAndItsCachedTree) {
+    RetainedScene scene;
+    const Rect frame = makeRect(0, 0, 50, 50);
+    scene.createNode(svgRoot(2, frame));
+    addChild(scene, 2, group(3));
+    const auto snapshot = scene.snapshot();
+    ASSERT_NE(scene.nodes().at(2).svgTree, nullptr);
+    scene.createNode(makeView(2, frame));
+    EXPECT_EQ(scene.nodes().at(2).svg, nullptr);
+    EXPECT_EQ(scene.nodes().at(2).svgTree, nullptr);
+    EXPECT_EQ(snapshot.front().svg->children.size(), 1U);
+}
+
 TEST(SvgSceneTest, ReparentingANestedViewportDamagesBothOuterRoots) {
     RetainedScene scene;
     const Rect left = makeRect(0, 0, 50, 50);
