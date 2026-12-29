@@ -194,10 +194,13 @@ describe("discoverLinuxAutolinking, op-sqlite", () => {
         }),
       ),
     ).toStrictEqual({
-      kind: "op-sqlite",
+      kind: "linked",
+      moduleHeaderName: null,
+      moduleName: null,
       message: `@op-engineering/op-sqlite: Linux C++ core root set to ${root}`,
       packageName: "@op-engineering/op-sqlite",
       root,
+      rule: "op-sqlite",
     });
   });
 

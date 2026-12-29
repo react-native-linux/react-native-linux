@@ -32,7 +32,13 @@ interface LinkedLibrary {
 
 type AutolinkingVerdict =
   | ({ readonly kind: "linked"; readonly rule: "cxx-fallback" | "explicit" } & LinkedLibrary & VerdictMessage)
-  | ({ readonly kind: "op-sqlite"; readonly root: string } & VerdictMessage)
+  | ({
+      readonly kind: "linked";
+      readonly moduleHeaderName: null;
+      readonly moduleName: null;
+      readonly root: string;
+      readonly rule: "op-sqlite";
+    } & VerdictMessage)
   | ({
       readonly compiled: readonly string[];
       readonly kind: "nitro";

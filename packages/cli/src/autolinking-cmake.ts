@@ -118,12 +118,18 @@ const codegenTargetLines = (
     : componentTargetLines(name, path.join(codegenDirectory, name), sharedSourceDirectory)),
 ];
 
-const libraryLines = (library: AutolinkedLibrary): readonly string[] => [
-  "",
-  `# ${library.packageName}: ${library.rule}`,
-  `add_subdirectory("${path.dirname(library.cmakeListsPath)}" "${cmakeVariable("CMAKE_BINARY_DIR")}/autolinking/${library.packageName}")`,
-  ...(library.moduleName === null ? [] : [`list(APPEND RNL_AUTOLINKED_TARGETS ${library.moduleName})`]),
-];
+const libraryLines = (library: AutolinkedLibrary): readonly string[] => {
+  if (library.rule === "op-sqlite") {
+    return ["", `# ${library.packageName}: ${library.rule}`, `set(RNL_OP_SQLITE_ROOT "${library.root}")`];
+  }
+
+  return [
+    "",
+    `# ${library.packageName}: ${library.rule}`,
+    `add_subdirectory("${path.dirname(library.cmakeListsPath)}" "${cmakeVariable("CMAKE_BINARY_DIR")}/autolinking/${library.packageName}")`,
+    ...(library.moduleName === null ? [] : [`list(APPEND RNL_AUTOLINKED_TARGETS ${library.moduleName})`]),
+  ];
+};
 
 /**
  * Issue #147: the one CMake file an app build includes through `RNL_AUTOLINKING_CMAKE`. It defines every
@@ -136,13 +142,11 @@ const generateAutolinkingCMake = (
   libraries: readonly AutolinkedLibrary[],
   codegenLibraries: readonly CodegenLibrary[],
   codegenDirectory: string,
-  opSQLiteRoot: string | null = null,
 ): string =>
   [
     `# ${generatedNotice}`,
     "set(CMAKE_POLICY_VERSION_MINIMUM 3.5)",
     "set(RNL_AUTOLINKED_TARGETS)",
-    ...(opSQLiteRoot === null ? [] : [`set(RNL_OP_SQLITE_ROOT "${opSQLiteRoot}")`]),
     `set(RNL_AUTOLINKING_SOURCES "${cmakeVariable("CMAKE_CURRENT_LIST_DIR")}/rnl_autolinking.cpp")`,
     ...codegenLibraries.flatMap((codegenLibrary) => codegenTargetLines(codegenLibrary, codegenDirectory)),
     ...libraries.flatMap((library) => libraryLines(library)),

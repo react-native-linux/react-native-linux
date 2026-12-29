@@ -205,10 +205,13 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
 
   if (dependency.name === "@op-engineering/op-sqlite") {
     return {
-      kind: "op-sqlite",
+      kind: "linked",
+      moduleHeaderName: null,
+      moduleName: null,
       message: `${dependency.name}: Linux C++ core root set to ${dependency.root}`,
       packageName: dependency.name,
       root: dependency.root,
+      rule: "op-sqlite",
     };
   }
 

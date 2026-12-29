@@ -1,4 +1,5 @@
 import type {
+  AutolinkedLibrary,
   AutolinkingDependency,
   CodegenLibrary,
 } from "@react-native-linux/cli/linux-autolinking-types.ts";
@@ -170,21 +171,18 @@ const generateCodegen = (dependency: AutolinkingDependency, codegenDirectory: st
   return sharedComponentSources(dependency, name, generatedComponentDescriptors(schemas));
 };
 
-const autolinkingVerdicts = (run: AutolinkingRun) => {
-  const verdicts = discoverLinuxAutolinking({
+const autolinkedLibraries = (run: AutolinkingRun): readonly AutolinkedLibrary[] =>
+  discoverLinuxAutolinking({
     applicationConfigPath: run.applicationConfigPath,
     dependencies: run.config.dependencies,
     listSourceFiles,
     optedOutDependencyNames: run.optedOutDependencyNames,
     readFile: readFileOrNull,
-  });
-
-  for (const verdict of verdicts) {
+  }).flatMap((verdict) => {
     process.stdout.write(`${verdict.message}\n`);
-  }
 
-  return verdicts;
-};
+    return verdict.kind === "linked" ? [verdict] : [];
+  });
 
 const codegenLibraries = (run: AutolinkingRun): readonly CodegenLibrary[] =>
   run.config.dependencies.flatMap((dependency) => {
@@ -222,16 +220,14 @@ rmSync(stagingDirectory, { force: true, recursive: true });
 mkdirSync(stagingDirectory, { recursive: true });
 
 const run = { applicationConfigPath, codegenDirectory: stagingDirectory, config, optedOutDependencyNames };
-const verdicts = autolinkingVerdicts(run);
-const libraries = verdicts.filter((verdict) => verdict.kind === "linked");
+const libraries = autolinkedLibraries(run);
 const codegen = codegenLibraries(run);
-const sqliteRoot = verdicts.find((verdict) => verdict.kind === "op-sqlite")?.root ?? null;
 
 syncGeneratedTree(stagingDirectory, codegenDirectory);
 rmSync(stagingDirectory, { force: true, recursive: true });
 writeFileIfChanged(
   path.resolve(outputDirectory, "rnl_autolinking.cmake"),
-  generateAutolinkingCMake(libraries, codegen, codegenDirectory, sqliteRoot),
+  generateAutolinkingCMake(libraries, codegen, codegenDirectory),
 );
 writeFileIfChanged(
   path.resolve(outputDirectory, "rnl_autolinking.cpp"),
