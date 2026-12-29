@@ -78,21 +78,33 @@ Object.defineProperty(globalThis, '__OPSQLiteProxy', {
   configurable: true, set() { throw new Error('blocked'); },
 });
 const failure = attempt(() => module.install());
+Object.defineProperty(globalThis, '__OPSQLiteProxy', {
+  configurable: true, set() {}, get() { throw new Error('unreadable'); },
+});
+const readFailure = attempt(() => module.install());
 delete globalThis.__OPSQLiteProxy;
 const installed = module.install();
 const proxy = globalThis.__OPSQLiteProxy;
+const options = Object.freeze({ name: 'allowed.db', location: ':memory:', encryptionKey: undefined,
+  readOnly: undefined, failOnCreate: false });
+const database = proxy.open(options);
+const path = database.getDbPath();
+database.close();
 globalThis.trace = [
-  failure, installed, module.install(), proxy === globalThis.__OPSQLiteProxy, proxy.isSQLCipher(),
+  failure, readFailure, installed, module.install(), proxy === globalThis.__OPSQLiteProxy, proxy.isSQLCipher(),
+  path, Object.prototype.hasOwnProperty.call(options, 'encryptionKey'),
   attempt(() => proxy.open()),
   attempt(() => proxy.open(null)),
-  attempt(() => proxy.open({ name: 'encrypted.db', encryptionKey: 'test' })),
+  ['', null, false, 'test'].every(encryptionKey =>
+    attempt(() => proxy.open({ name: 'encrypted.db', encryptionKey })) ===
+      'OPSQLite: encryptionKey requires the SQLCipher backend'),
 ].join(' | ');
 )JAVASCRIPT");
 
-    EXPECT_EQ(result, "blocked | true | true | true | false | "
+    EXPECT_EQ(result, "blocked | unreadable | true | true | true | false | :memory: | true | "
                       "OPSQLite: open requires a live runtime and an options object | "
                       "OPSQLite: open requires a live runtime and an options object | "
-                      "OPSQLite: encryptionKey requires the SQLCipher backend");
+                      "true");
     EXPECT_FALSE(std::filesystem::exists(directory_ / "op-sqlite" / "encrypted.db"));
 }
 
@@ -134,6 +146,11 @@ TEST_F(OpSQLiteModuleTest, OnlyTheLiveOwnerCanInstallAndOpen) {
     owner->invalidate();
     EXPECT_THROW(install(*runtime, *owner), jsi::JSError);
     EXPECT_THROW(open.call(*runtime, options), jsi::JSError);
+    ASSERT_TRUE(install(*otherRuntime, *other).getBool());
+    owner->invalidate();
+    owner.reset();
+    OpSQLiteModule next(nullptr, directory_);
+    EXPECT_THROW(install(*runtime, next), jsi::JSError);
 }
 
 TEST_F(OpSQLiteModuleTest, CommitsAndRollsBackOnDiskAndReturnsBoundRowsAsynchronously) {
