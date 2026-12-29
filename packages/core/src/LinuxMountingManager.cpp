@@ -1,6 +1,7 @@
 #include "LinuxMountingManager.h"
 
 #include "ModalHostComponent.h"
+#include "SafeArea.h"
 
 #include <functional>
 #include <glog/logging.h>
@@ -20,35 +21,6 @@ namespace react_native_linux {
 namespace {
 
 constexpr std::string_view kSafeAreaProviderComponentName = "RNCSafeAreaProvider";
-
-/**
- * What iOS's and Android's `RNCSafeAreaProvider` views do when they are laid out (#806): send react-native-safe-area-
- * context's `insetsChange`, again whenever the frame changes. Its `SafeAreaProvider` renders no children until the
- * first one arrives. An `Insert` is the first layout; an `Update` whose frame differs is a later one, a resize too.
- *
- * The insets are always zero: a desktop window has no notch, and the surface React lays out already excludes the
- * title bar this platform draws client-side (`contentExtentOf`).
- *
- * The frame is the provider's layout frame, relative to its parent. iOS and Android report it in root coordinates,
- * and the two agree only for a provider at the root of the surface, which is where apps mount it. A nested provider
- * under an offset reports that offset wrongly, and an ancestor that moves sends nothing. #161 owns both: the scene
- * has no absolute-origin query to answer them with yet.
- */
-void reportSafeAreaInsetsIfProvider(const facebook::react::ShadowView* previous,
-                                    const facebook::react::ShadowView& next) {
-    const facebook::react::Rect& frame = next.layoutMetrics.frame;
-
-    if (next.componentName == nullptr || std::string_view{next.componentName} != kSafeAreaProviderComponentName ||
-        (previous != nullptr && previous->layoutMetrics.frame == frame)) {
-        return;
-    }
-
-    next.eventEmitter->dispatchEvent(
-        "insetsChange",
-        folly::dynamic::object("insets", folly::dynamic::object("top", 0)("right", 0)("bottom", 0)("left", 0))(
-            "frame", folly::dynamic::object("x", frame.origin.x)("y", frame.origin.y)("width", frame.size.width)(
-                         "height", frame.size.height)));
-}
 
 /** A mutation's view names no component in some fixtures, and `std::string_view` of a null pointer is undefined. */
 bool isModalHostView(const facebook::react::ShadowView& shadowView) {
@@ -330,6 +302,7 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
             break;
         case facebook::react::ShadowViewMutation::Delete:
             verifyTagIsKnown("Delete", mutation.oldChildShadowView.tag);
+            safeAreaProviders_.erase(mutation.oldChildShadowView.tag);
             scene_.deleteNode(mutation.oldChildShadowView.tag);
             std::erase_if(unpaintedOverlays_, [&mutation](const PendingShow& pending) {
                 return pending.tag == mutation.oldChildShadowView.tag;
@@ -338,24 +311,34 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
                 return pending.tag == mutation.oldChildShadowView.tag;
             });
             break;
-        case facebook::react::ShadowViewMutation::Insert:
-            scene_.insertChild(mutation.parentTag, mutation.newChildShadowView, mutation.index);
-            reportSafeAreaInsetsIfProvider(nullptr, mutation.newChildShadowView);
+        case facebook::react::ShadowViewMutation::Insert: {
+            const auto& child = mutation.newChildShadowView;
+            scene_.insertChild(mutation.parentTag, child, mutation.index);
 
-            if (dimensions_ != nullptr && isModalHostView(mutation.newChildShadowView)) {
-                requestModalSize(mutation.newChildShadowView.state, surfaceSizeOf(*dimensions_),
+            if (child.componentName != nullptr &&
+                std::string_view{child.componentName} == kSafeAreaProviderComponentName) {
+                safeAreaProviders_[child.tag] = {.emitter = child.eventEmitter};
+            }
+
+            if (dimensions_ != nullptr && isModalHostView(child)) {
+                requestModalSize(child.state, surfaceSizeOf(*dimensions_),
                                  facebook::react::EventQueue::UpdateMode::Asynchronous);
             }
             break;
+        }
         case facebook::react::ShadowViewMutation::Remove:
             verifyTagIsKnown("Remove", mutation.oldChildShadowView.tag);
+            safeAreaProviders_.erase(mutation.oldChildShadowView.tag);
             scene_.removeChild(mutation.parentTag, mutation.oldChildShadowView);
             break;
         case facebook::react::ShadowViewMutation::Update:
             verifyTagIsKnown("Update", mutation.newChildShadowView.tag);
             recordAccessibilityChangeIfAny(mutation.newChildShadowView, accessibilityChangesThisTransaction);
             scene_.updateNode(mutation.newChildShadowView);
-            reportSafeAreaInsetsIfProvider(&mutation.oldChildShadowView, mutation.newChildShadowView);
+            if (const auto provider = safeAreaProviders_.find(mutation.newChildShadowView.tag);
+                provider != safeAreaProviders_.end()) {
+                provider->second.emitter = mutation.newChildShadowView.eventEmitter;
+            }
             break;
         }
     }
@@ -365,6 +348,15 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
     // part of the mount rather than of the frame after it.
     for (const MaintainedScrollOffset& maintained : scene_.maintainScrollPositions()) {
         maintainedScrollOffsets_.push_back(maintained);
+    }
+
+    for (auto& [tag, provider] : safeAreaProviders_) {
+        const auto frame = scene_.frameInRoot(tag);
+
+        if (provider.lastFrame != frame) {
+            provider.lastFrame = frame;
+            provider.emitter->dispatchEvent("insetsChange", safeAreaMetrics(frame));
+        }
     }
 
     for (const RejectedNonFiniteProp& rejectedProp : scene_.takeRejectedNonFiniteProps()) {

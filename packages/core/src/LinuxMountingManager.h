@@ -8,6 +8,7 @@
 #include <folly/dynamic.h>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -298,6 +299,13 @@ private:
 
     mutable std::mutex sceneMutex_;
     RetainedScene scene_;
+
+    struct SafeAreaProvider {
+        facebook::react::EventEmitter::Shared emitter;
+        std::optional<facebook::react::Rect> lastFrame;
+    };
+
+    std::unordered_map<facebook::react::Tag, SafeAreaProvider> safeAreaProviders_;
     std::vector<SceneCommand> commands_;
     std::vector<MaintainedScrollOffset> maintainedScrollOffsets_;
     std::vector<AccessibilityChange> accessibilityChanges_;
