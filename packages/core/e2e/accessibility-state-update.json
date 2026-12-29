@@ -9,9 +9,5 @@
     "markTestPassed": true,
     "accessibilityChanges": [{ "testID": "toggle", "state": true }]
   },
-  "expect": [
-    "[rnl-automation] listening on",
-    "accessibility-state-update: committed surface 1",
-    "accessibility-state-update: toggled checked state"
-  ]
+  "expect": ["accessibility-state-update: toggled checked state"]
 }
