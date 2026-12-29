@@ -1,6 +1,7 @@
+#include "OpSQLiteModule.h"
+
 #include "ExpoFileSystem.h"
 #include "OnJavaScriptThread.h"
-#include "OpSQLiteModule.h"
 #include "ReactHost.h"
 
 #include <chrono>

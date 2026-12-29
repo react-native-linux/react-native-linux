@@ -25,10 +25,9 @@ struct OpSQLiteModule::RuntimeState {
 OpSQLiteModule::OpSQLiteModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
                                const std::filesystem::path& applicationDirectory)
     : TurboModule("OPSQLite", std::move(jsInvoker)), applicationDirectory_(applicationDirectory) {
-    methodMap_["install"] = {
-        0, [](Runtime& runtime, TurboModule& module, const Value*, size_t) {
-            return Value(static_cast<OpSQLiteModule&>(module).install(runtime));
-        }};
+    methodMap_["install"] = {0, [](Runtime& runtime, TurboModule& module, const Value*, size_t) {
+                                 return Value(static_cast<OpSQLiteModule&>(module).install(runtime));
+                             }};
 }
 
 bool OpSQLiteModule::install(Runtime& runtime) {
@@ -44,23 +43,23 @@ bool OpSQLiteModule::install(Runtime& runtime) {
     state->generation = opsqlite::install(runtime, jsInvoker_, directory.c_str(), "");
     auto proxy = runtime.global().getPropertyAsObject(runtime, "__OPSQLiteProxy");
     auto open = proxy.getPropertyAsFunction(runtime, "open").getHostFunction(runtime);
-    proxy.setProperty(
-        runtime, "open",
-        facebook::jsi::Function::createFromHostFunction(
-            runtime, facebook::jsi::PropNameID::forAscii(runtime, "open"), 1,
-            [open = std::move(open), state](Runtime& runtime, const Value& thisValue, const Value* arguments,
-                                            size_t count) {
-                if (count == 0 || !arguments[0].isObject()) {
-                    throw facebook::jsi::JSError(runtime, "OPSQLite: open requires an options object");
-                }
-                if (arguments[0].asObject(runtime).hasProperty(runtime, "encryptionKey")) {
-                    throw facebook::jsi::JSError(runtime, "OPSQLite: encryptionKey requires the SQLCipher backend");
-                }
-                auto database = open(runtime, thisValue, arguments, count).asObject(runtime);
-                std::erase_if(state->databases, [](const auto& entry) { return entry.expired(); });
-                state->databases.emplace_back(database.getNativeState<opsqlite::OPDatabase>(runtime));
-                return Value(std::move(database));
-            }));
+    proxy.setProperty(runtime, "open",
+                      facebook::jsi::Function::createFromHostFunction(
+                          runtime, facebook::jsi::PropNameID::forAscii(runtime, "open"), 1,
+                          [open = std::move(open), state](Runtime& runtime, const Value& thisValue,
+                                                          const Value* arguments, size_t count) {
+                              if (count == 0 || !arguments[0].isObject()) {
+                                  throw facebook::jsi::JSError(runtime, "OPSQLite: open requires an options object");
+                              }
+                              if (arguments[0].asObject(runtime).hasProperty(runtime, "encryptionKey")) {
+                                  throw facebook::jsi::JSError(
+                                      runtime, "OPSQLite: encryptionKey requires the SQLCipher backend");
+                              }
+                              auto database = open(runtime, thisValue, arguments, count).asObject(runtime);
+                              std::erase_if(state->databases, [](const auto& entry) { return entry.expired(); });
+                              state->databases.emplace_back(database.getNativeState<opsqlite::OPDatabase>(runtime));
+                              return Value(std::move(database));
+                          }));
     state_ = std::move(state);
     return true;
 }
