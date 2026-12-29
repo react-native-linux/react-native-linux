@@ -5,10 +5,6 @@
   "ready": "op-sqlite: complete",
   "windowFlags": ["--no-decorations", "--app-id", "org.reactnative.linux.e2e.op-sqlite"],
   "steps": ["sleep 100"],
-  "expect": [
-    "op-sqlite: read []",
-    "[rnl-reload] reloaded",
-    "op-sqlite: read [1]"
-  ],
+  "expect": ["op-sqlite: read []", "[rnl-reload] reloaded", "op-sqlite: read [1]"],
   "reject": ["op-sqlite: FAILED"]
 }
