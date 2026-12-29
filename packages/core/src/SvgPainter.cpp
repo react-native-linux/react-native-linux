@@ -46,7 +46,7 @@ SkPath shapePath(const SvgNode& node, Viewport viewport) {
         path.moveTo(x, y).lineTo(width, height);
     } else if (node.component == "RNSVGRect" && width > 0 && height > 0) {
         path.addRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(x, y, width, height), std::min(radiusX, width / 2),
-                                         std::min(radiusY, height / 2)));
+                                          std::min(radiusY, height / 2)));
     } else if (node.component == "RNSVGCircle") {
         const float radius = svgLength(node.radiusX, viewport.diagonal);
         if (radius > 0) {
@@ -136,7 +136,8 @@ void paintSvg(SkCanvas& canvas, const SvgNode& root, const facebook::react::Rect
     const float userHeight = height / transform.scaleY;
     SvgStyle initial;
     initial.color = SK_ColorBLACK;
-    paintNode(canvas, root, initial, {userWidth, userHeight, std::hypot(userWidth, userHeight) / std::numbers::sqrt2_v<float>});
+    paintNode(canvas, root, initial,
+              {userWidth, userHeight, std::hypot(userWidth, userHeight) / std::numbers::sqrt2_v<float>});
 }
 
 } // namespace react_native_linux

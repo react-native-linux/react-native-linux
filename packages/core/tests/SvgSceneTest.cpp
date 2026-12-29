@@ -11,8 +11,9 @@
 
 namespace {
 
-ShadowView svgRoot(Tag tag, Rect frame, const std::shared_ptr<facebook::react::RNSVGSvgViewProps>& props =
-                                           std::make_shared<facebook::react::RNSVGSvgViewProps>()) {
+ShadowView svgRoot(Tag tag, Rect frame,
+                   const std::shared_ptr<facebook::react::RNSVGSvgViewProps>& props =
+                       std::make_shared<facebook::react::RNSVGSvgViewProps>()) {
     ShadowView root = makeStyledView(tag, frame, props);
     root.componentName = "RNSVGSvgView";
     return root;

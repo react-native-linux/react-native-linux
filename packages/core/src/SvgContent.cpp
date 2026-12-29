@@ -54,7 +54,9 @@ std::optional<uint32_t> svgColor(const folly::dynamic& value, std::string_view p
             return std::nullopt;
         }
         if (type == 1 || type == 3 || type == 4) {
-            warnSvg(std::string(property) + (type == 1 ? " brushRef" : type == 3 ? " context-fill" : " context-stroke"));
+            warnSvg(std::string(property) + (type == 1   ? " brushRef"
+                                             : type == 3 ? " context-fill"
+                                                         : " context-stroke"));
             return 0;
         }
         payload = type == 0 ? value.get_ptr("payload") : nullptr;
@@ -120,8 +122,10 @@ SvgViewport svgViewport(const SvgNode& root, float width, float height) {
         return align.starts_with("Mid") ? extra / 2 : align.starts_with("Max") ? extra : 0.0F;
     };
     const std::string_view align(root.align);
-    return {horizontal, vertical, offset(align.substr(1), width - boxWidth * horizontal) - svgLength(root.x, width) * horizontal,
-            offset(align.substr(std::min<size_t>(5, align.size())), height - boxHeight * vertical) - svgLength(root.y, height) * vertical};
+    return {horizontal, vertical,
+            offset(align.substr(1), width - boxWidth * horizontal) - svgLength(root.x, width) * horizontal,
+            offset(align.substr(std::min<size_t>(5, align.size())), height - boxHeight * vertical) -
+                svgLength(root.y, height) * vertical};
 }
 
 } // namespace react_native_linux

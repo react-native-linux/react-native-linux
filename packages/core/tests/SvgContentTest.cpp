@@ -64,8 +64,9 @@ TEST(SvgContentTest, OnlyExplicitPropsReplaceInheritedValues) {
     child.style.strokeDasharray = std::make_shared<dynamic>(dynamic::array(1, 2));
     child.style.strokeDashoffset = 3;
     child.style.strokeMiterlimit = 5;
-    child.propList = {"fill", "stroke", "fillOpacity", "strokeOpacity", "fillRule", "strokeWidth", "strokeLinecap",
-                      "strokeLinejoin", "strokeDasharray", "strokeDashoffset", "strokeMiterlimit", "unknown"};
+    child.propList = {
+        "fill",          "stroke",         "fillOpacity",     "strokeOpacity",    "fillRule",         "strokeWidth",
+        "strokeLinecap", "strokeLinejoin", "strokeDasharray", "strokeDashoffset", "strokeMiterlimit", "unknown"};
     const auto style = svgStyle(child, parent);
     EXPECT_EQ(style.fill, 0U);
     EXPECT_EQ(style.color, 56U);
@@ -152,7 +153,7 @@ TEST(SvgContentTest, ReportsUnsupportedComponentsOncePerName) {
     readSvgNode(mask);
     readSvgNode(use);
     EXPECT_EQ(testing::internal::GetCapturedStderr(), "react-native-svg: unsupported RNSVGMask\n"
-                                                     "react-native-svg: unsupported RNSVGUse\n");
+                                                      "react-native-svg: unsupported RNSVGUse\n");
 }
 
 template <typename Props>
