@@ -20,7 +20,7 @@ private:
 
     bool install(facebook::jsi::Runtime& runtime);
 
-    const std::filesystem::path* applicationDirectory_;
+    const std::filesystem::path& applicationDirectory_;
     std::shared_ptr<RuntimeState> state_;
 };
 

@@ -1626,7 +1626,6 @@ if(RNL_OP_SQLITE_ROOT)
     set_source_files_properties("${RNL_OP_SQLITE_CPP}/OPBridge.cpp" PROPERTIES
         COMPILE_DEFINITIONS OP_SQLITE_USE_PHONE_VERSION)
     target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_OP_SQLITE)
-    target_link_libraries(rnl_react_core PRIVATE Threads::Threads)
 endif()
 
 # The upstream suites that construct a real Hermes runtime live in their own binary in this configure, because
