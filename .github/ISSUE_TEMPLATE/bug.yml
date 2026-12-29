@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a build failure, crash, regression or incorrect Linux behavior.
+labels: ["kind:bug", "needs:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. [Report vulnerabilities privately](https://github.com/react-native-linux/react-native-linux/security/advisories/new).
+        Use synthetic data and remove credentials and private details.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Revision and environment
+      description: Include the commit, distro, CPU and build preset. For window bugs, add the compositor, GPU, driver and renderer if known.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the smallest command, code sample or scenario and how often it fails.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include the first error and the last working revision if known.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: What should a regression test verify?
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence (recommended)
+      description: Attach a screenshot, short recording or redacted command output if available.

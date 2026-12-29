@@ -1,0 +1,34 @@
+name: Feature, compatibility gap or documentation
+description: Propose a focused change with an observable result.
+labels: ["needs:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. Link related work and keep this proposal to one outcome.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is blocked?
+      description: Describe the workflow, relevant version, file or API and any workaround.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Give concrete outcomes. For compatibility work, name the platform and behavior Linux should match.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: How to verify
+      description: Suggest tests, commands or links to check, or describe an example that should work.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence (recommended)
+      description: Link a reference or attach a screenshot or short recording if available. Use synthetic data and remove private details.
