@@ -118,6 +118,7 @@ namespace react = facebook::react;
 
 TEST(SvgContentTest, DistinguishesRootsUnsupportedSubtreesAndOrdinaryViews) {
     react::ShadowView view;
+    view.componentName = nullptr;
     EXPECT_EQ(readSvgNode(view), nullptr);
     view.componentName = "View";
     EXPECT_EQ(readSvgNode(view), nullptr);
@@ -137,6 +138,23 @@ TEST(SvgContentTest, DistinguishesRootsUnsupportedSubtreesAndOrdinaryViews) {
     EXPECT_EQ(svgViewport(*node, 48, 48).translateX, 12);
 }
 
+TEST(SvgContentTest, ReportsUnsupportedComponentsOncePerName) {
+    react::ShadowView mask;
+    mask.componentName = "RNSVGMask";
+    mask.props = std::make_shared<react::RNSVGMaskProps>();
+    react::ShadowView use;
+    use.componentName = "RNSVGUse";
+    use.props = std::make_shared<react::RNSVGUseProps>();
+
+    testing::internal::CaptureStderr();
+    readSvgNode(mask);
+    readSvgNode(use);
+    readSvgNode(mask);
+    readSvgNode(use);
+    EXPECT_EQ(testing::internal::GetCapturedStderr(), "react-native-svg: unsupported RNSVGMask\n"
+                                                     "react-native-svg: unsupported RNSVGUse\n");
+}
+
 template <typename Props>
 std::shared_ptr<const SvgNode> renderable(const char* component, const std::shared_ptr<Props>& props) {
     react::ShadowView view;
@@ -150,6 +168,7 @@ std::shared_ptr<const SvgNode> renderable(const char* component, const std::shar
     const auto node = readSvgNode(view);
     EXPECT_EQ(node->matrix, props->matrix);
     EXPECT_EQ(node->opacity, 0.25F);
+    EXPECT_EQ(node->style.strokeDasharray, nullptr);
     const auto style = svgStyle(*node, {});
     EXPECT_EQ(style.stroke, 0xffffffffU);
     EXPECT_EQ(style.fill, std::nullopt);
@@ -163,6 +182,9 @@ std::shared_ptr<const SvgNode> renderable(const char* component, const std::shar
     const auto hidden = readSvgNode(view);
     EXPECT_EQ(hidden->opacity, 0);
     EXPECT_NE(hidden->style.strokeDasharray, nullptr);
+    if (hidden->style.strokeDasharray) {
+        EXPECT_EQ(*hidden->style.strokeDasharray, dynamic::array(2, 3));
+    }
     return node;
 }
 
@@ -192,6 +214,12 @@ TEST(SvgContentTest, ReadsGeneratedRenderablePropsAndMirrorsMissingCornerRadius)
     rect = std::make_shared<react::RNSVGRectProps>();
     rect->ry = 3;
     EXPECT_EQ(renderable("RNSVGRect", rect)->radiusX, 3);
+    rect = std::make_shared<react::RNSVGRectProps>();
+    rect->rx = 5;
+    rect->ry = 9;
+    const auto rectangle = renderable("RNSVGRect", rect);
+    EXPECT_EQ(rectangle->radiusX, 5);
+    EXPECT_EQ(rectangle->radiusY, 9);
 }
 #endif
 
