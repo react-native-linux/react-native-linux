@@ -145,6 +145,8 @@ The Metro scenario writes through Effect SQL, closes the Effect scope, reloads t
 through a fresh Effect SQL scope. Linux stores the unencrypted database under `$XDG_DATA_HOME/<app-id>/op-sqlite/`,
 falling back to `$HOME/.local/share/<app-id>/op-sqlite/` when `XDG_DATA_HOME` is unset. `encryptionKey` (SQLCipher),
 bundled mobile asset databases, dylib paths, remote sync and extension engines are unsupported on Linux.
+Effect 4.2.1 omits an empty `encryptionKey` before it reaches op-sqlite, so callers cannot request encryption with an
+empty key.
 
 ### The shape of the flagship's problem
 
