@@ -14,8 +14,11 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <gtest/gtest.h>
 #include <mutex>
+#include <openssl/err.h>
+#include <openssl/ssl.h>
 #include <optional>
 #include <poll.h>
 #include <string>
@@ -248,6 +251,31 @@ void connectToPeer(BeastWebSocketClient& client, EventLog& log, tcp::socket& pee
     acceptor.accept(peer);
 }
 
+TEST(BeastWebSocketClientTest, ClosingDuringAStalledWriteReturnsWithinTheHandshakeTimeout) {
+    boost::asio::io_context ioContext;
+    EventLog log;
+    BeastWebSocketClient client{200ms};
+    websocket::stream<tcp::socket> peer{ioContext};
+    auto& socket = peer.next_layer();
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log, socket, "ws://127.0.0.1"));
+    socket.set_option(tcp::socket::receive_buffer_size{4096});
+    peer.accept();
+    ASSERT_EQ(log.waitFor(1), Events{"open"});
+
+    client.send(std::string(8 * 1024 * 1024, 'x'));
+    pollfd incoming{.fd = socket.native_handle(), .events = POLLIN, .revents = 0};
+    ASSERT_EQ(::poll(&incoming, 1, 2000), 1);
+    // Beast releases the write lock between fragments. Let the send buffer fill before requesting the lock.
+    // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/write.hpp#L440-L453
+    std::this_thread::sleep_for(200ms);
+
+    auto closing = std::async(std::launch::async, [&client]() { client.close("done"); });
+    EXPECT_EQ(closing.wait_for(2s), std::future_status::ready);
+    socket.close();
+    closing.get();
+    EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
+}
+
 /** #735: `WebSocketModule` closes and then destroys a client on the JavaScript thread, during a connect too. */
 void closeDuringHandshake(const std::string& origin) {
     boost::asio::io_context ioContext;
@@ -288,13 +316,14 @@ TEST(BeastWebSocketClientTest, APeerThatIgnoresTheClientHelloTimesOut) {
     EXPECT_EQ(log.waitFor(1, 2s), Events{"failed"});
 }
 
-TEST(BeastWebSocketClientTest, AnUnsupportedSchemeFailsWithoutConnecting) {
+TEST(BeastWebSocketClientTest, AnUnsupportedSchemeFailsWithoutDisclosingTheUrl) {
     EventLog log;
     BeastWebSocketClient client;
 
-    connectRecording(client, log, "ftp://127.0.0.1:1/");
+    client.connect("ftp://127.0.0.1:1/?token=private",
+                   [&log](bool connected, const std::string& reason) { log.add(connected ? "open" : reason); });
 
-    EXPECT_EQ(log.waitFor(1), (Events{"failed"}));
+    EXPECT_EQ(log.waitFor(1), Events{"Invalid WebSocket URL"});
 }
 
 TEST(BeastWebSocketClientTest, ClosingAClientThatNeverConnectedReportsTheCloseOnce) {
@@ -307,6 +336,8 @@ TEST(BeastWebSocketClientTest, ClosingAClientThatNeverConnectedReportsTheCloseOn
 
     EXPECT_EQ(log.waitFor(1), (Events{"closed never opened"}));
 }
+
+TEST(BeastWebSocketClientTest, AnEmptyHostIsInvalid) { EXPECT_FALSE(parseWebSocketUrl("ws:///path").has_value()); }
 
 TEST(BeastWebSocketClientTest, AUrlWithoutAPortResolvesPortEighty) {
     const std::optional<WebSocketEndpoint> endpoint = parseWebSocketUrl("ws://localhost");
@@ -417,11 +448,25 @@ TEST_F(SecureWebSocketTest, TrustedHostReceivesSniExchangesMessagesAndClosesClea
     EXPECT_EQ(log_.waitFor(3), (Events{"open", "message secure", "closed"}));
 }
 
+TEST_F(SecureWebSocketTest, RejectsAServerLimitedToTls11) {
+    const ScopedEnvironment trust{"SSL_CERT_FILE", certificate_.c_str()};
+    auto* server = peer_->next_layer().native_handle();
+    SSL_set_security_level(server, 0);
+    ASSERT_EQ(SSL_set_min_proto_version(server, TLS1_1_VERSION), 1);
+    ASSERT_EQ(SSL_set_max_proto_version(server, TLS1_1_VERSION), 1);
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client_, log_, boost::beast::get_lowest_layer(*peer_), "wss://localhost"));
+    boost::system::error_code error;
+    peer_->next_layer().handshake(ssl::stream_base::server, error);
+    EXPECT_EQ(ERR_GET_REASON(error.value()), SSL_R_UNSUPPORTED_PROTOCOL);
+    EXPECT_EQ(log_.waitFor(1), Events{"failed"});
+}
+
 TEST_F(SecureWebSocketTest, RejectsAnUntrustedCertificate) { expectCertificateFailure("localhost"); }
 
 TEST_F(SecureWebSocketTest, RejectsATrustedCertificateForAnotherHost) {
     const ScopedEnvironment trust{"SSL_CERT_FILE", certificate_.c_str()};
     expectCertificateFailure("127.0.0.1");
+    EXPECT_EQ(SSL_get_servername(peer_->next_layer().native_handle(), TLSEXT_NAMETYPE_host_name), nullptr);
 }
 
 TEST_F(SecureWebSocketTest, AServerCloseWithoutTlsShutdownTimesOut) {

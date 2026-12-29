@@ -64,6 +64,7 @@ public:
 
 private:
     void prepareTls();
+    bool beginClose();
     void onResolved(const boost::system::error_code& error,
                     const boost::asio::ip::tcp::resolver::results_type& results);
     void onConnected(const boost::system::error_code& error);
@@ -83,7 +84,7 @@ private:
     using PlainStream = boost::beast::websocket::stream<boost::beast::tcp_stream&>;
     using SecureStream = boost::beast::websocket::stream<boost::asio::ssl::stream<boost::beast::tcp_stream&>>;
     boost::beast::tcp_stream tcp_{ioContext_};
-    boost::asio::steady_timer peerCloseTimer_{ioContext_};
+    boost::asio::steady_timer closeTimer_{ioContext_};
     std::variant<PlainStream, SecureStream> stream_{std::in_place_type<PlainStream>, tcp_};
     boost::beast::flat_buffer readBuffer_;
     std::deque<std::string> pendingWrites_;

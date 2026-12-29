@@ -20,7 +20,7 @@ namespace websocket = boost::beast::websocket;
 
 std::optional<WebSocketEndpoint> parseWebSocketUrl(const std::string& url) {
     const auto uri = folly::Uri::tryFromString(url);
-    if (!uri.hasValue()) {
+    if (!uri.hasValue() || uri->hostname().empty()) {
         return std::nullopt;
     }
 
@@ -63,7 +63,7 @@ void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& o
     ioThread_ = std::thread([this, url]() {
         auto endpoint = parseWebSocketUrl(url);
         if (!endpoint) {
-            onConnect_(false, "Invalid WebSocket URL: " + url);
+            onConnect_(false, "Invalid WebSocket URL");
             return;
         }
         endpoint_ = std::move(*endpoint);
@@ -71,6 +71,7 @@ void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& o
             try {
                 prepareTls();
             } catch (const std::exception& error) {
+                stream_.emplace<PlainStream>(tcp_);
                 onConnect_(false, error.what());
                 return;
             }
@@ -82,11 +83,20 @@ void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& o
                    const boost::asio::ip::tcp::resolver::results_type& results) { onResolved(error, results); });
         ioContext_.run();
         tcp_.close();
+        if (endpoint_.secure) {
+            stream_.emplace<PlainStream>(tcp_);
+        }
     });
 }
 
 void BeastWebSocketClient::prepareTls() {
+    const auto requireSetting = [](long result, const char* message) {
+        if (result != 1) {
+            throw std::runtime_error(message);
+        }
+    };
     ssl::context context{ssl::context::tls_client};
+    requireSetting(SSL_CTX_set_min_proto_version(context.native_handle(), TLS1_2_VERSION), "Cannot require TLS 1.2");
     context.set_default_verify_paths();
     context.set_verify_mode(ssl::verify_peer);
     auto& tls = stream_.emplace<SecureStream>(tcp_, context).next_layer();
@@ -95,9 +105,28 @@ void BeastWebSocketClient::prepareTls() {
     // RFC 6066 §3 excludes literal IP addresses from the server_name extension.
     boost::system::error_code addressError;
     boost::asio::ip::make_address(endpoint_.hostname, addressError);
-    if (addressError && SSL_set_tlsext_host_name(tls.native_handle(), endpoint_.hostname.c_str()) != 1) {
-        throw std::runtime_error("Invalid TLS server name");
+    if (addressError) {
+        requireSetting(SSL_set_tlsext_host_name(tls.native_handle(), endpoint_.hostname.c_str()),
+                       "Invalid TLS server name");
     }
+}
+
+// Beast starts its timer only after acquiring the write lock and skips it on peer-initiated teardown.
+// https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/close.hpp#L85-L123
+// https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/read.hpp#L658-L697
+bool BeastWebSocketClient::beginClose() {
+    if (!isOpen_) {
+        return false;
+    }
+
+    isOpen_ = false;
+    closeTimer_.expires_after(handshakeTimeout_);
+    closeTimer_.async_wait([this](const boost::system::error_code& error) {
+        if (!error) {
+            tcp_.close();
+        }
+    });
+    return true;
 }
 
 void BeastWebSocketClient::close(const std::string& reason) {
@@ -105,8 +134,7 @@ void BeastWebSocketClient::close(const std::string& reason) {
         reportClosed(reason);
         resolver_.cancel();
 
-        if (isOpen_) {
-            isOpen_ = false;
+        if (beginClose()) {
             std::visit(
                 [](auto& stream) {
                     stream.async_close(websocket::close_code::normal, [](const boost::system::error_code&) {});
@@ -173,17 +201,9 @@ void BeastWebSocketClient::startWebSocketHandshake(const boost::system::error_co
     }
 
     tcp_.expires_never();
-    // Beast's read path starts peer-initiated teardown without arming its close timer.
-    // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/read.hpp#L658-L697
     const auto onControl = [this](websocket::frame_type type, boost::beast::string_view) {
         if (type == websocket::frame_type::close) {
-            isOpen_ = false;
-            peerCloseTimer_.expires_after(handshakeTimeout_);
-            peerCloseTimer_.async_wait([this](const boost::system::error_code& timerError) {
-                if (!timerError) {
-                    tcp_.close();
-                }
-            });
+            beginClose();
         }
     };
     std::visit(
@@ -227,7 +247,7 @@ void BeastWebSocketClient::onHandshake(const boost::system::error_code& error) {
 void BeastWebSocketClient::readNext() {
     auto onRead = [this](const boost::system::error_code& error, std::size_t) {
         if (error) {
-            peerCloseTimer_.cancel();
+            closeTimer_.cancel();
             isOpen_ = false;
             reportClosed(error.message());
             return;

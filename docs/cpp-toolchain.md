@@ -1272,16 +1272,19 @@ response body, because Metro reports a build error as an HTTP 500 with the error
 
 `WebSocket` reaches upstream's C++ `WebSocketModule` through `src/BeastWebSocketClient.cpp`. One I/O thread
 per socket drives Boost.Beast. Plain `ws://` and Metro's `http://` default to port 80. Secure `wss://` and
-`https://` default to 443. Before the WebSocket upgrade, OpenSSL verifies the peer against the system trust
-store and Asio checks the certificate against the URL's host name or IP address. DNS names also go in SNI.
-The TCP deadline stays active through TLS negotiation. Beast times the WebSocket upgrade and a client-initiated
-close. A peer's close frame starts a separate deadline covering TLS shutdown and TCP teardown.
+`https://` default to 443 and require TLS 1.2 or later. Before the WebSocket upgrade, OpenSSL verifies the
+peer against the system trust store and Asio checks the certificate against the URL's host name or IP address.
+Only DNS names go in SNI. The TCP deadline stays active through TLS negotiation. Beast times the WebSocket
+upgrade. A separate close deadline starts when the client requests a close or receives a close frame,
+whichever comes first. It covers stalled writes, TLS shutdown and TCP teardown. The I/O thread releases the
+TLS session and trust store when its work ends, even if the module retains the client.
 Upstream's cxx client instead defaults to port 0, can block forever on an unanswered close and only logs a
 server-initiated close.
 
 `BeastWebSocketClientTest` covers the loopback protocol and teardown. `SecureWebSocketTest` uses the OpenSSL
 CLI to create a temporary localhost certificate. Only the test process trusts it through `SSL_CERT_FILE`.
-The tests check SNI, a round trip, a clean close, an untrusted certificate and a host mismatch.
+The tests check SNI, a round trip, a clean close, an untrusted certificate, a host mismatch and rejection of
+a TLS 1.1-only server.
 `WebSocketModuleTest` drives the module from JavaScript against the plain loopback server.
 
 A `dev=true` bundle needs four things a production one does not. `SourceCode` answers the URL `ReactHost::loadBundle`
