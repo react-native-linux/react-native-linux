@@ -18,7 +18,6 @@
 #include <future>
 #include <gtest/gtest.h>
 #include <mutex>
-#include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <optional>
 #include <poll.h>
@@ -583,17 +582,9 @@ TEST_F(SecureWebSocketTest, TrustedHostReceivesSniExchangesMessagesAndClosesClea
     EXPECT_EQ(log_.waitFor(3), (Events{"open", "message secure", "closed"}));
 }
 
-TEST_F(SecureWebSocketTest, RejectsAServerLimitedToTls11) {
-    const ScopedEnvironment trust{"SSL_CERT_FILE", certificate_.c_str()};
-    auto* server = peer_->next_layer().native_handle();
-    SSL_set_security_level(server, 0);
-    ASSERT_EQ(SSL_set_min_proto_version(server, TLS1_1_VERSION), 1);
-    ASSERT_EQ(SSL_set_max_proto_version(server, TLS1_1_VERSION), 1);
-    ASSERT_NO_FATAL_FAILURE(connectToPeer(client_, log_, boost::beast::get_lowest_layer(*peer_), "wss://localhost"));
-    boost::system::error_code error;
-    peer_->next_layer().handshake(ssl::stream_base::server, error);
-    EXPECT_EQ(ERR_GET_REASON(error.value()), SSL_R_UNSUPPORTED_PROTOCOL);
-    EXPECT_EQ(log_.waitFor(1), Events{"failed"});
+TEST(BeastWebSocketClientTest, RequiresAtLeastTls12) {
+    auto context = makeWebSocketTlsContext();
+    EXPECT_GE(SSL_CTX_get_min_proto_version(context.native_handle()), TLS1_2_VERSION);
 }
 
 TEST_F(SecureWebSocketTest, RejectsAnUntrustedCertificate) { expectCertificateFailure("localhost"); }

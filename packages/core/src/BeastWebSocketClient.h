@@ -31,6 +31,8 @@ struct WebSocketEndpoint {
 /** HTTP(S) aliases WS(S) for Metro. Ports default to 80 and 443 respectively (RFC 6455 §3). */
 std::optional<WebSocketEndpoint> parseWebSocketUrl(const std::string& url);
 
+boost::asio::ssl::context makeWebSocketTlsContext();
+
 /**
  * `ReactCxxPlatform`'s `IWebSocketClient` over Boost.Beast, which is what makes upstream's `WebSocketModule` — and
  * so the JavaScript `WebSocket` — work on this platform (#79).

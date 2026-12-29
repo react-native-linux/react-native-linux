@@ -1292,8 +1292,8 @@ server-initiated close.
 
 `BeastWebSocketClientTest` covers the loopback protocol and teardown. `SecureWebSocketTest` uses the OpenSSL
 CLI to create a temporary localhost certificate. Only the test process trusts it through `SSL_CERT_FILE`.
-The tests check SNI, a round trip, a clean close, an untrusted certificate, a host mismatch and rejection of
-a TLS 1.1-only server.
+The tests check SNI, a round trip, a clean close, an untrusted certificate, a host mismatch and the minimum
+protocol version configured on the client TLS context.
 `WebSocketModuleTest` drives the module from JavaScript against the plain loopback server.
 
 A `dev=true` bundle needs four things a production one does not. `SourceCode` answers the URL `ReactHost::loadBundle`
