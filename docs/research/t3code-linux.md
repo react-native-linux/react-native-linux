@@ -167,11 +167,15 @@ The original dependency order for epic #634, with the current fixture command be
    Use a dedicated, disposable T3 Code checkout inside `build/t3code` at the [pinned revision](../../scripts/e2e/t3code.ts)
    with mobile and server dependencies installed. The fixture refuses other locations or revisions.
    It copies Linux variants and rewrites the app manifest and lockfile, then bundles the app and pairs it
-   with a local server under the headless compositor. A pass requires a presented frame, a committed view,
-   clean exit and no startup errors, including `console.error`. A committed view alone cannot establish
-   that the [main screen](https://github.com/react-native-linux/react-native-linux/issues/641) works.
-   Hermes is built optimised in Debug configures (#814). `"main"` runs about 3.1 s after launch and the paired
-   main screen draws within the five-second settle.
+   with a local server under the headless compositor. A pass requires the main screen's "New thread" button in the
+   accessibility tree within 60 s, a presented frame, clean exit and no startup errors, including `console.error`.
+   The screenshot above LogBox's toast must match `packages/test-harness/e2e/goldens/t3code-main-screen.png` (#807).
+   Run the fixture in the CI container image, whose Mesa and fonts match the golden. The comparison allows zero
+   differing pixels, and the golden is taken from the run's `screenshot-cropped.png`. If the button never appears,
+   the fixture reports the names in the last accessibility tree. #641 tracks the main screen.
+   Hermes is built optimised in Debug configures (#814). `"main"` runs about 3.1 s after launch. The paired main
+   screen shows 0–2 s later and is drawn within the five-second settle. With Hermes slow-debug checks, `"main"`
+   takes about 90 s to run and the fixture fails.
 8. **The measurement**: against the Electron build (#642), with frame pacing (#20) and the trace surface (#90).
 
 Secondary screens come after the fixture: attachments (#650), webviews (#272), notifications (#274), the image
