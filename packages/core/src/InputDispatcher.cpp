@@ -348,7 +348,9 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
         }
 
         if (isImeEvent(event)) {
-            deliverImeEvent(event, textInputController_);
+            if (event.imeFieldTag == kNoTag || event.imeFieldTag == focusModel_.focusedTag()) {
+                deliverImeEvent(event, textInputController_);
+            }
 
             continue;
         }
@@ -371,13 +373,10 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
     // focusField clears pending state, so report the field before publishing its surrounding text and caret.
     updateTextInput();
     textInputController_.publishFields();
-
-    if (textInputFocusSink_ != nullptr) {
-        textInputFocusSink_->flushTextInput();
-    }
 }
 
 void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands) {
+    auto publishedField = reportedTextInputField_;
     syncFocusables();
 
     for (const SceneCommand& command : commands) {
@@ -400,6 +399,18 @@ void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands
                                                : focusModel_.focusTag(command.tag, FocusOrigin::Keyboard);
 
         applyFocusTransition(transition, readPreventScroll(command.args));
+        if (transition.focusedTag != kNoTag) {
+            publishedField.reset();
+        }
+    }
+
+    updateTextInput();
+    if (reportedTextInputField_.has_value() && reportedTextInputField_ != publishedField) {
+        textInputController_.publishPendingChange();
+    }
+
+    if (textInputFocusSink_ != nullptr) {
+        textInputFocusSink_->flushTextInput();
     }
 }
 

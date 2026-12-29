@@ -86,6 +86,8 @@ struct InputEvent {
     int32_t preeditCursorEnd{0};
     uint32_t deleteBeforeLength{0};
     uint32_t deleteAfterLength{0};
+    /** The field that owned the IME session, or zero for an unbound injected event. */
+    int32_t imeFieldTag{0};
     ScrollAxisKind scrollAxis{ScrollAxisKind::Vertical};
     double scrollAmount{0.0};
     uint32_t eventTimeMilliseconds{0};

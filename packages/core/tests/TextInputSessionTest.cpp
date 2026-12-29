@@ -124,6 +124,34 @@ TEST(TextInputSessionTest, DoneWhileDisabledDiscardsEditsAndLeavesTheNextEnableS
     EXPECT_TRUE(session.applyDone().empty());
 }
 
+TEST(TextInputSessionTest, DoneForThePreviousFieldDiscardsEditsBeforeTheNextFlush) {
+    TextInputSession session;
+    session.enter();
+    session.focusField(kFieldAlpha, TextInputContentPurpose::Password);
+    ASSERT_TRUE(session.takeBatch().enable);
+
+    session.recordPreeditString(kPreeditText, 2, 2);
+    session.focusField(kFieldBeta, TextInputContentPurpose::Normal);
+    session.recordCommitString(kPreeditText);
+    session.recordDeleteSurroundingText(1, 0);
+
+    EXPECT_TRUE(session.applyDone(kFirstCommit).empty());
+
+    const TextInputSessionBatch batch = session.takeBatch();
+    EXPECT_TRUE(batch.disable);
+    EXPECT_TRUE(batch.enable);
+    EXPECT_TRUE(batch.events.empty());
+    EXPECT_TRUE(session.applyDone().empty());
+
+    session.recordCommitString(kSurroundingText);
+    const std::vector<InputEvent> events = session.applyDone();
+
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events[0].kind, InputEventKind::ImeCommit);
+    EXPECT_EQ(events[0].text, kSurroundingText);
+    EXPECT_EQ(events[0].imeFieldTag, kFieldBeta);
+}
+
 TEST(TextInputSessionTest, TearingDownTakesTheCompositionOffTheScreenWithIt) {
     TextInputSession session = makeEnabledSession();
 
@@ -136,6 +164,7 @@ TEST(TextInputSessionTest, TearingDownTakesTheCompositionOffTheScreenWithIt) {
     ASSERT_EQ(batch.events.size(), 1U);
     EXPECT_EQ(batch.events[0].kind, InputEventKind::ImePreedit);
     EXPECT_TRUE(batch.events[0].text.empty());
+    EXPECT_EQ(batch.events[0].imeFieldTag, kFieldAlpha);
 }
 
 TEST(TextInputSessionTest, TwoFieldsSwappedInOneFrameAreATeardownAndASetup) {
@@ -199,6 +228,7 @@ TEST(TextInputSessionTest, AKeyboardLeaveEndsTheSessionWithoutARequestAndKeepsTh
     ASSERT_EQ(discarded.size(), 1U);
     EXPECT_EQ(discarded[0].kind, InputEventKind::ImePreedit);
     EXPECT_TRUE(discarded[0].text.empty());
+    EXPECT_EQ(discarded[0].imeFieldTag, kFieldAlpha);
     EXPECT_FALSE(session.isEnabled());
 
     // No `disable`: the compositor already took the session away, and a request from a text input that has not
@@ -280,6 +310,38 @@ TEST(TextInputSessionTest, TheTwoEmptyValuesTheProtocolReadsAsNeverAreNotSent) {
     session.setCursorRectangle(TextInputCursorRectangle{.x = 4, .y = 8, .width = 2, .height = 0});
 
     EXPECT_TRUE(isEmpty(session.takeBatch()));
+}
+
+TEST(TextInputSessionTest, AnEmptyUpdateDropsUnsentSurroundingTextWhilePasswordIsEnabled) {
+    TextInputSession session;
+    session.enter();
+    session.focusField(kFieldAlpha, TextInputContentPurpose::Password);
+    ASSERT_TRUE(session.takeBatch().enable);
+    session.setSurroundingText("***", 3, 3);
+    ASSERT_TRUE(session.takeBatch().surroundingText.has_value());
+
+    // A setTextAndSelection command can publish a revealed editor before the dispatcher reports its content purpose.
+    session.setSurroundingText(kSurroundingText, 5, 5);
+    session.setSurroundingText("", 0, 0);
+
+    EXPECT_TRUE(isEmpty(session.takeBatch()));
+
+    session.setSurroundingText("***", 3, 3);
+
+    EXPECT_TRUE(isEmpty(session.takeBatch()));
+
+    session.setSurroundingText("****", 4, 4);
+    const TextInputSessionBatch updated = session.takeBatch();
+
+    ASSERT_TRUE(updated.surroundingText.has_value());
+    EXPECT_EQ(updated.surroundingText->text, "****");
+
+    session.leave();
+    session.enter();
+    const TextInputSessionBatch reenabled = session.takeBatch();
+
+    EXPECT_TRUE(reenabled.enable);
+    EXPECT_EQ(reenabled.surroundingText, updated.surroundingText);
 }
 
 TEST(TextInputSessionTest, AStaleSerialDiscardsThePendingCompositionAndHoldsTheStateBack) {
@@ -412,6 +474,9 @@ TEST(TextInputSessionTest, CompositionIsBatchedUntilDone) {
     EXPECT_EQ(events[0].kind, InputEventKind::ImeDeleteSurrounding);
     EXPECT_EQ(events[1].kind, InputEventKind::ImeCommit);
     EXPECT_EQ(events[2].kind, InputEventKind::ImePreedit);
+    for (const InputEvent& event : events) {
+        EXPECT_EQ(event.imeFieldTag, kFieldAlpha);
+    }
 }
 
 TEST(TextInputSessionTest, IdenticalPreeditIsRestoredAfterACommitOrDeletion) {

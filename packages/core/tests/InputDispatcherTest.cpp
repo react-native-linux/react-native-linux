@@ -21,6 +21,7 @@ using facebook::react::Tag;
 using react_native_linux::InputDispatcher;
 using react_native_linux::InputEvent;
 using react_native_linux::InputEventKind;
+using react_native_linux::SceneCommand;
 using react_native_linux::TextInputContentPurpose;
 using react_native_linux::TextInputFieldFixture;
 using react_native_linux::TextInputFocusSink;
@@ -99,8 +100,9 @@ protected:
                                                         [this]() { ++hardwareBackPresses_; });
         dispatcher_->setTextInputFocusSink(&sink_);
 
-        // Picks up the two fields just committed; neither is focused yet, so this produces no sink call.
+        // Picks up the two fields just committed without focusing either one.
         dispatcher_->dispatch({});
+        dispatcher_->dispatchCommands({});
     }
 
     void commitFields(const std::vector<Tag>& tags) {
@@ -141,6 +143,7 @@ protected:
                                                std::make_shared<const ChildList>(ChildList{updatedField}));
         };
         dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab"}});
+        dispatcher_->dispatchCommands({});
     }
 
     /** The one shape every `focusField` call in these tests takes: a Normal-purpose field, named by its tag. */
@@ -181,9 +184,8 @@ TEST_F(InputDispatcherTest, FocusMovingBetweenTwoFieldsOfTheSamePurposeStillCall
 }
 
 /**
- * A `focus()` from the effect that runs right after a node mounts reaches the frame before any `dispatch` has
- * seen that commit, because the frame drains commands first. Without re-reading the tree the node is not in the
- * focusable set yet, and the command clears focus instead of moving it.
+ * A `focus()` from an effect can target a node committed after the frame's input dispatch. Without re-reading
+ * the tree the node is missing from the focusable set, and the command clears focus instead of moving it.
  */
 TEST_F(InputDispatcherTest, FocusCommandReachesANodeCommittedSinceTheLastFrame) {
     focus(kFieldAlphaTag);
@@ -234,16 +236,19 @@ TEST_F(InputDispatcherTest, ChangingEditabilityRefreshesTheImeWithoutMovingFocus
     ChildList readOnlyFields{makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("editable", false))};
     react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(readOnlyFields)));
     dispatcher_->dispatch({});
+    dispatcher_->dispatchCommands({});
 
     ASSERT_EQ(sink_.calls.size(), 2U);
     EXPECT_FALSE(sink_.calls.back().isFocus);
     dispatcher_->dispatch({});
+    dispatcher_->dispatchCommands({});
     EXPECT_EQ(sink_.calls.size(), 2U);
 
     ChildList editableFields{makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("text", "sample"))};
     react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(editableFields)));
     sink_.stateCalls.clear();
     dispatcher_->dispatch({});
+    dispatcher_->dispatchCommands({});
 
     ASSERT_EQ(sink_.calls.size(), 3U);
     expectFocusFieldCall(sink_.calls.back(), kFieldAlphaTag);
@@ -290,11 +295,151 @@ public:
         session.setCursorRectangle({.x = x, .y = y, .width = width, .height = height});
     }
 
-    void flushTextInput() override { batch = session.takeBatch(); }
+    void flushTextInput() override {
+        ++flushCount;
+        batch = session.takeBatch();
+    }
 
     TextInputSession session;
     TextInputSessionBatch batch;
+    size_t flushCount{0};
 };
+
+TEST_F(TextInputFieldFixture, RevealingAndClearingInOneFrameOnlyPublishesTheResultAfterInput) {
+    for (const bool hasFreshInput : {false, true}) {
+        SCOPED_TRACE(hasFreshInput);
+
+        const Tag fieldTag = hasFreshInput ? kFieldBetaTag : kFieldAlphaTag;
+        const auto secureField = makeField(
+            fieldTag, folly::dynamic::object("accessible", true)("text", "sample")("secureTextEntry", true));
+        react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{secureField}));
+
+        SessionTextInputFocusSink sink;
+        InputDispatcher dispatcher(uiManager_, mountingManager_, kSurfaceId);
+        dispatcher.setTextInputFocusSink(&sink);
+        sink.session.enter();
+        dispatcher.dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab"}});
+        dispatcher.dispatchCommands({});
+
+        EXPECT_EQ(sink.flushCount, 1U);
+        ASSERT_EQ(sink.batch.contentPurpose, TextInputContentPurpose::Password);
+        ASSERT_TRUE(sink.batch.surroundingText.has_value());
+        EXPECT_EQ(sink.batch.surroundingText->text, "••••••");
+
+        const auto field = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
+        const auto revealedProps =
+            fieldDescriptor_.cloneProps(PropsParserContext{kSurfaceId, *contextContainer_}, field->getProps(),
+                                        RawProps{folly::dynamic::object("secureTextEntry", false)});
+        const auto revealedField = field->clone({.props = revealedProps});
+        react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{revealedField}));
+
+        if (hasFreshInput) {
+            sink.session.recordCommitString("!");
+        }
+
+        const size_t previousFlushCount = sink.flushCount;
+        dispatcher.dispatch(sink.session.applyDone());
+        dispatcher.dispatchCommands(
+            {{.tag = fieldTag, .name = "setTextAndSelection", .args = folly::dynamic::array(0, "", 0, 0)}});
+
+        EXPECT_EQ(sink.flushCount, previousFlushCount + 1U);
+        EXPECT_EQ(sink.batch.contentPurpose, TextInputContentPurpose::Normal);
+
+        if (hasFreshInput) {
+            ASSERT_TRUE(sink.batch.surroundingText.has_value());
+            EXPECT_EQ(sink.batch.surroundingText->text, "sample!");
+        } else {
+            EXPECT_FALSE(sink.batch.surroundingText.has_value());
+        }
+    }
+}
+
+TEST_F(TextInputFieldFixture, QueuedImeInputDoesNotFollowTabToTheNextField) {
+    const ChildList fields{
+        makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("text", "demo")("secureTextEntry", true)),
+        makeField(kFieldBetaTag, folly::dynamic::object("accessible", true)("text", "sample"))};
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(fields));
+
+    SessionTextInputFocusSink sink;
+    InputDispatcher dispatcher(uiManager_, mountingManager_, kSurfaceId);
+    dispatcher.setTextInputFocusSink(&sink);
+    sink.session.enter();
+
+    const InputEvent tab{.kind = InputEventKind::KeyPress, .key = "Tab"};
+    dispatcher.dispatch({tab});
+    dispatcher.dispatchCommands({});
+    ASSERT_EQ(sink.batch.contentPurpose, TextInputContentPurpose::Password);
+
+    sink.session.recordCommitString("!");
+    auto commitBeforeTab = sink.session.applyDone();
+    ASSERT_EQ(commitBeforeTab.size(), 1U);
+    commitBeforeTab.push_back(tab);
+    dispatcher.dispatch(commitBeforeTab);
+    dispatcher.dispatchCommands({});
+    ASSERT_EQ(sink.batch.contentPurpose, TextInputContentPurpose::Normal);
+    ASSERT_TRUE(sink.batch.surroundingText.has_value());
+    EXPECT_EQ(sink.batch.surroundingText->text, "sample");
+
+    dispatcher.dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab", .modifiers = {.shift = true}}});
+    dispatcher.dispatchCommands({});
+    ASSERT_EQ(sink.batch.contentPurpose, TextInputContentPurpose::Password);
+    ASSERT_TRUE(sink.batch.surroundingText.has_value());
+    EXPECT_EQ(sink.batch.surroundingText->text, "•••••");
+
+    sink.session.recordDeleteSurroundingText(3, 0);
+    sink.session.recordCommitString("!");
+    sink.session.recordPreeditString("draft", 5, 5);
+    auto tabBeforeQueuedImeInput = sink.session.applyDone();
+    ASSERT_EQ(tabBeforeQueuedImeInput.size(), 3U);
+    tabBeforeQueuedImeInput.insert(tabBeforeQueuedImeInput.begin(), tab);
+
+    recordedEventTypes_->clear();
+    dispatcher.dispatch(tabBeforeQueuedImeInput);
+    dispatcher.dispatchCommands({});
+
+    ASSERT_EQ(sink.batch.contentPurpose, TextInputContentPurpose::Normal);
+    ASSERT_TRUE(sink.batch.surroundingText.has_value());
+    EXPECT_EQ(sink.batch.surroundingText->text, "sample");
+    EXPECT_EQ(sink.batch.surroundingText->cursor, 6);
+    EXPECT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topChange"), 0);
+}
+
+TEST_F(TextInputFieldFixture, QueuedCommitDoesNotFollowAFocusCommandToAnotherField) {
+    const auto secureField =
+        makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("secureTextEntry", true));
+    const auto plainField = makeField(kFieldBetaTag, folly::dynamic::object("accessible", true)("text", "sample"));
+    react_native_linux::commitChildren(*shadowTree_,
+                                       std::make_shared<const ChildList>(ChildList{secureField, plainField}));
+
+    SessionTextInputFocusSink sink;
+    InputDispatcher dispatcher(uiManager_, mountingManager_, kSurfaceId);
+    dispatcher.setTextInputFocusSink(&sink);
+    sink.session.enter();
+
+    const auto focus = [&dispatcher](Tag tag) {
+        dispatcher.dispatchCommands({{.tag = tag, .name = kFocusCommandName, .args = folly::dynamic::object()}});
+    };
+
+    dispatcher.dispatch({});
+    focus(kFieldAlphaTag);
+    dispatcher.dispatch({});
+    dispatcher.dispatchCommands({});
+    ASSERT_TRUE(sink.session.isEnabled());
+
+    dispatcher.dispatch({});
+    sink.session.recordCommitString("!");
+    const auto queuedCommit = sink.session.applyDone();
+    ASSERT_EQ(queuedCommit.size(), 1U);
+
+    recordedEventTypes_->clear();
+    focus(kFieldBetaTag);
+    ASSERT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topFocus"), 1);
+
+    dispatcher.dispatch(queuedCommit);
+    dispatcher.dispatchCommands({});
+
+    EXPECT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topChange"), 0);
+}
 
 class InputDispatcherImeTest : public TextInputFieldFixture {
 protected:
@@ -310,16 +455,19 @@ protected:
 
         dispatcher_ = std::make_unique<InputDispatcher>(uiManager_, mountingManager_, kSurfaceId);
         dispatcher_->setTextInputFocusSink(&sink_);
-        dispatcher_->dispatchCommands(
-            {{.tag = kFieldAlphaTag, .name = kFocusCommandName, .args = folly::dynamic::object()}});
         sink_.session.enter();
         dispatcher_->dispatch({});
+        dispatcher_->dispatchCommands(
+            {{.tag = kFieldAlphaTag, .name = kFocusCommandName, .args = folly::dynamic::object()}});
         ASSERT_TRUE(sink_.batch.enable);
         ASSERT_TRUE(sink_.batch.commit);
+        ASSERT_TRUE(sink_.batch.surroundingText.has_value());
+        EXPECT_EQ(sink_.batch.surroundingText->text, "sample");
 
         recordedEventTypes_->clear();
         sink_.session.recordPreeditString("draft", 5, 5);
         dispatcher_->dispatch(sink_.session.applyDone());
+        dispatcher_->dispatchCommands({});
         ASSERT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topChange"),
                   kPreeditEventCount);
     }
@@ -329,7 +477,7 @@ protected:
         TextInputFieldFixture::TearDown();
     }
 
-    void makeReadOnly(folly::dynamic props = folly::dynamic::object()) {
+    void makeReadOnly(folly::dynamic props = folly::dynamic::object(), const std::vector<SceneCommand>& commands = {}) {
         props["editable"] = false;
         ChildList fields = shadowTree_->getCurrentRevision().rootShadowNode->getChildren();
         const auto updatedProps = fieldDescriptor_.cloneProps(PropsParserContext{kSurfaceId, *contextContainer_},
@@ -338,6 +486,7 @@ protected:
         react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(fields)));
 
         dispatcher_->dispatch({});
+        dispatcher_->dispatchCommands(commands);
         EXPECT_TRUE(sink_.batch.disable);
         ASSERT_EQ(sink_.batch.events.size(), 1U);
         EXPECT_EQ(sink_.batch.events.front().kind, InputEventKind::ImePreedit);
@@ -347,14 +496,17 @@ protected:
     void deliverTeardownAndExpectText(const std::string& expectedText) {
         const auto teardownEvents = std::move(sink_.batch.events);
         dispatcher_->dispatch(teardownEvents);
+        dispatcher_->dispatchCommands({});
 
         react_native_linux::setClipboardText("sentinel");
         dispatcher_->dispatch(
             {InputEvent{.kind = InputEventKind::KeyPress, .key = "a", .modifiers = {.control = true}},
              InputEvent{.kind = InputEventKind::KeyPress, .key = "c", .modifiers = {.control = true}}});
+        dispatcher_->dispatchCommands({});
         EXPECT_EQ(react_native_linux::clipboardText(), expectedText.empty() ? "sentinel" : expectedText);
 
         dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab"}});
+        dispatcher_->dispatchCommands({});
         EXPECT_TRUE(sink_.batch.enable);
     }
 
@@ -368,10 +520,10 @@ TEST_F(InputDispatcherImeTest, MakingAComposingFieldReadOnlyDisablesImeAndCancel
 }
 
 TEST_F(InputDispatcherImeTest, AQueuedClearSurvivesImeTeardown) {
-    makeReadOnly();
-    dispatcher_->dispatchCommands({{.tag = kFieldAlphaTag,
-                                    .name = "setTextAndSelection",
-                                    .args = folly::dynamic::array(kPreeditEventCount, "", 0, 0)}});
+    makeReadOnly(folly::dynamic::object(),
+                 {{.tag = kFieldAlphaTag,
+                   .name = "setTextAndSelection",
+                   .args = folly::dynamic::array(kPreeditEventCount, "", 0, 0)}});
     deliverTeardownAndExpectText("");
 }
 
@@ -386,6 +538,7 @@ TEST_F(InputDispatcherImeTest, AStaleDoneLeavesAppliedPreeditAvailableForImeTear
     const auto staleEvents = sink_.session.applyDone(0);
     EXPECT_TRUE(staleEvents.empty());
     dispatcher_->dispatch(staleEvents);
+    dispatcher_->dispatchCommands({});
     EXPECT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topChange"), 0);
 
     makeReadOnly();

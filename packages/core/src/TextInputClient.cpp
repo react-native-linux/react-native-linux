@@ -163,9 +163,8 @@ void TextInputClient::commitComposition(const std::string& text) {
 }
 
 void TextInputClient::onDone(uint32_t serial) {
-    // `applyDone()` can release pending surrounding-text or cursor-rectangle state before the frame reconciles it.
-    // `InputDispatcher::dispatch()` calls `reconcileFields()`, `updateTextInput()` and `publishFields()` in order
-    // before its single `flushTextInput()` call, keeping the released state in the frame's one commit batch.
+    // `applyDone()` can release pending state. The dispatcher reconciles it with the frame's input and commands
+    // before flushing it to the compositor.
     pushEvents(session_.applyDone(serial));
 }
 
