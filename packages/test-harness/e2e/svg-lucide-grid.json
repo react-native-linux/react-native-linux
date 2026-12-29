@@ -1,0 +1,9 @@
+{
+  "name": "svg-lucide-grid",
+  "bundle": "svg-lucide-grid.tsx",
+  "ready": "svg-lucide-grid: ready",
+  "frames": 240,
+  "harnessAutolinking": true,
+  "steps": ["click 12 12", "await svg-lucide-grid: animation finished"],
+  "expect": ["svg-lucide-grid: animation finished"]
+}

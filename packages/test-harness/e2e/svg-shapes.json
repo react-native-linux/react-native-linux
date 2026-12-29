@@ -1,0 +1,14 @@
+{
+  "name": "svg-shapes",
+  "bundle": "svg-shapes.tsx",
+  "ready": "svg-shapes: ready",
+  "frames": 300,
+  "harnessAutolinking": true,
+  "steps": ["click 178 203", "await svg-shapes: nested shape updated and sibling removed"],
+  "expect": ["svg-shapes: root pressed", "svg-shapes: nested shape updated and sibling removed"],
+  "screenshot": {
+    "golden": "svg-shapes.png",
+    "crop": { "left": 0, "top": 0, "width": 340, "height": 300 },
+    "maxDifferentPixels": 1
+  }
+}
