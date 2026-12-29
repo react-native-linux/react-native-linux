@@ -75,17 +75,16 @@ const isMainScreenButton = (node: AccessibilityNode): boolean =>
   node["role"] === "button" &&
   [node, ...flattenAccessibilityNodes(node["children"])].some(({ name }) => name === MAIN_SCREEN_BUTTON_NAME);
 
-/** The window's accessibility tree, flattened; empty while the window has no automation channel or refuses. */
-const readAccessibilityNodes = async (trace: string): Promise<readonly AccessibilityNode[]> => {
+const readAccessibilityNodes = async (trace: string): Promise<readonly AccessibilityNode[] | null> => {
   const socketPath = findAutomationSocketPath(trace);
 
   if (socketPath === null) {
-    return [];
+    return null;
   }
 
   const { result } = await requestAutomation(socketPath, { command: "DumpAccessibilityTree" }, AUTOMATION_TIMEOUT_MS);
 
-  return flattenAccessibilityNodes(result?.["nodes"]);
+  return result === null ? null : flattenAccessibilityNodes(result["nodes"]);
 };
 
 /** Milliseconds since `launchedAt` once `trace` shows `"main"` running, or null before then. */
@@ -113,10 +112,11 @@ const waitForMainScreen = async (
     !watch.isClosed() &&
     findStartupErrors(watch.read()).length === EMPTY_LENGTH
   ) {
-    nodes = await readAccessibilityNodes(watch.read());
-    runningMainMs ??= findRunningMainMs(watch.read(), now() - launchedAt);
-    mainScreenMs =
-      nodes.some((node) => isMainScreenButton(node)) && now() - launchedAt < timeoutMs ? now() - launchedAt : null;
+    nodes = (await readAccessibilityNodes(watch.read())) ?? nodes;
+    const elapsedMs = now() - launchedAt;
+
+    runningMainMs ??= findRunningMainMs(watch.read(), elapsedMs);
+    mainScreenMs = nodes.some((node) => isMainScreenButton(node)) && elapsedMs < timeoutMs ? elapsedMs : null;
     await sleep(mainScreenMs === null ? pollIntervalMs : settleMs);
   }
 

@@ -155,7 +155,6 @@ const compareAgainstGolden = (
   };
 };
 
-/** The screenshot against its golden; a fixture that is no scenario, such as `pnpm e2e:t3code`, hands its own. */
 const gradeScreenshot = (
   comparison: Scenario["screenshot"],
   goldensDirectory: string,

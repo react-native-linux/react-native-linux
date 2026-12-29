@@ -205,9 +205,9 @@ describe("waitForMainScreen", () => {
     ]);
   });
 
-  it("times out on a window that shows LogBox's toast alone, and names what that toast held", async () => {
+  it("times out on a window that shows LogBox's toast alone, retaining its names after refusals", async () => {
     const socketPath = socketPathOf();
-    const server = await serveAnswers(socketPath, [treeLine([logBoxToast])]);
+    const server = await serveAnswers(socketPath, [treeLine([logBoxToast]), refusal]);
     const clock = createVirtualClock();
     const watch = watchTrace(`[rnl-automation] listening on ${socketPath}\n${runningMain}`);
     const outcome = await waitForMainScreen(watch, VIRTUAL_LAUNCH_MS, { ...virtualTiming, ...clock });
@@ -263,7 +263,7 @@ describe("waitForMainScreen around one poll", () => {
   it("times a main run printed during the poll that shows the main screen before settling past it", async () => {
     const socketPath = socketPathOf();
     const lines = [`[rnl-automation] listening on ${socketPath}`];
-    const server = await serveAnswers(socketPath, [mainScreen], {
+    const server = await serveAnswers(socketPath, [treeLine([{ name: "New thread", role: "button", tag: 128 }])], {
       delayMs: NO_DELAY_MS,
       onRequest: () => lines.push(runningMain),
     });

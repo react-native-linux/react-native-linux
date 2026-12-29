@@ -184,6 +184,8 @@ const runWindow = async (link: string, rig: Rig): Promise<WindowRun> => {
 
   try {
     const trace = { isClosed: false, text: "" };
+
+    rmSync(screenshotPath, { force: true });
     const compositor = startCompositor({
       bundle: bundlePath,
       frameLogPath: path.join(artifactsDirectory, "frames.jsonl"),
