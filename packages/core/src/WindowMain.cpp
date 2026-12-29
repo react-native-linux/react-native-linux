@@ -1627,6 +1627,14 @@ int main(int argc, char** argv) {
                 if (session.has_value() && session->isReloadRequested()) {
                     session.reset();
 
+                    // The next runtime can reuse a field tag from either the drained batch or the teardown queue.
+                    if (react_native_linux::TextInputClient* textInput = window.textInput(); textInput != nullptr) {
+                        textInput->blurField();
+                        textInput->flushTextInput();
+                        window.takeInputEvents();
+                    }
+                    frameEvents.clear();
+
                     // Between the unloaded instance and the next one (#76): the e2e grader requires every reload
                     // to print the same line, and counts the live Wayland objects at it from WAYLAND_DEBUG.
                     if (broughtUp.vulkanRenderer != nullptr) {

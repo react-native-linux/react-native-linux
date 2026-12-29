@@ -100,18 +100,23 @@ TEST(TextInputSessionTest, FocusingANonFieldDisablesTheSessionTheWindowStillHas)
 }
 
 TEST(TextInputSessionTest, DoneWhileDisabledDiscardsEditsAndLeavesTheNextEnableStateReady) {
-    TextInputSession session = makeEnabledSession();
+    TextInputSession session;
+    session.enter();
+    session.focusField(kFieldAlpha, TextInputContentPurpose::Password);
+    ASSERT_TRUE(session.takeBatch().enable);
+
     session.blurField();
     ASSERT_TRUE(session.takeBatch().disable);
 
     session.recordCommitString(kPreeditText);
-    EXPECT_TRUE(session.applyDone(kStaleSerial).empty());
+    EXPECT_TRUE(session.applyDone(kFirstCommit).empty());
     session.recordPreeditString(kPreeditText, 2, 2);
     session.recordCommitString(kPreeditText);
     session.recordDeleteSurroundingText(1, 0);
     EXPECT_TRUE(session.applyDone(kSecondCommit).empty());
 
-    session.focusField(kFieldBeta, TextInputContentPurpose::Normal);
+    // A reloaded runtime can reuse the previous field's tag.
+    session.focusField(kFieldAlpha, TextInputContentPurpose::Normal);
     session.setSurroundingText(kSurroundingText, 5, 5);
     session.setCursorRectangle(kCaret);
     const TextInputSessionBatch batch = session.takeBatch();
@@ -122,6 +127,13 @@ TEST(TextInputSessionTest, DoneWhileDisabledDiscardsEditsAndLeavesTheNextEnableS
     EXPECT_EQ(batch.surroundingText->text, kSurroundingText);
     EXPECT_EQ(batch.cursorRectangle, kCaret);
     EXPECT_TRUE(session.applyDone().empty());
+
+    session.recordCommitString(kPreeditText);
+    EXPECT_TRUE(session.applyDone(kFirstCommit).empty());
+    session.recordCommitString(kOtherSurroundingText);
+    const std::vector<InputEvent> events = session.applyDone();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events[0].text, kOtherSurroundingText);
 }
 
 TEST(TextInputSessionTest, DoneForThePreviousFieldDiscardsEditsBeforeTheNextFlush) {

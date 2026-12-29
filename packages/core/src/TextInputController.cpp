@@ -135,10 +135,8 @@ void TextInputController::setFocusedNode(const std::shared_ptr<const facebook::r
         std::dynamic_pointer_cast<const TextInputShadowNode>(shadowNode);
     const facebook::react::Tag nextTag = textInput == nullptr ? 0 : textInput->getTag();
 
-    // A composition is per field, and the field that loses the caret mid-composition loses the run with it —
-    // otherwise the abandoned pre-edit stays rendered in a field nobody is typing into, which is the leak between
-    // fields #340 is about. The compositor-side teardown answers the same rule with an empty pre-edit delivered
-    // to whichever field holds the caret now; this is the client half, applied at the focus change itself.
+    // Teardown events carry the old field's tag and are dropped after focus moves, so the client must
+    // clear the previous field's pre-edit here (#340).
     if (nextTag != focusedTag_) {
         TextInputField* previous = focusedField();
 

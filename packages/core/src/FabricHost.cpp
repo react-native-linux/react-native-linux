@@ -450,7 +450,10 @@ bool FabricHost::advanceScroll(double frameMilliseconds) {
 
     if (!followUpCommands.empty()) {
         scrollController_->dispatchCommands(followUpCommands);
+        inputDispatcher_->dispatchCommands(followUpCommands);
     }
+
+    inputDispatcher_->flushTextInput();
 
     // The offsets the mounting transactions since the last frame already applied to the scene. Adopting them
     // before the physics run is what makes this frame's `onScroll` the one the commit earned, and taking them

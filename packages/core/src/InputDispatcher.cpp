@@ -376,7 +376,10 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
 }
 
 void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands) {
-    auto publishedField = reportedTextInputField_;
+    if (commands.empty()) {
+        return;
+    }
+
     syncFocusables();
 
     for (const SceneCommand& command : commands) {
@@ -399,16 +402,13 @@ void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands
                                                : focusModel_.focusTag(command.tag, FocusOrigin::Keyboard);
 
         applyFocusTransition(transition, readPreventScroll(command.args));
-        if (transition.focusedTag != kNoTag) {
-            publishedField.reset();
-        }
     }
 
     updateTextInput();
-    if (reportedTextInputField_.has_value() && reportedTextInputField_ != publishedField) {
-        textInputController_.publishPendingChange();
-    }
+    textInputController_.publishPendingChange();
+}
 
+void InputDispatcher::flushTextInput() {
     if (textInputFocusSink_ != nullptr) {
         textInputFocusSink_->flushTextInput();
     }
