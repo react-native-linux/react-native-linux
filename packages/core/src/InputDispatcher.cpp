@@ -2,6 +2,7 @@
 
 #include "SwitchComponent.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <folly/dynamic.h>
 #include <iostream>
@@ -370,13 +371,12 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
     }
 
     textInputController_.reconcileFields();
-    // focusField clears pending state, so report the field before publishing its surrounding text and caret.
-    updateTextInput();
-    textInputController_.publishFields();
 }
 
 void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands) {
-    if (commands.empty()) {
+    if (std::ranges::none_of(commands, [](const SceneCommand& command) {
+            return command.name == kFocusCommandName || command.name == "blur" || command.name == "setTextAndSelection";
+        })) {
         return;
     }
 
@@ -403,12 +403,13 @@ void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands
 
         applyFocusTransition(transition, readPreventScroll(command.args));
     }
-
-    updateTextInput();
-    textInputController_.publishPendingChange();
 }
 
-void InputDispatcher::flushTextInput() {
+void InputDispatcher::finishInputFrame() {
+    // focusField clears pending state, so report the field before publishing its surrounding text and caret.
+    updateTextInput();
+    textInputController_.publishFields();
+
     if (textInputFocusSink_ != nullptr) {
         textInputFocusSink_->flushTextInput();
     }

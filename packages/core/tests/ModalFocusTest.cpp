@@ -235,6 +235,7 @@ TEST_F(ModalFocusTest, AFieldBeneathKeepsItsBufferAcrossPresentAndDismiss) {
     present({field(kFieldTag)});
     focus(kFieldTag);
     dispatcher_->dispatch({keyPress("a"), keyPress("b")});
+    dispatcher_->finishInputFrame();
 
     present({field(kFieldTag), modal(kModalTag, {button(kFirstButtonTag)})});
     dispatcher_->dispatch({});
@@ -244,6 +245,7 @@ TEST_F(ModalFocusTest, AFieldBeneathKeepsItsBufferAcrossPresentAndDismiss) {
 
     // An emptied buffer would have nothing to delete, and a deletion that changes nothing emits no `change`.
     dispatcher_->dispatch({keyPress("Backspace")});
+    dispatcher_->finishInputFrame();
 
     EXPECT_EQ(takeEvents(),
               (std::vector<std::string>{"20:topKeyDown", "20:topKeyPress", "20:topChange", "20:topSelectionChange"}));
@@ -264,6 +266,7 @@ TEST_F(ModalFocusTest, EscapeIsTheTopmostModalsCloseRequestAndNotABackPress) {
 TEST_F(ModalFocusTest, EscapeInAFieldInsideTheModalClosesTheModalAndKeepsTheField) {
     present({modal(kModalTag, {field(kModalFieldTag)})});
     dispatcher_->dispatch({});
+    dispatcher_->finishInputFrame();
     takeEvents();
 
     dispatcher_->dispatch({keyPress("Escape")});
@@ -274,6 +277,7 @@ TEST_F(ModalFocusTest, EscapeInAFieldInsideTheModalClosesTheModalAndKeepsTheFiel
 TEST_F(ModalFocusTest, EscapeWhileComposingDoesNotCloseTheModal) {
     present({modal(kModalTag, {field(kModalFieldTag)})});
     dispatcher_->dispatch({InputEvent{.kind = InputEventKind::ImePreedit, .text = "k"}});
+    dispatcher_->finishInputFrame();
     takeEvents();
 
     dispatcher_->dispatch({keyPress("Escape")});

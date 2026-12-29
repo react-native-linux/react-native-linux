@@ -102,7 +102,7 @@ protected:
 
         // Picks up the two fields just committed without focusing either one.
         dispatcher_->dispatch({});
-        dispatcher_->flushTextInput();
+        dispatcher_->finishInputFrame();
     }
 
     void commitFields(const std::vector<Tag>& tags) {
@@ -126,7 +126,7 @@ protected:
 
     void focus(Tag tag) {
         dispatcher_->dispatchCommands({{.tag = tag, .name = kFocusCommandName, .args = folly::dynamic::object()}});
-        dispatcher_->flushTextInput();
+        dispatcher_->finishInputFrame();
     }
 
     void tabToFieldAndCommitProps(folly::dynamic props) {
@@ -144,7 +144,7 @@ protected:
                                                std::make_shared<const ChildList>(ChildList{updatedField}));
         };
         dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab"}});
-        dispatcher_->flushTextInput();
+        dispatcher_->finishInputFrame();
     }
 
     /** The one shape every `focusField` call in these tests takes: a Normal-purpose field, named by its tag. */
@@ -237,19 +237,19 @@ TEST_F(InputDispatcherTest, ChangingEditabilityRefreshesTheImeWithoutMovingFocus
     ChildList readOnlyFields{makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("editable", false))};
     react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(readOnlyFields)));
     dispatcher_->dispatch({});
-    dispatcher_->flushTextInput();
+    dispatcher_->finishInputFrame();
 
     ASSERT_EQ(sink_.calls.size(), 2U);
     EXPECT_FALSE(sink_.calls.back().isFocus);
     dispatcher_->dispatch({});
-    dispatcher_->flushTextInput();
+    dispatcher_->finishInputFrame();
     EXPECT_EQ(sink_.calls.size(), 2U);
 
     ChildList editableFields{makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("text", "sample"))};
     react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(editableFields)));
     sink_.stateCalls.clear();
     dispatcher_->dispatch({});
-    dispatcher_->flushTextInput();
+    dispatcher_->finishInputFrame();
 
     ASSERT_EQ(sink_.calls.size(), 3U);
     expectFocusFieldCall(sink_.calls.back(), kFieldAlphaTag);
@@ -318,7 +318,7 @@ protected:
         dispatcher_->setTextInputFocusSink(&sink_);
         sink_.session.enter();
         dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab"}});
-        dispatcher_->flushTextInput();
+        dispatcher_->finishInputFrame();
         ASSERT_EQ(sink_.flushCount, 1U);
         ASSERT_EQ(sink_.batch.contentPurpose, TextInputContentPurpose::Password);
         ASSERT_TRUE(sink_.batch.surroundingText.has_value());
@@ -333,11 +333,11 @@ protected:
         react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{updated}));
     }
 
-    void revealBetweenInputAndEmptyCommands() {
+    void revealBetweenInputAndCommands(const std::vector<SceneCommand>& commands) {
         dispatcher_->dispatch({});
         commitProps(folly::dynamic::object("secureTextEntry", false));
-        dispatcher_->dispatchCommands({});
-        dispatcher_->flushTextInput();
+        dispatcher_->dispatchCommands(commands);
+        dispatcher_->finishInputFrame();
 
         EXPECT_EQ(sink_.flushCount, 2U);
         EXPECT_FALSE(sink_.batch.surroundingText.has_value());
@@ -349,7 +349,7 @@ protected:
         dispatcher_->dispatch(sink_.session.applyDone());
         dispatcher_->dispatchCommands(
             {{.tag = kFieldAlphaTag, .name = "setTextAndSelection", .args = folly::dynamic::array(0, "", 0, 0)}});
-        dispatcher_->flushTextInput();
+        dispatcher_->finishInputFrame();
 
         EXPECT_EQ(sink_.flushCount, previousFlushCount + 1U);
         EXPECT_EQ(sink_.batch.contentPurpose, TextInputContentPurpose::Normal);
@@ -376,19 +376,28 @@ TEST_F(SecureFieldCommandTest, FreshInputMakesTheClearStaleInTheRevealFrame) {
 }
 
 TEST_F(SecureFieldCommandTest, AnEmptyCommandBatchDefersTheRevealUntilTheClearCommand) {
-    revealBetweenInputAndEmptyCommands();
+    revealBetweenInputAndCommands({});
+    dispatchFrameWithClear();
+
+    EXPECT_FALSE(sink_.batch.surroundingText.has_value());
+}
+
+TEST_F(SecureFieldCommandTest, ScrollCommandsDeferTheRevealUntilTheClearCommand) {
+    revealBetweenInputAndCommands(
+        {{.tag = kContainerTag, .name = "scrollTo", .args = folly::dynamic::array(0, 40, false)},
+         {.tag = kContainerTag, .name = "scrollToEnd", .args = folly::dynamic::array(false)}});
     dispatchFrameWithClear();
 
     EXPECT_FALSE(sink_.batch.surroundingText.has_value());
 }
 
 TEST_F(SecureFieldCommandTest, AnEmptyCommandBatchDefersTheRevealUntilTheControlledValueIsCleared) {
-    revealBetweenInputAndEmptyCommands();
+    revealBetweenInputAndCommands({});
 
     commitProps(folly::dynamic::object("text", ""));
     dispatcher_->dispatch({});
     dispatcher_->dispatchCommands({});
-    dispatcher_->flushTextInput();
+    dispatcher_->finishInputFrame();
 
     EXPECT_EQ(sink_.batch.contentPurpose, TextInputContentPurpose::Normal);
     EXPECT_FALSE(sink_.batch.surroundingText.has_value());
@@ -399,7 +408,7 @@ TEST_F(SecureFieldCommandTest, BlurAndRefocusInOneBatchPreserveThePendingCaret) 
     dispatcher_->dispatchCommands(
         {{.tag = kFieldAlphaTag, .name = "blur", .args = folly::dynamic::object()},
          {.tag = kFieldAlphaTag, .name = kFocusCommandName, .args = folly::dynamic::object()}});
-    dispatcher_->flushTextInput();
+    dispatcher_->finishInputFrame();
 
     ASSERT_TRUE(sink_.batch.surroundingText.has_value());
     EXPECT_EQ(sink_.batch.surroundingText->text, "••••••");
@@ -412,7 +421,7 @@ TEST_F(SecureFieldCommandTest, ACommandAdoptsTheNewPurposeAndPublishesTheReplace
     commitProps(folly::dynamic::object("secureTextEntry", false));
     dispatcher_->dispatchCommands(
         {{.tag = kFieldAlphaTag, .name = "setTextAndSelection", .args = folly::dynamic::array(0, "fresh", 5, 5)}});
-    dispatcher_->flushTextInput();
+    dispatcher_->finishInputFrame();
 
     EXPECT_EQ(sink_.batch.contentPurpose, TextInputContentPurpose::Normal);
     ASSERT_TRUE(sink_.batch.surroundingText.has_value());
@@ -432,7 +441,7 @@ TEST_F(TextInputFieldFixture, QueuedImeInputDoesNotFollowTabToTheNextField) {
 
     const InputEvent tab{.kind = InputEventKind::KeyPress, .key = "Tab"};
     dispatcher.dispatch({tab});
-    dispatcher.flushTextInput();
+    dispatcher.finishInputFrame();
     ASSERT_EQ(sink.batch.contentPurpose, TextInputContentPurpose::Password);
 
     sink.session.recordCommitString("!");
@@ -440,13 +449,13 @@ TEST_F(TextInputFieldFixture, QueuedImeInputDoesNotFollowTabToTheNextField) {
     ASSERT_EQ(commitBeforeTab.size(), 1U);
     commitBeforeTab.push_back(tab);
     dispatcher.dispatch(commitBeforeTab);
-    dispatcher.flushTextInput();
+    dispatcher.finishInputFrame();
     ASSERT_EQ(sink.batch.contentPurpose, TextInputContentPurpose::Normal);
     ASSERT_TRUE(sink.batch.surroundingText.has_value());
     EXPECT_EQ(sink.batch.surroundingText->text, "sample");
 
     dispatcher.dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab", .modifiers = {.shift = true}}});
-    dispatcher.flushTextInput();
+    dispatcher.finishInputFrame();
     ASSERT_EQ(sink.batch.contentPurpose, TextInputContentPurpose::Password);
     ASSERT_TRUE(sink.batch.surroundingText.has_value());
     EXPECT_EQ(sink.batch.surroundingText->text, "•••••");
@@ -460,7 +469,7 @@ TEST_F(TextInputFieldFixture, QueuedImeInputDoesNotFollowTabToTheNextField) {
 
     recordedEventTypes_->clear();
     dispatcher.dispatch(tabBeforeQueuedImeInput);
-    dispatcher.flushTextInput();
+    dispatcher.finishInputFrame();
 
     ASSERT_EQ(sink.batch.contentPurpose, TextInputContentPurpose::Normal);
     ASSERT_TRUE(sink.batch.surroundingText.has_value());
@@ -483,7 +492,7 @@ TEST_F(TextInputFieldFixture, QueuedCommitDoesNotFollowAFocusCommandToAnotherFie
 
     const auto focus = [&dispatcher](Tag tag) {
         dispatcher.dispatchCommands({{.tag = tag, .name = kFocusCommandName, .args = folly::dynamic::object()}});
-        dispatcher.flushTextInput();
+        dispatcher.finishInputFrame();
     };
 
     dispatcher.dispatch({});
@@ -499,7 +508,7 @@ TEST_F(TextInputFieldFixture, QueuedCommitDoesNotFollowAFocusCommandToAnotherFie
     ASSERT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topFocus"), 1);
 
     dispatcher.dispatch(queuedCommit);
-    dispatcher.flushTextInput();
+    dispatcher.finishInputFrame();
 
     EXPECT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topChange"), 0);
 }
@@ -522,7 +531,7 @@ protected:
         dispatcher_->dispatch({});
         dispatcher_->dispatchCommands(
             {{.tag = kFieldAlphaTag, .name = kFocusCommandName, .args = folly::dynamic::object()}});
-        dispatcher_->flushTextInput();
+        dispatcher_->finishInputFrame();
         ASSERT_TRUE(sink_.batch.enable);
         ASSERT_TRUE(sink_.batch.commit);
         ASSERT_TRUE(sink_.batch.surroundingText.has_value());
@@ -531,7 +540,7 @@ protected:
         recordedEventTypes_->clear();
         sink_.session.recordPreeditString("draft", 5, 5);
         dispatcher_->dispatch(sink_.session.applyDone());
-        dispatcher_->flushTextInput();
+        dispatcher_->finishInputFrame();
         ASSERT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topChange"),
                   kPreeditEventCount);
     }
@@ -551,7 +560,7 @@ protected:
 
         dispatcher_->dispatch({});
         dispatcher_->dispatchCommands(commands);
-        dispatcher_->flushTextInput();
+        dispatcher_->finishInputFrame();
         EXPECT_TRUE(sink_.batch.disable);
         ASSERT_EQ(sink_.batch.events.size(), 1U);
         EXPECT_EQ(sink_.batch.events.front().kind, InputEventKind::ImePreedit);
@@ -561,17 +570,17 @@ protected:
     void deliverTeardownAndExpectText(const std::string& expectedText) {
         const auto teardownEvents = std::move(sink_.batch.events);
         dispatcher_->dispatch(teardownEvents);
-        dispatcher_->flushTextInput();
+        dispatcher_->finishInputFrame();
 
         react_native_linux::setClipboardText("sentinel");
         dispatcher_->dispatch(
             {InputEvent{.kind = InputEventKind::KeyPress, .key = "a", .modifiers = {.control = true}},
              InputEvent{.kind = InputEventKind::KeyPress, .key = "c", .modifiers = {.control = true}}});
-        dispatcher_->flushTextInput();
+        dispatcher_->finishInputFrame();
         EXPECT_EQ(react_native_linux::clipboardText(), expectedText.empty() ? "sentinel" : expectedText);
 
         dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab"}});
-        dispatcher_->flushTextInput();
+        dispatcher_->finishInputFrame();
         EXPECT_TRUE(sink_.batch.enable);
     }
 
@@ -603,7 +612,7 @@ TEST_F(InputDispatcherImeTest, AStaleDoneLeavesAppliedPreeditAvailableForImeTear
     const auto staleEvents = sink_.session.applyDone(0);
     EXPECT_TRUE(staleEvents.empty());
     dispatcher_->dispatch(staleEvents);
-    dispatcher_->flushTextInput();
+    dispatcher_->finishInputFrame();
     EXPECT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topChange"), 0);
 
     makeReadOnly();
@@ -613,16 +622,16 @@ TEST_F(InputDispatcherImeTest, AStaleDoneLeavesAppliedPreeditAvailableForImeTear
 TEST_F(InputDispatcherTest, BlurCommandOnlyClearsTheFieldThatOwnsFocus) {
     focus(kFieldAlphaTag);
     dispatcher_->dispatchCommands({{.tag = kFieldBetaTag, .name = "blur", .args = folly::dynamic::array()}});
-    dispatcher_->flushTextInput();
+    dispatcher_->finishInputFrame();
     ASSERT_EQ(sink_.calls.size(), 1U);
 
     dispatcher_->dispatchCommands({{.tag = kFieldAlphaTag, .name = "blur", .args = folly::dynamic::array()}});
-    dispatcher_->flushTextInput();
+    dispatcher_->finishInputFrame();
     ASSERT_EQ(sink_.calls.size(), 2U);
     EXPECT_FALSE(sink_.calls.back().isFocus);
 
     dispatcher_->dispatchCommands({{.tag = kFieldAlphaTag, .name = "blur", .args = folly::dynamic::array()}});
-    dispatcher_->flushTextInput();
+    dispatcher_->finishInputFrame();
     EXPECT_EQ(sink_.calls.size(), 2U);
 }
 
@@ -631,7 +640,7 @@ TEST_F(InputDispatcherTest, BlurCommandOnlyClearsTheFieldThatOwnsFocus) {
  * `reportedTextInputField_`, because `updateTextInput()` runs every frame regardless of whether there is anyone to
  * tell. Installing a sink afterward must not find that cached value unchanged and stay silent — the session would
  * never turn on until focus happened to move again. `setTextInputFocusSink()` now forgets the cached field, so the
- * very next `dispatch()` replays `focusField()` for whatever is focused.
+ * very next `finishInputFrame()` replays `focusField()` for whatever is focused.
  */
 TEST_F(InputDispatcherTest, InstallingASinkAfterAFieldWasFocusedWithoutOneReplaysFocusField) {
     dispatcher_->setTextInputFocusSink(nullptr);
@@ -642,6 +651,7 @@ TEST_F(InputDispatcherTest, InstallingASinkAfterAFieldWasFocusedWithoutOneReplay
 
     dispatcher_->setTextInputFocusSink(&sink_);
     dispatcher_->dispatch({});
+    dispatcher_->finishInputFrame();
 
     ASSERT_EQ(sink_.calls.size(), 1U);
     expectFocusFieldCall(sink_.calls[0], kFieldAlphaTag);

@@ -133,7 +133,7 @@ public:
     void dispatchCommands(const std::vector<SceneCommand>& commands);
 
     /** Call once per frame after both command batches, even when both were empty. */
-    void flushTextInput();
+    void finishInputFrame();
 
     void setTextInputFocusSink(TextInputFocusSink* textInputFocusSink) noexcept;
 

@@ -438,8 +438,6 @@ void TextInputController::dispatchCommand(const SceneCommand& command) {
             utf8OffsetForUtf16Index(field.editor.text(), static_cast<size_t>(std::min(start, maximumOffset))),
             utf8OffsetForUtf16Index(field.editor.text(), static_cast<size_t>(std::min(end, maximumOffset))));
     }
-
-    publish(field);
 }
 
 void TextInputController::reconcileFields() {
