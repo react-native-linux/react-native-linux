@@ -183,9 +183,15 @@ TEST(ScenePainterTest, SvgRejectsMalformedPathsAndClipsTransformedGroupsAtTheVie
 
     path->path = "m0 0 h20 a1 1 0 0 1 1 1 v20 h-21 z";
     paintSvg(canvas, root, frame);
+    canvas.saveLayerAlphaf(nullptr, 0.5F);
+    canvas.drawRect(SkRect::MakeWH(2, 2), SkPaint{});
+    canvas.restore();
+    const SkColor singleLayer = pixels.getColor(0, 0);
+    EXPECT_NE(singleLayer, SK_ColorWHITE);
+    EXPECT_NE(singleLayer, SK_ColorBLACK);
     EXPECT_EQ(pixels.getColor(5, 6), SK_ColorWHITE);
-    EXPECT_NEAR(SkColorGetR(pixels.getColor(6, 6)), 128, 1);
-    EXPECT_NEAR(SkColorGetR(pixels.getColor(15, 15)), 128, 1);
+    EXPECT_EQ(pixels.getColor(6, 6), singleLayer);
+    EXPECT_EQ(pixels.getColor(15, 15), singleLayer);
     EXPECT_EQ(pixels.getColor(16, 15), SK_ColorWHITE);
     EXPECT_EQ(pixels.getColor(15, 16), SK_ColorWHITE);
     EXPECT_EQ(canvas.getSaveCount(), 1);
