@@ -191,6 +191,7 @@ ReactHost::~ReactHost() noexcept {
     // frame thread runs no frame, so a worklet in flight finds the React Native runtime marked dead, not destroyed.
     // Reanimated's proxy (#140) holds values of that UI runtime, so it goes before it.
     javaScriptThread_->runOnQueueSync([&registry = *turboModuleRegistry_]() {
+        registry.invalidateOpSQLite();
         registry.reanimated().invalidate();
         registry.worklets().invalidate();
     });

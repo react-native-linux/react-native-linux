@@ -42,6 +42,7 @@ class LinuxLinkingModule;
 class LinuxReanimatedModule;
 class LinuxWorkletsModule;
 class NotificationCenter;
+class OpSQLiteModule;
 class SQLiteDatabases;
 struct FileSharing;
 class SecureStore;
@@ -171,6 +172,7 @@ public:
     LinuxReanimatedModule& reanimated() noexcept;
 
     void install(facebook::jsi::Runtime& runtime);
+    void invalidateOpSQLite() noexcept;
 
     /**
      * Emits at most one `didUpdateDimensions` for everything that has configured the dimensions since the last
@@ -195,6 +197,7 @@ private:
     std::unique_ptr<SQLiteDatabases> sqliteDatabases_;
     std::unique_ptr<ExpoAssetDownloads> expoAssetDownloads_;
     std::unique_ptr<FileSystemHost> fileSystemHost_;
+    std::shared_ptr<OpSQLiteModule> opSQLiteModule_;
     std::unique_ptr<SecureStore> secureStore_;
     std::unique_ptr<ExpoNotifications> expoNotifications_;
     std::unique_ptr<FileSharing> fileSharing_;
