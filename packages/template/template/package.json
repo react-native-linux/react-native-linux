@@ -2,8 +2,11 @@
   "name": "HelloWorld",
   "version": "0.0.1",
   "private": true,
+  "files": [
+    "build"
+  ],
   "scripts": {
-    "bundle:linux": "mkdir -p build && metro build index.tsx --platform linux --out build/index.linux.bundle.js",
+    "bundle:linux": "node bundle-linux.mts && rnl-expo-assets",
     "linux": "pnpm bundle:linux && rnl_window --fabric build/index.linux.bundle.js --module HelloWorld"
   },
   "dependencies": {

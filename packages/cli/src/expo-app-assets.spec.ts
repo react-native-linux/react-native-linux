@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { declaredFonts, embedExpoAppAssets, requireFunction } from "./expo-app-assets.ts";
 import {
   existsSync,
@@ -11,10 +11,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 
 const expoModules = path.resolve(import.meta.dirname, "..", "..", "expo", "node_modules");
 const FIRST_PROJECT = 0;
+const FAILURE_EXIT_STATUS = 1;
 const projects: string[] = [];
 const fontsAppJson = JSON.stringify({
   expo: {
@@ -63,6 +65,46 @@ afterEach(() => {
   for (const projectRoot of projects.splice(FIRST_PROJECT)) {
     rmSync(projectRoot, { force: true, recursive: true });
   }
+});
+
+const runCommand = async (directory: string, args: readonly string[]): Promise<void> => {
+  const previousDirectory = process.cwd();
+  const previousArguments = process.argv;
+
+  process.chdir(directory);
+  process.argv = [process.execPath, "rnl-expo-assets", ...args];
+  try {
+    vi.resetModules();
+    await import("./expo-assets-command.ts");
+  } finally {
+    process.argv = previousArguments;
+    process.chdir(previousDirectory);
+  }
+};
+
+describe("rnl-expo-assets", () => {
+  it.each([false, true])("embeds config and fonts with explicit paths: %s", async (explicit) => {
+    const projectRoot = makeProject('{"expo":{"name":"probe","slug":"probe","scheme":"probe"}}');
+    const workingDirectory = explicit ? makeProject(null) : projectRoot;
+    const destination = path.join(workingDirectory, explicit ? "custom" : "build/assets");
+
+    writeFont(path.join(projectRoot, "assets", "fonts", "Own.ttf"));
+    await runCommand(workingDirectory, explicit ? ["--project-root", projectRoot, "--assets", "custom"] : []);
+
+    const config = readFileSync(path.join(destination, "app.config"), "utf8");
+    expect(JSON.parse(config)).toMatchObject({ scheme: "probe" });
+    expect(readdirSync(path.join(destination, "fonts"))).toStrictEqual(["Own.ttf"]);
+  });
+
+  it("exits non-zero with upstream's error for an invalid config", () => {
+    const result = spawnSync(process.execPath, [path.join(import.meta.dirname, "expo-assets-command.ts")], {
+      cwd: makeProject('{"expo": '),
+      encoding: "utf8",
+    });
+
+    expect(result.status).toBe(FAILURE_EXIT_STATUS);
+    expect(result.stderr).toContain("JsonFileError: Error parsing JSON");
+  });
 });
 
 describe("embedExpoAppAssets, the app config and fonts", () => {

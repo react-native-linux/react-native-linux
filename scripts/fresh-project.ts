@@ -1,7 +1,16 @@
-import { argv, execPath } from "node:process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { argv, execPath, stderr } from "node:process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
 import { findExecutable, findLavapipeIcd } from "./window-golden.ts";
-import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { runUnderCompositor } from "./headless-compositor.ts";
@@ -9,6 +18,7 @@ import { tmpdir } from "node:os";
 
 const COMMUNITY_CLI = "@react-native-community/cli@20.2.0";
 const APPLICATION_NAME = "FreshApp";
+const SUCCESSFUL_EXIT_STATUS = 0;
 const FRAME_COUNT = "120";
 const RENDER_TIMEOUT_MS = 120_000;
 const UPDATE_FLAG = "--update";
@@ -71,16 +81,16 @@ const readModuleKey = (applicationDirectory: string): string => {
 };
 
 /** The scaffolded app's own rnl_window, from the packed core, rendering its own bundle under the headless rig. */
-const renderApplication = async (applicationDirectory: string): Promise<void> => {
+const renderApplication = async (applicationDirectory: string, bundleDirectory: string): Promise<void> => {
   const moduleKey = readModuleKey(applicationDirectory);
   const { compositorPath, lavapipeIcdPath } = requireRig();
 
   await runUnderCompositor(compositorPath, lavapipeIcdPath, (clientEnvironment) => {
-    execFileSync(
+    const render = spawnSync(
       path.join(applicationDirectory, "node_modules", ".bin", "rnl_window"),
       [
         "--fabric",
-        path.join(applicationDirectory, "build", "index.linux.bundle.js"),
+        path.join(bundleDirectory, "index.linux.bundle.js"),
         "--module",
         moduleKey,
         "--screenshot",
@@ -89,8 +99,16 @@ const renderApplication = async (applicationDirectory: string): Promise<void> =>
         FRAME_COUNT,
         "--no-decorations",
       ],
-      { env: clientEnvironment, stdio: "inherit", timeout: RENDER_TIMEOUT_MS },
+      { encoding: "utf8", env: clientEnvironment, stdio: ["ignore", "inherit", "pipe"], timeout: RENDER_TIMEOUT_MS },
     );
+
+    if (render.error instanceof Error) {
+      throw render.error;
+    }
+    stderr.write(render.stderr);
+    if (render.status !== SUCCESSFUL_EXIT_STATUS || render.stderr.includes("[image] could not read")) {
+      throw new Error("rnl_window failed to render the bundled image");
+    }
 
     if (!existsSync(renderedPath)) {
       throw new Error(`rnl_window exited without writing ${renderedPath}`);
@@ -130,8 +148,29 @@ try {
     ],
     applicationDirectory,
   );
+  const image = path.join(repositoryRoot, "packages", "core", "assets", "rnl-test-image.png");
+  copyFileSync(image, path.join(applicationDirectory, "logo.png"));
+  renameSync(path.join(applicationDirectory, "app.tsx"), path.join(applicationDirectory, "welcome.tsx"));
+  writeFileSync(
+    path.join(applicationDirectory, "app.tsx"),
+    `import { Image } from "react-native";
+import { App as Welcome } from "./welcome.tsx";
+export const App = () => <>
+  <Welcome />
+  <Image source={require("./logo.png")} style={{ position: "absolute", top: 140, alignSelf: "center", width: 128, height: 96 }} />
+</>;`,
+  );
+
   run("pnpm", ["bundle:linux"], applicationDirectory);
-  await renderApplication(applicationDirectory);
+  const archive = path.join(scratchDirectory, "app.tgz");
+  run("pnpm", ["pack", "--out", archive], applicationDirectory);
+  run("tar", ["-xzf", archive], scratchDirectory);
+  const bundleDirectory = path.join(scratchDirectory, "package", "build");
+  if (!readFileSync(path.join(bundleDirectory, "assets", "logo.png")).equals(readFileSync(image))) {
+    throw new Error("the packed app did not preserve logo.png");
+  }
+
+  await renderApplication(applicationDirectory, bundleDirectory);
 } finally {
   rmSync(scratchDirectory, { force: true, recursive: true });
 }

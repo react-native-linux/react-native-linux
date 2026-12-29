@@ -22,18 +22,19 @@ floor is #357. An application's Metro config takes its `resolver` section from
 
 ## An Expo app's config and fonts (#696)
 
-`embedExpoAppAssets(projectRoot, assetsDirectory)` in `src/expo-app-assets.ts` is the linux build step for an Expo
-app. It writes `app.config` with upstream's `expo-constants/scripts/getAppConfig.js`, as Android's Gradle step does,
-and copies into `fonts/` the font files `expo-font`'s config plugin declares for iOS and the project's own
-`assets/fonts`. It takes `expo-constants` and `expo-font` from the ones `expo` depends on, so a project without `expo`
-gets nothing. Write it to `assets` beside the bundle file in a build directory (it refuses the project's own `assets`,
-whose fonts it would replace), or pass the directory to `rnl_window` with `--assets` when Metro serves the bundle (a
-command that runs the step is [#723](https://github.com/react-native-linux/react-native-linux/issues/723)):
+Run `pnpm exec rnl-expo-assets` in the application directory. The [template](../template/README.md) runs it
+after Metro writes the bundle and its images. The command defaults to the current project and its
+`build/assets` directory. To serve JavaScript from Metro, pass the same output directory to `rnl_window`:
 
 ```bash
-rnl_window --fabric build/index.linux.bundle.js                     # reads build/assets
-rnl_window --assets build/assets --fabric 'http://127.0.0.1:8081/index.bundle?platform=linux&dev=true'
+pnpm exec rnl-expo-assets --project-root ./MyApp --assets ./out/assets
+rnl_window --assets ./out/assets --fabric 'http://127.0.0.1:8081/index.bundle?platform=linux&dev=true'
 ```
+
+The command uses the project's `expo` dependencies to write `app.config` with `expo-constants/scripts/getAppConfig.js`
+and copy the iOS fonts declared by the `expo-font` plugin and the project's `assets/fonts` into `fonts/`.
+It does nothing for projects without `expo` and refuses the project's own `assets` directory as output.
+Reserve `app.config` and `fonts/` in the output directory for this step.
 
 ## Desktop entry and hicolor icon tree (#356)
 
