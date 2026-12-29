@@ -395,7 +395,7 @@ void paintBorder(SkCanvas& canvas, const ScenePrimitive& primitive, const SceneR
 /**
  * A `<Paragraph>` in the content box the scene resolved, laid out against that box's width.
  *
- * That width is the one Yoga laid the node out with, and the paragraph is rebuilt from the same
+ * That width is the one Yoga laid the node out with, and the paragraph is laid out from the same
  * `AttributedString` through the same `layoutParagraph` the measurement used, so the lines drawn here are the
  * lines that were measured — including the truncation, which is inside that function.
  *
@@ -448,15 +448,13 @@ void paintParagraph(SkCanvas& canvas, const SceneTextContent& text) {
 
     constexpr size_t kMaximumCachedParagraphs = 512;
     if (cache.size() == kMaximumCachedParagraphs) {
-        std::erase_if(cache, [](const auto& entry) { return entry.second.attributedString.expired(); });
+        cache.erase(cache.begin());
     }
 
-    if (cache.size() < kMaximumCachedParagraphs) {
-        cache.emplace(text.attributedString.get(), CachedParagraph{.attributedString = text.attributedString,
-                                                                  .attributes = text.paragraphAttributes,
-                                                                  .width = width,
-                                                                  .paragraph = std::move(paragraph)});
-    }
+    cache.emplace(text.attributedString.get(), CachedParagraph{.attributedString = text.attributedString,
+                                                              .attributes = text.paragraphAttributes,
+                                                              .width = width,
+                                                              .paragraph = std::move(paragraph)});
 }
 
 void fillRect(SkCanvas& canvas, const facebook::react::Rect& rect, uint32_t colorArgb) {
@@ -743,12 +741,17 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive) {
  * the previous frame left there, and a partial pixel is exactly what a full repaint would not produce.
  */
 void clipToDamage(SkCanvas& canvas, const SceneDamage& damage) {
+    const SkRect localClipBounds = canvas.getLocalClipBounds();
     SkRegion region;
 
     for (const facebook::react::Rect& rect : damage) {
         SkIRect pixels = toSkRect(rect).roundOut();
 
         pixels.outset(1, 1);
+        if (SkRect::Make(pixels).contains(localClipBounds)) {
+            return;
+        }
+
         region.op(pixels, SkRegion::kUnion_Op);
     }
 
