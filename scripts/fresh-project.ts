@@ -12,6 +12,7 @@ import {
 import { execFileSync, spawn } from "node:child_process";
 import { findExecutable, findLavapipeIcd } from "./window-golden.ts";
 import { runUnderCompositor, withSessionBus } from "./headless-compositor.ts";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { hasPresentedFirstFrame } from "./e2e/window-readiness.ts";
 import { once } from "node:events";
 import path from "node:path";
@@ -125,7 +126,18 @@ const unpackBundle = (name: string): void => {
 
 type ClientEnvironment = Record<string, string | undefined>;
 
-const launchOptions = (name: string, environment: ClientEnvironment) => {
+interface AppWindow {
+  readonly child: ChildProcessWithoutNullStreams;
+  readonly closed: Promise<unknown[]>;
+  readonly name: string;
+  readonly screenshot: string;
+  readonly trace: () => string;
+}
+
+const launchOptions = (
+  name: string,
+  environment: ClientEnvironment,
+): { cwd: string; env: ClientEnvironment; timeout: number } => {
   const directory = path.join(scratchDirectory, name);
   const binaries = path.join(directory, "node_modules", ".bin");
 
@@ -136,7 +148,7 @@ const launchOptions = (name: string, environment: ClientEnvironment) => {
   };
 };
 
-const startWindow = (name: string, environment: ClientEnvironment) => {
+const startWindow = (name: string, environment: ClientEnvironment): AppWindow => {
   const screenshot = name === APPLICATION_NAME ? renderedPath : path.join(outputDirectory, "other.png");
   rmSync(screenshot, { force: true });
   const child = spawn(
@@ -160,10 +172,8 @@ const startWindow = (name: string, environment: ClientEnvironment) => {
   child.stderr.on("data", record);
   const closed = once(child, "close");
 
-  return { child, closed, name, screenshot, trace: () => trace };
+  return { child, closed, name, screenshot, trace: (): string => trace };
 };
-
-type AppWindow = ReturnType<typeof startWindow>;
 
 const waitForTrace = async (application: AppWindow, line: string): Promise<void> => {
   const ready = (): boolean => hasPresentedFirstFrame(application.trace()) && application.trace().includes(line);
@@ -202,23 +212,26 @@ const forwardUrl = async (environment: ClientEnvironment, first: AppWindow): Pro
   await waitForTrace(first, `forwarded ${ACTIVATION_URL}`);
 };
 
-const runPair = async (environment: ClientEnvironment, restart: boolean): Promise<void> => {
+const runSecond = async (environment: ClientEnvironment, first: AppWindow, action: string): Promise<void> => {
+  const second = startWindow(OTHER_APPLICATION_NAME, environment);
+  try {
+    await waitForTrace(second, `identity: ${action} ${OTHER_APPLICATION_NAME}`);
+    if (action === "restored") {
+      await forwardUrl(environment, first);
+    }
+  } finally {
+    await finishWindow(second);
+  }
+  if (second.trace().includes(ACTIVATION_URL)) {
+    throw new Error("the other app received FreshApp's URL");
+  }
+};
+
+const runPair = async (environment: ClientEnvironment, action: "stored" | "restored"): Promise<void> => {
   const first = startWindow(APPLICATION_NAME, environment);
-  const action = restart ? "restored" : "stored";
   try {
     await waitForTrace(first, `identity: ${action} ${APPLICATION_NAME}`);
-    const second = startWindow(OTHER_APPLICATION_NAME, environment);
-    try {
-      await waitForTrace(second, `identity: ${action} ${OTHER_APPLICATION_NAME}`);
-      if (restart) {
-        await forwardUrl(environment, first);
-      }
-    } finally {
-      await finishWindow(second);
-    }
-    if (second.trace().includes(ACTIVATION_URL)) {
-      throw new Error("the other app received FreshApp's URL");
-    }
+    await runSecond(environment, first, action);
   } finally {
     await finishWindow(first);
   }
@@ -237,8 +250,8 @@ try {
   await runUnderCompositor(compositorPath, lavapipeIcdPath, (environment) =>
     withSessionBus(scratchDirectory, async (socketPath) => {
       const isolated = { ...environment, DBUS_SESSION_BUS_ADDRESS: `unix:path=${socketPath}`, HOME: scratchDirectory };
-      await runPair(isolated, false);
-      await runPair(isolated, true);
+      await runPair(isolated, "stored");
+      await runPair(isolated, "restored");
     }),
   );
 } finally {
