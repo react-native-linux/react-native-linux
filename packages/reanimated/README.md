@@ -1,40 +1,11 @@
 # @react-native-linux/reanimated
 
-The Linux overlay of https://github.com/software-mansion/react-native-reanimated, vendored at `4.7.1`.
+The [upstream lock](upstream.lock.json) pins Reanimated. The overlay exports its
+[vendored entry point and version check](package.json) directly. Core builds the shared C++ with the
+[Linux module and callbacks](linux/README.md). The application supplies `react-native-worklets` as a peer.
+Its patch lives in [the workspace](../../package.json) because Worklets releases under a separate tag.
 
-## Layout
-
-- `upstream/` — the vendored tree at the locked tag with the patch queue applied. Checked in, so `bun install`
-  needs no network, and generated: change it through the commands below, never by hand.
-- `patches/` — our deviations from upstream, applied in numeric order.
-- `linux/` — our native Linux sources; see `linux/README.md`.
-- `src/` — our own JavaScript, when a patch is not the right shape for it. Absent until something needs it:
-  the package exports the vendored entry directly, so our typecheck and coverage never reach upstream's sources.
-- `e2e/` — conformance scenarios, discovered by `bun run e2e`.
-
-## Upstream
-
-| Field | Value |
-| --- | --- |
-| Repository | https://github.com/software-mansion/react-native-reanimated |
-| Tag | `4.7.1` |
-| Sparse paths | `packages/react-native-reanimated/Common/cpp`, `packages/react-native-reanimated/src`, `packages/react-native-reanimated/scripts` |
-
-`4.7.1` is the Reanimated line for React Native `0.86`–`0.88` and react-native-worklets `0.13.x`, which
-`scripts/vendor.lock.json` and the workspace catalog pin, and the version T3 Code ships. As upstream does, the overlay
-declares `react-native-worklets` a peer, so an app's own copy is the one its bundle carries (#651). The sparse cone is the TypeScript sources and the
-shared C++ that `@react-native-linux/core` compiles as `rnl_reanimated` (#139; *react-native-reanimated* in
-`docs/cpp-toolchain.md`). `scripts/` is there because `src` imports `scripts/validate-worklets-version.js`, which the
-package exports. `react-native-worklets` is a sibling package in the same monorepo but releases under its
-own `worklets-<version>` tags, and `upstream.lock.json` holds exactly one tag. Its one JavaScript patch is a Bun
-`patchedDependencies` entry (#671, see *react-native-worklets* in `docs/cpp-toolchain.md`); it becomes
-`packages/worklets` only if it needs a patch queue of its own.
-
-```bash
-bun run upstream:bump reanimated <tag>       # re-vendor at a new tag and replay the patch queue
-bun run upstream:patch reanimated <name>     # capture the current edits to upstream/ as the next patch
-bun run upstream:check reanimated            # prove the vendored tree still matches tag plus queue
-```
+Follow the [overlay workflow](../../docs/ecosystem/upstream-streaming.md#commands) to update the lock and patches.
 
 ## Patches
 
@@ -50,13 +21,6 @@ accident. A patch that upstream merges is deleted on the bump that first contain
 
 ## Conformance
 
-Scenarios live in `e2e/*.json`, run against a real bundle under the headless compositor by
-`bun run e2e --scenario <scenario name>`, and grade against `e2e/goldens` and `test-bundles` of this package.
-
-## Before the first release
-
-- [ ] Point the `exports` of `package.json` at this library's real entry points; the scaffold guesses `upstream/packages/react-native-reanimated/src/index.ts` and maps only `.`.
-- [x] Register `{ linux: "@react-native-linux/reanimated", upstream: "react-native-reanimated" }` in
-      `packages/cli/src/package-aliases.ts` so that a `linux` bundle resolves this package instead.
-- [ ] Drop `"private": true` when the package is published as `@react-native-linux/reanimated`, versioned
-      with the platform.
+After [harness setup](../../docs/cpp-toolchain.md#third-party-components-in-the-e2e-window-806), run
+`bun run e2e --scenario reanimated-timing`. See the [scenario](e2e/timing.json) for the expected trace,
+screenshot and frame budget.

@@ -116,15 +116,15 @@ schema this is read from, so identity is invented once rather than at every poin
 
 ## Ecosystem matrix (#87)
 
-`src/ecosystem-matrix.ts` is the flagship's native dependency ledger: every dependency of Suuudokuuu that needs a
-Linux implementation, the range the flagship declares, and where it stands — `works` or `shimmed` (naming the
-test that proves it), `in progress` or `blocked` (naming the owning issue), or `declined` (naming the decision issue
-and substitute).
+The [dependency matrix](src/ecosystem-matrix.ts) tracks native dependencies of
+[Suuudokuuu](../../docs/research/ecosystem-compatibility.md) and [T3 Code](../../docs/research/t3code-linux.md).
+Read each row alongside its test or issue. Discovery and a successful import alone do not prove behavior.
+[T3 Code fixture substitutes](../test-harness/test-bundles/t3code-desktop-profile) apply only to that app.
+
 M4 is measured against it, so a row changes in the same PR as the work it records. `ecosystem-matrix.spec.ts`
 fails on a duplicate row, a `works`/`shimmed` row whose test file does not exist, or an open/declined row with no
 issue. Runtime dependencies added to the harness must have a row, using the existing package aliases to identify
-Linux overlays; React, React Native and Babel's runtime are the infrastructure exceptions. The flagship's full
-dependency inventory still comes from its recorded source revision; this gate covers additions to the harness.
+Linux overlays; React, React Native and Babel's runtime are the infrastructure exceptions. The inventories reflect the recorded revisions of the two apps.
 
 The Reanimated port decision is already recorded in
 [ADR-0002](../../docs/adr/0002-cpp-first-compatibility-layer-and-fork-and-overlay-packages.md), with the worklet
