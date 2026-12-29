@@ -1272,8 +1272,9 @@ response body, because Metro reports a build error as an HTTP 500 with the error
 
 `WebSocket` reaches upstream's C++ `WebSocketModule` through `src/BeastWebSocketClient.cpp`. One I/O thread
 per socket drives Boost.Beast. Plain `ws://` and Metro's `http://` default to port 80. Secure `wss://` and
-`https://` default to 443 and require TLS 1.2 or later. Before the WebSocket upgrade, OpenSSL verifies the
-peer against the system trust store and Asio checks the certificate against the URL's host name or IP address.
+`https://` default to 443 and require TLS 1.2 or the system minimum, whichever is higher. Before the WebSocket
+upgrade, OpenSSL verifies the peer against the system trust store and Asio checks the certificate against the
+URL's host name or IP address.
 Only DNS names go in SNI. URLs with empty hosts, leading dots in host names, raw spaces or ASCII control
 characters fail before resolution. A leading dot would tell OpenSSL to match any subdomain. Percent-encoded
 bytes stay encoded in the upgrade request.

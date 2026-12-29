@@ -109,9 +109,7 @@ void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& o
         } while (!ioContext_.stopped());
 
         pendingWrites_.clear();
-        if (endpoint_.secure) {
-            stream_.emplace<PlainStream>(tcp_);
-        }
+        stream_.emplace<PlainStream>(tcp_);
     });
 }
 
@@ -121,8 +119,11 @@ void BeastWebSocketClient::prepareTls() {
             throw std::runtime_error(message);
         }
     };
-    ssl::context context{ssl::context::tls_client};
-    requireSetting(SSL_CTX_set_min_proto_version(context.native_handle(), TLS1_2_VERSION), "Cannot require TLS 1.2");
+    // Asio's tls_client constructor overwrites OpenSSL's system minimum with TLS 1.0.
+    // https://github.com/boostorg/asio/blob/boost-1.83.0/include/boost/asio/ssl/impl/context.ipp#L328-L332
+    ssl::context context{SSL_CTX_new(TLS_client_method())};
+    const auto minimum = std::max<long>(TLS1_2_VERSION, SSL_CTX_get_min_proto_version(context.native_handle()));
+    requireSetting(SSL_CTX_set_min_proto_version(context.native_handle(), minimum), "Cannot set minimum TLS version");
     context.set_default_verify_paths();
     context.set_verify_mode(ssl::verify_peer);
     auto& tls = stream_.emplace<SecureStream>(tcp_, context).next_layer();

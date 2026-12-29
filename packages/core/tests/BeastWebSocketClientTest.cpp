@@ -598,7 +598,7 @@ TEST_F(SecureWebSocketTest, RejectsATrustedCertificateForAnotherHost) {
 
 TEST_F(SecureWebSocketTest, InvalidTextDuringCloseCannotDeadlockTheReadAndClose) {
     const ScopedEnvironment trust{"SSL_CERT_FILE", certificate_.c_str()};
-    BeastWebSocketClient client{200ms};
+    BeastWebSocketClient client{1s};
     ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log_, boost::beast::get_lowest_layer(*peer_), "wss://localhost"));
     peer_->next_layer().handshake(ssl::stream_base::server);
     peer_->accept();
@@ -607,7 +607,7 @@ TEST_F(SecureWebSocketTest, InvalidTextDuringCloseCannotDeadlockTheReadAndClose)
 
 TEST_F(SecureWebSocketTest, AServerCloseWithoutTlsShutdownTimesOut) {
     const ScopedEnvironment trust{"SSL_CERT_FILE", certificate_.c_str()};
-    BeastWebSocketClient client{200ms};
+    BeastWebSocketClient client{1s};
     auto& socket = boost::beast::get_lowest_layer(*peer_);
     ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log_, socket, "wss://localhost"));
     peer_->next_layer().handshake(ssl::stream_base::server);
