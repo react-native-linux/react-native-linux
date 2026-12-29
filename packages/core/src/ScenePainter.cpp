@@ -22,6 +22,7 @@
 #include "include/core/SkRRect.h"
 #include "include/core/SkRect.h"
 #include "include/core/SkRefCnt.h"
+#include "include/core/SkRegion.h"
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkShader.h"
 #include "include/core/SkTileMode.h"
@@ -35,6 +36,7 @@
 #include <cstdint>
 #include <memory>
 #include <ranges>
+#include <unordered_map>
 
 namespace react_native_linux {
 
@@ -405,6 +407,22 @@ void paintBorder(SkCanvas& canvas, const ScenePrimitive& primitive, const SceneR
  * (#110)* in docs/cpp-toolchain.md.
  */
 void paintParagraph(SkCanvas& canvas, const SceneTextContent& text) {
+    struct CachedParagraph {
+        std::weak_ptr<const facebook::react::AttributedString> attributedString;
+        facebook::react::ParagraphAttributes attributes;
+        float width;
+        std::unique_ptr<skia::textlayout::Paragraph> paragraph;
+    };
+
+    // Paragraph paint may mutate Skia's cached draw records, so reuse stays on the painting thread.
+    thread_local std::unordered_map<const facebook::react::AttributedString*, CachedParagraph> cache;
+    thread_local uint64_t cachedFontGeneration = 0;
+    const uint64_t fontGeneration = applicationFontGeneration();
+    if (cachedFontGeneration != fontGeneration) {
+        cache.clear();
+        cachedFontGeneration = fontGeneration;
+    }
+
     const bool clipsToFrame = text.paragraphAttributes.maximumNumberOfLines > 0 &&
                               text.paragraphAttributes.ellipsizeMode == facebook::react::EllipsizeMode::Clip;
     const SkAutoCanvasRestore restore(&canvas, clipsToFrame);
@@ -413,10 +431,32 @@ void paintParagraph(SkCanvas& canvas, const SceneTextContent& text) {
         canvas.clipRect(toSkRect(text.frame), false);
     }
 
-    const std::unique_ptr<skia::textlayout::Paragraph> paragraph =
-        layoutParagraph(*text.attributedString, text.paragraphAttributes, static_cast<float>(text.frame.size.width));
+    const float width = static_cast<float>(text.frame.size.width);
+    const auto cached = cache.find(text.attributedString.get());
+    if (cached != cache.end()) {
+        if (cached->second.attributedString.lock() == text.attributedString &&
+            cached->second.attributes == text.paragraphAttributes && cached->second.width == width) {
+            cached->second.paragraph->paint(&canvas, text.frame.origin.x, text.frame.origin.y);
+            return;
+        }
 
+        cache.erase(cached);
+    }
+
+    auto paragraph = layoutParagraph(*text.attributedString, text.paragraphAttributes, width);
     paragraph->paint(&canvas, text.frame.origin.x, text.frame.origin.y);
+
+    constexpr size_t kMaximumCachedParagraphs = 512;
+    if (cache.size() == kMaximumCachedParagraphs) {
+        std::erase_if(cache, [](const auto& entry) { return entry.second.attributedString.expired(); });
+    }
+
+    if (cache.size() < kMaximumCachedParagraphs) {
+        cache.emplace(text.attributedString.get(), CachedParagraph{.attributedString = text.attributedString,
+                                                                  .attributes = text.paragraphAttributes,
+                                                                  .width = width,
+                                                                  .paragraph = std::move(paragraph)});
+    }
 }
 
 void fillRect(SkCanvas& canvas, const facebook::react::Rect& rect, uint32_t colorArgb) {
@@ -698,21 +738,25 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive) {
 /**
  * Clips to the union of the damage rectangles, in the canvas' current coordinate space.
  *
- * Each rectangle is rounded out to whole pixels and outset by one before it becomes part of the clip path, and
+ * Each rectangle is rounded out to whole pixels and outset by one before it becomes part of the region, and
  * the clip itself is not anti-aliased: a partially covered clip edge would blend the new drawing into whatever
  * the previous frame left there, and a partial pixel is exactly what a full repaint would not produce.
  */
 void clipToDamage(SkCanvas& canvas, const SceneDamage& damage) {
-    SkPathBuilder region;
+    SkRegion region;
 
     for (const facebook::react::Rect& rect : damage) {
         SkIRect pixels = toSkRect(rect).roundOut();
 
         pixels.outset(1, 1);
-        region.addRect(SkRect::Make(pixels));
+        region.op(pixels, SkRegion::kUnion_Op);
     }
 
-    canvas.clipPath(region.detach(), false);
+    if (region.isRect()) {
+        canvas.clipRect(SkRect::Make(region.getBounds()), false);
+    } else {
+        canvas.clipPath(region.getBoundaryPath(), false);
+    }
 }
 
 } // namespace
