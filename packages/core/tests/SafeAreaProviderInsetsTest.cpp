@@ -44,6 +44,12 @@ protected:
         mountingManager_.executeMount(kSurfaceTag, transactionOf(std::move(mutations)));
     }
 
+    void mountInside(const ShadowView& wrapper, const ShadowView& provider) {
+        mount({ShadowViewMutation::CreateMutation(wrapper), ShadowViewMutation::CreateMutation(provider),
+               ShadowViewMutation::InsertMutation(wrapper.tag, provider, 0),
+               ShadowViewMutation::InsertMutation(kSurfaceTag, wrapper, 0)});
+    }
+
     std::vector<InsetsChange> insetsChanges_;
 
 private:
@@ -54,6 +60,8 @@ private:
             };
 
             EXPECT_EQ(event.type, "topInsetsChange");
+            EXPECT_EQ(read("verticalCornerAdaptedInsets", "top"), 0);
+            EXPECT_EQ(read("horizontalCornerAdaptedInsets", "left"), 0);
             insetsChanges_.push_back(InsetsChange{.top = read("insets", "top"),
                                                   .right = read("insets", "right"),
                                                   .bottom = read("insets", "bottom"),
@@ -89,6 +97,94 @@ TEST_F(SafeAreaProviderInsetsTest, AResizedProviderReportsItsNewFrameAndAnUpdate
 
     ASSERT_EQ(insetsChanges_.size(), 2U);
     EXPECT_EQ(insetsChanges_.back().frame, makeRect(0, 0, 1024, 700));
+}
+
+TEST_F(SafeAreaProviderInsetsTest, AProviderUnderAnOffsetWrapperReportsItsFrameInRootCoordinates) {
+    mountInside(makeView(3, makeRect(40, 60, 300, 200)), makeProvider(makeRect(0, 0, 300, 200)));
+
+    ASSERT_EQ(insetsChanges_.size(), 1U);
+    EXPECT_EQ(insetsChanges_.front().frame, makeRect(40, 60, 300, 200));
+}
+
+TEST_F(SafeAreaProviderInsetsTest, AZeroHeightProviderReportsItsFirstFrame) {
+    const ShadowView provider = makeProvider(makeRect(0, 0, 200, 0));
+
+    mount({ShadowViewMutation::CreateMutation(provider), ShadowViewMutation::InsertMutation(kSurfaceTag, provider, 0)});
+
+    ASSERT_EQ(insetsChanges_.size(), 1U);
+    EXPECT_EQ(insetsChanges_.front().frame, makeRect(0, 0, 200, 0));
+}
+
+TEST_F(SafeAreaProviderInsetsTest, AnAncestorScaledToZeroDoesNotSuppressTheFirstFrame) {
+    const auto props = std::make_shared<ViewProps>();
+    props->transform = Transform::Scale(0, 0, 1);
+
+    mountInside(makeStyledView(3, makeRect(0, 0, 200, 100), props), makeProvider(makeRect(0, 0, 200, 100)));
+
+    ASSERT_EQ(insetsChanges_.size(), 1U);
+    EXPECT_EQ(insetsChanges_.front().frame.size, Size{});
+}
+
+TEST_F(SafeAreaProviderInsetsTest, MovingOnlyTheAncestorReportsTheNewFrame) {
+    const ShadowView wrapper = makeView(3, makeRect(40, 60, 300, 200));
+    const ShadowView moved = makeView(3, makeRect(80, 90, 300, 200));
+
+    mountInside(wrapper, makeProvider(makeRect(5, 10, 200, 100)));
+    mount({ShadowViewMutation::UpdateMutation(wrapper, moved, kSurfaceTag)});
+
+    ASSERT_EQ(insetsChanges_.size(), 2U);
+    EXPECT_EQ(insetsChanges_.back().frame, makeRect(85, 100, 200, 100));
+}
+
+TEST_F(SafeAreaProviderInsetsTest, OnlyTheFinalRootFrameMattersUntilTheProviderIsRemoved) {
+    const ShadowView wrapper = makeView(3, makeRect(40, 60, 300, 200));
+    const ShadowView moved = makeView(3, makeRect(20, 30, 300, 200));
+    const ShadowView provider = makeProvider(makeRect(0, 0, 200, 100));
+    const ShadowView shifted = makeProvider(makeRect(20, 30, 200, 100));
+
+    mountInside(wrapper, provider);
+    mount({ShadowViewMutation::UpdateMutation(wrapper, moved, kSurfaceTag),
+           ShadowViewMutation::UpdateMutation(provider, shifted, wrapper.tag)});
+    mount({ShadowViewMutation::RemoveMutation(wrapper.tag, shifted, 0), ShadowViewMutation::DeleteMutation(shifted)});
+
+    EXPECT_EQ(insetsChanges_.size(), 1U);
+}
+
+TEST_F(SafeAreaProviderInsetsTest, ReorderingAProviderWithTheSameRootFrameReportsNothing) {
+    const ShadowView provider = makeProvider(makeRect(0, 0, 200, 100));
+    const ShadowView sibling = makeView(3, makeRect(0, 100, 200, 100));
+
+    mount({ShadowViewMutation::CreateMutation(provider), ShadowViewMutation::CreateMutation(sibling),
+           ShadowViewMutation::InsertMutation(kSurfaceTag, provider, 0),
+           ShadowViewMutation::InsertMutation(kSurfaceTag, sibling, 1)});
+    mount({ShadowViewMutation::RemoveMutation(kSurfaceTag, provider, 0),
+           ShadowViewMutation::InsertMutation(kSurfaceTag, provider, 1)});
+
+    EXPECT_EQ(insetsChanges_.size(), 1U);
+}
+
+TEST_F(SafeAreaProviderInsetsTest, AProviderUnderADetachedAncestorWaitsForAttachment) {
+    const ShadowView wrapper = makeView(3, makeRect(40, 60, 300, 200));
+    const ShadowView provider = makeProvider(makeRect(0, 0, 200, 100));
+
+    mount({ShadowViewMutation::CreateMutation(wrapper), ShadowViewMutation::CreateMutation(provider),
+           ShadowViewMutation::InsertMutation(wrapper.tag, provider, 0)});
+    EXPECT_TRUE(insetsChanges_.empty());
+
+    mount({ShadowViewMutation::InsertMutation(kSurfaceTag, wrapper, 0)});
+    ASSERT_EQ(insetsChanges_.size(), 1U);
+    EXPECT_EQ(insetsChanges_.front().frame, makeRect(40, 60, 200, 100));
+}
+
+TEST_F(SafeAreaProviderInsetsTest, CollapsingAndRestoringAProviderKeepsItsLastFrame) {
+    const ShadowView provider = makeProvider(makeRect(0, 0, 200, 100));
+    const ShadowView collapsed = makeProvider(makeRect(0, 0, 0, 0));
+
+    mount({ShadowViewMutation::CreateMutation(provider), ShadowViewMutation::InsertMutation(kSurfaceTag, provider, 0)});
+    mount({ShadowViewMutation::UpdateMutation(provider, collapsed, kSurfaceTag)});
+    mount({ShadowViewMutation::UpdateMutation(collapsed, provider, kSurfaceTag)});
+
+    EXPECT_EQ(insetsChanges_.size(), 1U);
 }
 
 TEST_F(SafeAreaProviderInsetsTest, AnyOtherComponentReportsNothing) {

@@ -127,6 +127,7 @@ add_executable(rnl_core_hermes_tests
     AppStateModuleTest.cpp
     LinuxUISchedulerTest.cpp
     ReanimatedModuleTest.cpp
+    SafeAreaContextTest.cpp
     SQLiteModuleTest.cpp
     StatusBarManagerModuleTest.cpp
     TextDecoderTest.cpp
@@ -140,6 +141,7 @@ add_executable(rnl_core_hermes_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/../../src/FantomTester.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../src/FrameClock.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../src/MountTreeText.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../src/WindowDecorations.cpp
     ${googletest_SOURCE_DIR}/googlemock/src/gmock_main.cc
     ${REACT_COMMON_DIR}/jsi/jsi/test/testlib.cpp
     ${REACT_COMMON_DIR}/react/bridging/tests/BridgingTest.cpp

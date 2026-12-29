@@ -667,6 +667,7 @@ public:
      * docs/cpp-toolchain.md.
      */
     bool hasNode(facebook::react::Tag tag) const;
+    std::optional<facebook::react::Rect> frameInRoot(facebook::react::Tag tag, facebook::react::SurfaceId root) const;
 
     /**
      * Attaches `decoded` to every node drawing `uri` and damages them, which is what turns a decode that

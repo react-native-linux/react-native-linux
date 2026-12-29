@@ -1,0 +1,11 @@
+{
+  "name": "screen-chrome",
+  "bundle": "screen-chrome.tsx",
+  "ready": "screen-chrome: frame",
+  "frames": 300,
+  "harnessAutolinking": true,
+  "windowFlags": ["--no-decorations"],
+  "steps": ["sleep 300"],
+  "expect": ["screen-chrome: initial 0,0 1280x720 insets 0,0,0,0", "screen-chrome: frame 0,0 1280x720 insets 0,0"],
+  "screenshot": { "golden": "screen-chrome.png", "maxDifferentPixels": 1 }
+}

@@ -1576,6 +1576,17 @@ std::vector<MaintainedScrollOffset> RetainedScene::maintainScrollPositions() {
 
 bool RetainedScene::hasNode(facebook::react::Tag tag) const { return nodes_.contains(tag); }
 
+std::optional<facebook::react::Rect> RetainedScene::frameInRoot(facebook::react::Tag tag,
+                                                                facebook::react::SurfaceId root) const {
+    if (!isDescendantOf(tag, root)) {
+        return std::nullopt;
+    }
+
+    const SceneNodeGeometry geometry = nodeGeometry(nodes_.at(tag), paintStateOfAncestors(nodes_, tag));
+
+    return mappedBounds(geometry.frame, geometry.matrix);
+}
+
 void RetainedScene::damageImageSource(const std::string& uri,
                                       const std::shared_ptr<const DecodedImageFrames>& decoded) {
     // Whether this was a placeholder request or not, and whether it succeeded or failed, `uri` is no longer in

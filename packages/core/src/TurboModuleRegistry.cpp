@@ -23,6 +23,7 @@
 #include "I18n.h"
 #include "PlatformColor.h"
 #include "ReanimatedModule.h"
+#include "SafeArea.h"
 #include "SerialWorker.h"
 #include "WorkletsModule.h"
 
@@ -122,6 +123,29 @@ private:
     }
 
     std::shared_ptr<DimensionsSource> dimensionsSource_;
+};
+
+class SafeAreaContextModule final : public facebook::react::TurboModule {
+public:
+    static constexpr std::string_view kModuleName = "RNCSafeAreaContext";
+
+    SafeAreaContextModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
+                          std::shared_ptr<const DimensionsSource> dimensions)
+        : TurboModule(std::string(kModuleName), std::move(jsInvoker)), dimensions_(std::move(dimensions)) {
+        methodMap_["getConstants"] = {
+            0, [](facebook::jsi::Runtime& runtime, TurboModule& module, const facebook::jsi::Value*, size_t) {
+                const auto display = static_cast<SafeAreaContextModule&>(module).dimensions_->metrics();
+                const facebook::react::Size size{.width = static_cast<facebook::react::Float>(display.width),
+                                                 .height = static_cast<facebook::react::Float>(display.height)};
+                const auto metrics = safeAreaMetrics({.origin = {}, .size = size});
+
+                return facebook::jsi::valueFromDynamic(runtime,
+                                                       folly::dynamic::object("initialWindowMetrics", metrics));
+            }};
+    }
+
+private:
+    std::shared_ptr<const DimensionsSource> dimensions_;
 };
 
 /**
@@ -1215,6 +1239,9 @@ TurboModuleRegistry::TurboModuleRegistry(
         });
     moduleFactories_.emplace(LinuxDeviceInfoModule::kModuleName,
                              [deviceInfoModule = deviceInfoModule_]() { return deviceInfoModule; });
+    moduleFactories_.emplace(SafeAreaContextModule::kModuleName, [jsInvoker, dimensions = dimensionsSource_]() {
+        return std::make_shared<SafeAreaContextModule>(jsInvoker, dimensions);
+    });
     moduleFactories_.emplace(LinuxAppearanceModule::kModuleName,
                              [appearanceModule = appearanceModule_]() { return appearanceModule; });
     moduleFactories_.emplace(LinuxLinkingModule::kModuleName,
