@@ -21,9 +21,7 @@ import { tmpdir } from "node:os";
 import { waitUntil } from "./e2e/discovery.ts";
 
 /*
- * #641's bring-up fixture: T3 Code's own bundle, built for platform linux against this repository, runs in rnl_window
- * under the headless rig with a link that pairs it with a T3 server of the same checkout on loopback.
- *
+ * #641's headless fixture runs T3 Code's Linux bundle in rnl_window and pairs it with the same checkout's server over loopback.
  *   node scripts/t3code-fixture.ts <checkout>   (or T3CODE_ROOT=<checkout>)
  *
  * The checkout is the fixture's own copy of T3 Code at T3CODE_REVISION inside build/t3code, such as
@@ -184,8 +182,6 @@ const runWindow = async (link: string, rig: Rig): Promise<WindowRun> => {
 
   try {
     const trace = { isClosed: false, text: "" };
-
-    rmSync(screenshotPath, { force: true });
     const compositor = startCompositor({
       bundle: bundlePath,
       frameLogPath: path.join(artifactsDirectory, "frames.jsonl"),
@@ -242,6 +238,7 @@ const runWithServer = async (server: Server, rig: Rig): Promise<void> => {
     return;
   }
 
+  rmSync(screenshotPath, { force: true });
   reportRun(await runWindow(buildPairingLink(pairingUrl), rig));
 };
 
