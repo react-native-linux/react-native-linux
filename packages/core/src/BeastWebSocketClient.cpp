@@ -1,6 +1,7 @@
 #include "BeastWebSocketClient.h"
 
 #include <algorithm>
+#include <boost/asio/bind_cancellation_slot.hpp>
 #include <boost/asio/connect.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/ssl/host_name_verification.hpp>
@@ -25,7 +26,12 @@ std::optional<WebSocketEndpoint> parseWebSocketUrl(const std::string& url) {
     }
 
     const auto uri = folly::Uri::tryFromString(url);
-    if (!uri.hasValue() || uri->hostname().empty()) {
+    if (!uri.hasValue()) {
+        return std::nullopt;
+    }
+
+    auto hostname = uri->hostname();
+    if (hostname.empty() || hostname.starts_with('.')) {
         return std::nullopt;
     }
 
@@ -38,7 +44,7 @@ std::optional<WebSocketEndpoint> parseWebSocketUrl(const std::string& url) {
     const std::string port = namesPort ? std::to_string(uri->port()) : (secure ? "443" : "80");
 
     return WebSocketEndpoint{
-        .hostname = uri->hostname(),
+        .hostname = std::move(hostname),
         .port = port,
         .hostHeader = namesPort ? uri->host() + ":" + port : uri->host(),
         .resource = (uri->path().empty() ? "/" : uri->path()) + (uri->query().empty() ? "" : "?" + uri->query()),
@@ -116,9 +122,10 @@ void BeastWebSocketClient::prepareTls() {
     }
 }
 
-// Beast's own close timer would start only after acquiring the write lock and skip peer-initiated teardown.
-// https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/close.hpp#L85-L123
-// https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/read.hpp#L658-L697
+// Beast can park close and read on each other's locks, with writes and pings behind them and no socket I/O
+// left to abort. Each outstanding operation needs its own slot to unwind before the stream is destroyed.
+// https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/close.hpp#L143-L161
+// https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/read.hpp#L629-L642
 bool BeastWebSocketClient::beginClose() {
     if (!isOpen_) {
         return false;
@@ -128,6 +135,11 @@ bool BeastWebSocketClient::beginClose() {
     closeTimer_.expires_after(handshakeTimeout_);
     closeTimer_.async_wait([this](const boost::system::error_code& error) {
         if (!error) {
+            reportClosed("WebSocket close timed out");
+            cancelPing_.emit(boost::asio::cancellation_type::terminal);
+            cancelWrite_.emit(boost::asio::cancellation_type::terminal);
+            cancelClose_.emit(boost::asio::cancellation_type::terminal);
+            cancelRead_.emit(boost::asio::cancellation_type::terminal);
             tcp_.close();
         }
     });
@@ -140,11 +152,8 @@ void BeastWebSocketClient::close(const std::string& reason) {
         resolver_.cancel();
 
         if (beginClose()) {
-            std::visit(
-                [](auto& stream) {
-                    stream.async_close(websocket::close_code::normal, [](const boost::system::error_code&) {});
-                },
-                stream_);
+            auto onClose = boost::asio::bind_cancellation_slot(cancelClose_.slot(), [](const auto&) {});
+            std::visit([&](auto& stream) { stream.async_close(websocket::close_code::normal, onClose); }, stream_);
         } else {
             tcp_.close();
         }
@@ -159,16 +168,16 @@ void BeastWebSocketClient::close(const std::string& reason) {
 void BeastWebSocketClient::send(const std::string& message) {
     boost::asio::post(ioContext_, [this, message]() {
         pendingWrites_.push_back(message);
-
-        if (isOpen_) {
-            writeNext();
-        }
+        writeNext();
     });
 }
 
 void BeastWebSocketClient::ping() {
     boost::asio::post(ioContext_, [this]() {
-        std::visit([](auto& stream) { stream.async_ping({}, [](const boost::system::error_code&) {}); }, stream_);
+        if (isOpen_) {
+            auto onPing = boost::asio::bind_cancellation_slot(cancelPing_.slot(), [](const auto&) {});
+            std::visit([&](auto& stream) { stream.async_ping({}, onPing); }, stream_);
+        }
     });
 }
 
@@ -263,26 +272,29 @@ void BeastWebSocketClient::readNext() {
         readBuffer_.consume(readBuffer_.size());
         readNext();
     };
-    std::visit([&](auto& stream) { stream.async_read(readBuffer_, onRead); }, stream_);
+    std::visit(
+        [&](auto& stream) {
+            stream.async_read(readBuffer_, boost::asio::bind_cancellation_slot(cancelRead_.slot(), onRead));
+        },
+        stream_);
 }
 
-// A failed write still dequeues its message: the read that fails beside it reports the close, and the writes
-// still queued drain against the closed stream rather than wait for one that is never going to open.
 void BeastWebSocketClient::writeNext() {
-    if (isWriting_ || pendingWrites_.empty()) {
+    if (!isOpen_ || isWriting_ || pendingWrites_.empty()) {
         return;
     }
 
     isWriting_ = true;
+    const auto onWrite = [this](const boost::system::error_code&, std::size_t) {
+        pendingWrites_.pop_front();
+        isWriting_ = false;
+        writeNext();
+    };
     std::visit(
-        [this](auto& stream) {
+        [this, &onWrite](auto& stream) {
             stream.text(true);
             stream.async_write(boost::asio::buffer(pendingWrites_.front()),
-                               [this](const boost::system::error_code&, std::size_t) {
-                                   pendingWrites_.pop_front();
-                                   isWriting_ = false;
-                                   writeNext();
-                               });
+                               boost::asio::bind_cancellation_slot(cancelWrite_.slot(), onWrite));
         },
         stream_);
 }

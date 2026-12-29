@@ -1,5 +1,6 @@
 #pragma once
 
+#include <boost/asio/cancellation_signal.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ssl/stream.hpp>
@@ -85,6 +86,10 @@ private:
     using SecureStream = boost::beast::websocket::stream<boost::asio::ssl::stream<boost::beast::tcp_stream&>>;
     boost::beast::tcp_stream tcp_{ioContext_};
     boost::asio::steady_timer closeTimer_{ioContext_};
+    boost::asio::cancellation_signal cancelRead_;
+    boost::asio::cancellation_signal cancelClose_;
+    boost::asio::cancellation_signal cancelWrite_;
+    boost::asio::cancellation_signal cancelPing_;
     std::variant<PlainStream, SecureStream> stream_{std::in_place_type<PlainStream>, tcp_};
     boost::beast::flat_buffer readBuffer_;
     std::deque<std::string> pendingWrites_;

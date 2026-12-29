@@ -6,6 +6,7 @@
 #include <array>
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/read.hpp>
 #include <boost/asio/ssl.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/beast/websocket/ssl.hpp>
@@ -134,13 +135,14 @@ TEST(BeastWebSocketClientTest, ACloseThePeerNeverAnswersReturnsWithinTheHandshak
     EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
 }
 
-TEST(BeastWebSocketClientTest, PingReachesThePeer) {
+TEST(BeastWebSocketClientTest, OnlyAPingSentWhileOpenReachesThePeer) {
     LoopbackWebSocketServer server;
     EventLog log;
 
     {
         BeastWebSocketClient client;
 
+        client.ping();
         connectRecording(client, log, server.url());
 
         ASSERT_EQ(log.waitFor(1).front(), "open");
@@ -298,6 +300,35 @@ TEST(BeastWebSocketClientTest, ClosingDuringAStalledWriteReturnsWithinTheHandsha
 
 TEST(BeastWebSocketClientTest, AHalfCloseDuringCloseAbortsAStalledWrite) { closeDuringStalledWrite(true); }
 
+void closeDuringInvalidText(BeastWebSocketClient& client, EventLog& log, auto& transport) {
+    ASSERT_EQ(log.waitFor(1), Events{"open"});
+    // RFC 6455 §5.2: deliver "a" and the next text frame's header together so the read waits for its payload.
+    constexpr std::array<unsigned char, 5> frames{0x81, 1, 'a', 0x81, 1};
+    boost::asio::write(transport, boost::asio::buffer(frames));
+    ASSERT_EQ(log.waitFor(2), (Events{"open", "message a"}));
+
+    auto closing = std::async(std::launch::async, [&client]() { client.close("done"); });
+    std::array<unsigned char, 8> closeFrame{};
+    boost::asio::read(transport, boost::asio::buffer(closeFrame));
+    EXPECT_EQ(closeFrame.front(), 0x88);
+    constexpr std::array<unsigned char, 1> invalidUtf8{0xff};
+    boost::asio::write(transport, boost::asio::buffer(invalidUtf8));
+
+    EXPECT_EQ(closing.wait_for(2s), std::future_status::ready);
+    closing.get();
+    EXPECT_EQ(log.waitFor(3), (Events{"open", "message a", "closed"}));
+}
+
+TEST(BeastWebSocketClientTest, InvalidTextDuringCloseCannotDeadlockTheReadAndClose) {
+    boost::asio::io_context ioContext;
+    EventLog log;
+    BeastWebSocketClient client{200ms};
+    websocket::stream<tcp::socket> peer{ioContext};
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log, peer.next_layer(), "ws://127.0.0.1"));
+    peer.accept();
+    closeDuringInvalidText(client, log, peer.next_layer());
+}
+
 TEST(BeastWebSocketClientTest, DroppingTcpAfterTheCloseFrameDoesNotWaitForTheDeadline) {
     boost::asio::io_context ioContext;
     EventLog log;
@@ -380,6 +411,11 @@ TEST(BeastWebSocketClientTest, ClosingAClientThatNeverConnectedReportsTheCloseOn
 }
 
 TEST(BeastWebSocketClientTest, AnEmptyHostIsInvalid) { EXPECT_FALSE(parseWebSocketUrl("ws:///path").has_value()); }
+
+TEST(BeastWebSocketClientTest, ALeadingDotCannotSelectAllSubdomains) {
+    EXPECT_FALSE(parseWebSocketUrl("wss://.example.org/"));
+    EXPECT_TRUE(parseWebSocketUrl("wss://example.org./"));
+}
 
 TEST(BeastWebSocketClientTest, ControlCharactersMustBePercentEncoded) {
     EXPECT_FALSE(parseWebSocketUrl("wss://localhost/?value=one\r\nX-Test: two"));
@@ -519,6 +555,15 @@ TEST_F(SecureWebSocketTest, RejectsATrustedCertificateForAnotherHost) {
     const ScopedEnvironment trust{"SSL_CERT_FILE", certificate_.c_str()};
     expectCertificateFailure("127.0.0.1");
     EXPECT_EQ(SSL_get_servername(peer_->next_layer().native_handle(), TLSEXT_NAMETYPE_host_name), nullptr);
+}
+
+TEST_F(SecureWebSocketTest, InvalidTextDuringCloseCannotDeadlockTheReadAndClose) {
+    const ScopedEnvironment trust{"SSL_CERT_FILE", certificate_.c_str()};
+    BeastWebSocketClient client{200ms};
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log_, boost::beast::get_lowest_layer(*peer_), "wss://localhost"));
+    peer_->next_layer().handshake(ssl::stream_base::server);
+    peer_->accept();
+    closeDuringInvalidText(client, log_, peer_->next_layer());
 }
 
 TEST_F(SecureWebSocketTest, AServerCloseWithoutTlsShutdownTimesOut) {
