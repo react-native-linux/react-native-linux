@@ -61,10 +61,10 @@ assertion and not an implementation.
 | Text | 46 | 22 | 6 | 18 |
 | Image | 14 | 7 | 3 | 4 |
 | ScrollView | 39 | 12 | 2 | 25 |
-| TextInput | 24 | 13 | 0 | 11 |
+| TextInput | 24 | 15 | 0 | 9 |
 | Switch | 8 | 5 | 3 | 0 |
 | ActivityIndicator | 4 | 4 | 0 | 0 |
-| **Total** | 170 | 77 | 19 | 74 |
+| **Total** | 170 | 79 | 19 | 72 |
 
 ## View
 
@@ -237,8 +237,8 @@ assertion and not an implementation.
 | `mostRecentEventCount` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h:69` | implemented | `EditorModelTest, AControlledValueIsIgnoredWhileAnEditIsInFlight` |
 | `autoFocus` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h:71` | not-implemented | #54 |
 | `autoCapitalize` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h:73` | not-implemented | #69 |
-| `editable` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h:75` | not-implemented | #53 |
-| `readOnly` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h:76` | not-implemented | #53 |
+| `editable` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h:75` | implemented | `TextInputControllerTest, MakingAComposingFieldReadOnlyCancelsAndRejectsCurrentSerialEdits` |
+| `readOnly` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h:76` | implemented | `TextInputControllerTest, MakingAComposingFieldReadOnlyCancelsAndRejectsCurrentSerialEdits` |
 | `submitBehavior` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h:78` | not-implemented | #54 |
 | `multiline` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h:80` | implemented | `EditorModelTest, AMultilineFieldKeepsPastedNewlines` |
 | `disableKeyboardShortcuts` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h:82` | not-implemented | #54 |

@@ -159,19 +159,17 @@ void EditorModel::setSecure(bool isSecure) noexcept { isSecure_ = isSecure; }
 
 const std::string& EditorModel::text() const noexcept { return text_; }
 
-std::string EditorModel::displayText() const {
-    if (!isSecure_) {
-        return text_;
-    }
-
+std::string maskGraphemes(const TextSegments& segments) {
     std::string masked;
 
-    for (size_t grapheme = 0; grapheme + 1 < segments_.graphemeStarts.size(); ++grapheme) {
+    for (size_t grapheme = 0; grapheme + 1 < segments.graphemeStarts.size(); ++grapheme) {
         masked += kSecureBullet;
     }
 
     return masked;
 }
+
+std::string EditorModel::displayText() const { return isSecure_ ? maskGraphemes(segments_) : text_; }
 
 size_t EditorModel::displayOffsetForByte(size_t byteOffset) const {
     if (!isSecure_) {

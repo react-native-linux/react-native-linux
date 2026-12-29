@@ -1,0 +1,26 @@
+{
+  "name": "text-input-secure-toggle",
+  "bundle": "text-input-secure-toggle.js",
+  "ready": "text-input-secure-toggle: committed",
+  "frames": 600,
+  "steps": [
+    "click 90 60",
+    "await text-input-secure-toggle: focused",
+    "type sample-pass",
+    "await text-input-secure-toggle: typed sample-pass",
+    "click 364 64",
+    "await text-input-secure-toggle: secure=false",
+    "click 364 64",
+    "await text-input-secure-toggle: secure=true"
+  ],
+  "expect": [
+    "text-input-secure-toggle: typed sample-pass",
+    "text-input-secure-toggle: secure=false",
+    "text-input-secure-toggle: secure=true"
+  ],
+  "screenshot": {
+    "golden": "text-input-secure-masked.png",
+    "maxDifferentPixels": 1,
+    "crop": { "left": 40, "top": 40, "width": 280, "height": 48 }
+  }
+}

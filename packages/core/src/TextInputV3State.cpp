@@ -22,13 +22,6 @@ std::vector<InputEvent> TextInputV3State::reset() {
     return events;
 }
 
-void TextInputV3State::discardPending() {
-    preeditText_.clear();
-    preeditCursorBegin_ = 0;
-    preeditCursorEnd_ = 0;
-    resetPending();
-}
-
 void TextInputV3State::recordPreeditString(std::string text, int32_t cursorBegin, int32_t cursorEnd) {
     pendingPreeditText_ = std::move(text);
     pendingPreeditCursorBegin_ = cursorBegin;
@@ -59,7 +52,7 @@ std::vector<InputEvent> TextInputV3State::applyDone() {
                                 pendingPreeditCursorBegin_ != preeditCursorBegin_ ||
                                 pendingPreeditCursorEnd_ != preeditCursorEnd_;
 
-    if (preeditChanged) {
+    if (preeditChanged || (!events.empty() && !pendingPreeditText_.empty())) {
         events.push_back(InputEvent{.kind = InputEventKind::ImePreedit,
                                     .text = pendingPreeditText_,
                                     .preeditCursorBegin = pendingPreeditCursorBegin_,

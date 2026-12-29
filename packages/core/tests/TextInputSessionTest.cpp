@@ -99,6 +99,31 @@ TEST(TextInputSessionTest, FocusingANonFieldDisablesTheSessionTheWindowStillHas)
     EXPECT_TRUE(isEmpty(session.takeBatch()));
 }
 
+TEST(TextInputSessionTest, DoneWhileDisabledDiscardsEditsAndLeavesTheNextEnableStateReady) {
+    TextInputSession session = makeEnabledSession();
+    session.blurField();
+    ASSERT_TRUE(session.takeBatch().disable);
+
+    session.recordCommitString(kPreeditText);
+    EXPECT_TRUE(session.applyDone(kStaleSerial).empty());
+    session.recordPreeditString(kPreeditText, 2, 2);
+    session.recordCommitString(kPreeditText);
+    session.recordDeleteSurroundingText(1, 0);
+    EXPECT_TRUE(session.applyDone(kSecondCommit).empty());
+
+    session.focusField(kFieldBeta, TextInputContentPurpose::Normal);
+    session.setSurroundingText(kSurroundingText, 5, 5);
+    session.setCursorRectangle(kCaret);
+    const TextInputSessionBatch batch = session.takeBatch();
+
+    EXPECT_TRUE(batch.enable);
+    EXPECT_TRUE(batch.commit);
+    ASSERT_TRUE(batch.surroundingText.has_value());
+    EXPECT_EQ(batch.surroundingText->text, kSurroundingText);
+    EXPECT_EQ(batch.cursorRectangle, kCaret);
+    EXPECT_TRUE(session.applyDone().empty());
+}
+
 TEST(TextInputSessionTest, TearingDownTakesTheCompositionOffTheScreenWithIt) {
     TextInputSession session = makeEnabledSession();
 
@@ -297,6 +322,39 @@ TEST(TextInputSessionTest, AStaleSerialDiscardsThePendingCompositionAndHoldsTheS
     EXPECT_TRUE(isEmpty(session.takeBatch()));
 }
 
+TEST(TextInputSessionTest, AStaleDonePreservesTheAppliedPreeditUntilTeardownOrAMatchingDone) {
+    for (const bool blur : {false, true}) {
+        SCOPED_TRACE(blur);
+        TextInputSession session = makeEnabledSession();
+
+        session.recordPreeditString(kPreeditText, 2, 2);
+        ASSERT_EQ(session.applyDone(kFirstCommit).size(), 1U);
+
+        session.recordPreeditString("stale", 5, 5);
+        session.recordCommitString("stale");
+        session.recordDeleteSurroundingText(1, 1);
+        EXPECT_TRUE(session.applyDone(kStaleSerial).empty());
+
+        std::vector<InputEvent> events;
+        if (blur) {
+            session.blurField();
+            const TextInputSessionBatch batch = session.takeBatch();
+            EXPECT_TRUE(batch.disable);
+            events = batch.events;
+        } else {
+            events = session.applyDone(kFirstCommit);
+        }
+
+        ASSERT_EQ(events.size(), 1U);
+        EXPECT_EQ(events[0].kind, InputEventKind::ImePreedit);
+        EXPECT_TRUE(events[0].text.empty());
+        EXPECT_TRUE(session.applyDone(kFirstCommit).empty());
+        session.blurField();
+        EXPECT_TRUE(session.takeBatch().events.empty());
+        EXPECT_TRUE(isEmpty(session.takeBatch()));
+    }
+}
+
 TEST(TextInputSessionTest, AVirtualInputMethodsDoneIsAMatchingSerial) {
     TextInputSession session = makeEnabledSession();
 
@@ -356,6 +414,43 @@ TEST(TextInputSessionTest, CompositionIsBatchedUntilDone) {
     EXPECT_EQ(events[2].kind, InputEventKind::ImePreedit);
 }
 
+TEST(TextInputSessionTest, IdenticalPreeditIsRestoredAfterACommitOrDeletion) {
+    for (const bool staleDone : {false, true}) {
+        for (const auto edit : {InputEventKind::ImeCommit, InputEventKind::ImeDeleteSurrounding}) {
+            SCOPED_TRACE(staleDone);
+            SCOPED_TRACE(testing::PrintToString(edit));
+            TextInputSession session = makeEnabledSession();
+
+            session.recordPreeditString(kPreeditText, 2, 2);
+            ASSERT_EQ(session.applyDone(kFirstCommit).size(), 1U);
+
+            if (staleDone) {
+                session.recordCommitString("stale");
+                EXPECT_TRUE(session.applyDone(kStaleSerial).empty());
+            }
+
+            if (edit == InputEventKind::ImeCommit) {
+                session.recordCommitString("你");
+            } else {
+                session.recordDeleteSurroundingText(1, 0);
+            }
+            session.recordPreeditString(kPreeditText, 2, 2);
+
+            const std::vector<InputEvent> events = session.applyDone(kFirstCommit);
+
+            ASSERT_EQ(events.size(), 2U);
+            EXPECT_EQ(events[0].kind, edit);
+            EXPECT_EQ(events[1].kind, InputEventKind::ImePreedit);
+            EXPECT_EQ(events[1].text, kPreeditText);
+            EXPECT_EQ(events[1].preeditCursorBegin, 2);
+            EXPECT_EQ(events[1].preeditCursorEnd, 2);
+
+            session.recordPreeditString(kPreeditText, 2, 2);
+            EXPECT_TRUE(session.applyDone(kFirstCommit).empty());
+        }
+    }
+}
+
 TEST(TextInputSessionTest, EnteringDiscardsWhateverTheCompositorForgot) {
     TextInputSession session = makeEnabledSession();
 
@@ -363,8 +458,9 @@ TEST(TextInputSessionTest, EnteringDiscardsWhateverTheCompositorForgot) {
     session.applyDone(kFirstCommit);
 
     session.enter();
+    ASSERT_TRUE(session.takeBatch().enable);
 
-    EXPECT_TRUE(session.applyDone(kFirstCommit).empty());
+    EXPECT_TRUE(session.applyDone(kSecondCommit).empty());
 }
 
 struct ContentPurposeCase {

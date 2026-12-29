@@ -308,8 +308,14 @@
     },
     "autoFocus": { "state": "not-implemented", "issue": "#54" },
     "autoCapitalize": { "state": "not-implemented", "issue": "#69" },
-    "editable": { "state": "not-implemented", "issue": "#53" },
-    "readOnly": { "state": "not-implemented", "issue": "#53" },
+    "editable": {
+      "state": "implemented",
+      "test": "TextInputControllerTest, MakingAComposingFieldReadOnlyCancelsAndRejectsCurrentSerialEdits"
+    },
+    "readOnly": {
+      "state": "implemented",
+      "test": "TextInputControllerTest, MakingAComposingFieldReadOnlyCancelsAndRejectsCurrentSerialEdits"
+    },
     "submitBehavior": { "state": "not-implemented", "issue": "#54" },
     "multiline": { "state": "implemented", "test": "EditorModelTest, AMultilineFieldKeepsPastedNewlines" },
     "disableKeyboardShortcuts": { "state": "not-implemented", "issue": "#54" },

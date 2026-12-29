@@ -475,11 +475,12 @@ bool isTextKey(const std::string& key);
  * Parses the key-sequence notation `hello_react --type` takes into the events a compositor would have sent.
  *
  * The grammar is one line long: every character is itself, and `{...}` is one named key, optionally with
- * modifiers and a payload. `{Left}`, `{Backspace}`, `{Enter}`, `{Home}` and the rest name a key; `{Shift+Left}`
- * and `{Ctrl+A}` add modifiers; `{Preedit:nih}` and `{Commit:你好}` inject the composition events a
- * `zwp_text_input_v3` input method would have sent, which is what lets a headless run prove the IME path with no
- * compositor and no input method. An unrecognised token produces no events rather than failing the run, because
- * a sequence is test input and a typo in one should read as a missing keystroke rather than a crash.
+ * modifiers and a payload. `{Left}`, `{Backspace}`, `{Enter}`, `{Home}` and the rest name a key. `{Shift+Left}`
+ * and `{Ctrl+A}` add modifiers. `{DeleteSurrounding}` deletes one byte before the caret. `{Preedit:nih}` and
+ * `{Commit:你好}` inject the composition events a `zwp_text_input_v3` input method would have sent, which is
+ * what lets a headless run prove the IME path with no compositor and no input method. An unrecognised token
+ * produces no events rather than failing the run, because a sequence is test input and a typo in one should read
+ * as a missing keystroke rather than a crash.
  */
 std::vector<InputEvent> parseKeySequence(const std::string& sequence);
 

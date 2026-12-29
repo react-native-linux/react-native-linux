@@ -2,10 +2,7 @@
 
 #include "Clipboard.h"
 #include "ScrollPhysics.h"
-
-#ifdef RNL_ENABLE_TEXT_GEOMETRY
 #include "TextGeometry.h"
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -51,6 +48,8 @@ constexpr char kEscapeKey[] = "Escape";
 constexpr char kBackspaceKeyPressText[] = "";
 constexpr char kNewlineText[] = "\n";
 
+bool allowsEditing(const TextInputProps& props) { return props.editable && !props.readOnly; }
+
 facebook::react::AttributedString makeAttributedString(const TextInputProps& props, const std::string& text) {
     facebook::react::AttributedString attributedString;
     const facebook::react::TextAttributes textAttributes = props.getEffectiveTextAttributes(1.0F);
@@ -86,25 +85,17 @@ bool isPointInside(const facebook::react::Rect& box, facebook::react::Point poin
            point.y <= box.origin.y + box.size.height;
 }
 
-/**
- * ICU's boundaries when Skia is linked, and the code-point fallback when it is not. Without Skia every paragraph
- * already measures as zero, so a field has no geometry either way; what a caret still does correctly without it
- * is refuse to split a UTF-8 sequence.
- */
-TextSegmenter fieldSegmenter() {
-#ifdef RNL_ENABLE_TEXT_GEOMETRY
-    return segmentText;
-#else
-    return {};
-#endif
-}
-
 } // namespace
 
 TextInputController::TextInputController(std::shared_ptr<facebook::react::UIManager> uiManager,
                                          std::shared_ptr<LinuxMountingManager> mountingManager,
                                          facebook::react::SurfaceId surfaceId)
     : uiManager_(std::move(uiManager)), mountingManager_(std::move(mountingManager)), surfaceId_(surfaceId) {}
+
+void TextInputController::TextInputField::adoptShadowNode(const std::shared_ptr<const TextInputShadowNode>& node) {
+    shadowNode = node;
+    editor.setSecure(node->getConcreteProps().secureTextEntry);
+}
 
 void TextInputController::setMountedFields(const std::vector<std::shared_ptr<const TextInputShadowNode>>& shadowNodes) {
     std::unordered_map<facebook::react::Tag, TextInputField> mounted;
@@ -115,7 +106,8 @@ void TextInputController::setMountedFields(const std::vector<std::shared_ptr<con
         const auto existing = fields_.find(shadowNode->getTag());
 
         if (existing != fields_.end()) {
-            existing->second.shadowNode = shadowNode;
+            existing->second.adoptShadowNode(shadowNode);
+            reconcile(existing->second);
             mounted.emplace(shadowNode->getTag(), std::move(existing->second));
 
             continue;
@@ -126,8 +118,8 @@ void TextInputController::setMountedFields(const std::vector<std::shared_ptr<con
         const std::string reactTreeText = shadowNode->getStateData().reactTreeAttributedString.getString();
         TextInputField field;
 
-        field.shadowNode = shadowNode;
-        field.editor.setSegmenter(fieldSegmenter());
+        field.adoptShadowNode(shadowNode);
+        field.editor.setSegmenter(kPlatformTextSegmenter);
         field.editor.setText(reactTreeText);
         field.editor.setSelectionRange(reactTreeText.size(), reactTreeText.size());
         field.reactTreeText = reactTreeText;
@@ -179,7 +171,7 @@ TextInputKeyResult TextInputController::handleKey(const InputEvent& event) {
     }
 
     const TextInputProps& props = field->shadowNode->getConcreteProps();
-    const bool isEditable = props.editable && !props.readOnly;
+    const bool isEditable = allowsEditing(props);
 
     isCaretVisible_ = true;
     blinkMilliseconds_ = 0.0;
@@ -224,7 +216,7 @@ TextInputKeyResult TextInputController::handleShortcut(const InputEvent& event, 
     }
 
     if (event.key == kCopyKey || event.key == kCutKey) {
-        if (field.shadowNode->getConcreteProps().secureTextEntry) {
+        if (field.shadowNode->getConcreteProps().secureTextEntry || !field.editor.hasSelection()) {
             return TextInputKeyResult::Consumed;
         }
 
@@ -452,20 +444,28 @@ void TextInputController::dispatchCommand(const SceneCommand& command) {
     publish(field);
 }
 
-void TextInputController::synchronize() {
-    for (auto& entry : fields_) {
+void TextInputController::reconcileFields() {
+    for (auto entry = fields_.begin(); entry != fields_.end();) {
         // The newest clone rather than the node the commit walk handed over: a state write this loop made last
         // frame produced a new one, and reconciling against the old revision would replay the same write.
+        TextInputField& field = entry->second;
         const std::shared_ptr<const TextInputShadowNode> shadowNode =
             std::dynamic_pointer_cast<const TextInputShadowNode>(
-                uiManager_->getNewestCloneOfShadowNode(*entry.second.shadowNode));
+                uiManager_->getNewestCloneOfShadowNode(*field.shadowNode));
 
         if (shadowNode == nullptr) {
+            entry = fields_.erase(entry);
             continue;
         }
 
-        entry.second.shadowNode = shadowNode;
-        reconcile(entry.second);
+        field.adoptShadowNode(shadowNode);
+        reconcile(field);
+        ++entry;
+    }
+}
+
+void TextInputController::publishFields() {
+    for (auto& entry : fields_) {
         publish(entry.second);
     }
 }
@@ -508,11 +508,15 @@ std::optional<TextInputContentPurpose> TextInputController::focusedContentPurpos
 
     const TextInputProps& props = field->shadowNode->getConcreteProps();
 
+    if (!allowsEditing(props)) {
+        return std::nullopt;
+    }
+
     return textInputContentPurpose(props.secureTextEntry, props.keyboardType);
 }
 
 void TextInputController::onImePreedit(const std::string& text, int32_t cursorBegin, int32_t cursorEnd) {
-    TextInputField* field = focusedField();
+    TextInputField* field = text.empty() ? focusedField() : focusedEditableField();
 
     if (field != nullptr) {
         field->editor.applyPreedit(text, cursorBegin, cursorEnd);
@@ -520,7 +524,7 @@ void TextInputController::onImePreedit(const std::string& text, int32_t cursorBe
 }
 
 void TextInputController::onImeCommit(const std::string& text) {
-    TextInputField* field = focusedField();
+    TextInputField* field = focusedEditableField();
 
     if (field != nullptr) {
         field->editor.insertText(text);
@@ -528,11 +532,17 @@ void TextInputController::onImeCommit(const std::string& text) {
 }
 
 void TextInputController::onImeDeleteSurrounding(uint32_t beforeLength, uint32_t afterLength) {
-    TextInputField* field = focusedField();
+    TextInputField* field = focusedEditableField();
 
     if (field != nullptr) {
         field->editor.deleteSurrounding(beforeLength, afterLength);
     }
+}
+
+TextInputController::TextInputField* TextInputController::focusedEditableField() {
+    TextInputField* field = focusedField();
+
+    return field != nullptr && allowsEditing(field->shadowNode->getConcreteProps()) ? field : nullptr;
 }
 
 TextInputController::TextInputField* TextInputController::focusedField() {
@@ -565,18 +575,19 @@ void TextInputController::publish(TextInputField& field) {
 
     field.editor.setMaximumLength(props.maxLength);
     field.editor.setMultiline(props.multiline);
-    field.editor.setSecure(props.secureTextEntry);
 
     const std::string displayed = field.editor.displayText();
     const facebook::react::TextInputState& stateData = field.shadowNode->getStateData();
+    const int eventCount = field.editor.mostRecentEventCount();
     const bool isStateCurrent = stateData.attributedStringBox.getValue().getString() == displayed &&
-                                stateData.mostRecentEventCount == field.editor.mostRecentEventCount();
+                                stateData.mostRecentEventCount == eventCount;
 
-    // The second test is what stops a commit per frame while the first one is still in flight: a state write is
-    // asynchronous, so the shadow node this loop reads is the pre-write one until the commit lands.
-    if (!isStateCurrent && field.writtenEventCount != field.editor.mostRecentEventCount()) {
+    if (!isStateCurrent && (field.writtenEventCount != eventCount || field.writtenSecure != props.secureTextEntry)) {
         writeState(field);
-        field.writtenEventCount = field.editor.mostRecentEventCount();
+        field.writtenEventCount = eventCount;
+        field.writtenSecure = props.secureTextEntry;
+    } else if (isStateCurrent) {
+        field.writtenEventCount = -1;
     }
 
     const bool isFocused = field.shadowNode->getTag() == focusedTag_;
@@ -640,20 +651,22 @@ void TextInputController::publish(TextInputField& field) {
                                                    static_cast<float>(box.size.width), geometry.contentWidth);
         editorState.scrollOffsetX = field.scrollOffsetX;
     }
+#else
+    field.contentSize = field.shadowNode->getLayoutMetrics().frame.size;
+#endif
 
-    if (isFocused && textInputFocusSink_ != nullptr) {
+    if (isFocused && textInputFocusSink_ != nullptr && allowsEditing(props)) {
         const EditorModel::SurroundingText surrounding = field.editor.surroundingText();
 
         textInputFocusSink_->setSurroundingText(surrounding.text, static_cast<int32_t>(surrounding.cursorByte),
                                                 static_cast<int32_t>(surrounding.anchorByte));
+#ifdef RNL_ENABLE_TEXT_GEOMETRY
         textInputFocusSink_->setCursorRectangle(
             static_cast<int32_t>(box.origin.x + geometry.caret.origin.x - field.scrollOffsetX),
             static_cast<int32_t>(box.origin.y + geometry.caret.origin.y),
             static_cast<int32_t>(geometry.caret.size.width), static_cast<int32_t>(geometry.caret.size.height));
-    }
-#else
-    field.contentSize = field.shadowNode->getLayoutMetrics().frame.size;
 #endif
+    }
 
     mountingManager_->setEditorState(field.shadowNode->getTag(), editorState);
     emitEvents(field);

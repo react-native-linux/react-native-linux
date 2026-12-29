@@ -67,12 +67,8 @@ public:
                         std::shared_ptr<LinuxMountingManager> mountingManager, facebook::react::SurfaceId surfaceId);
 
     /**
-     * The `<TextInput>` nodes of the committed tree, in mount order, refreshed once per commit.
-     *
-     * Every mounted field gets a buffer, not only the focused one, and that is what makes `secureTextEntry`
-     * structural rather than conditional: the masked string is published into the state on the first frame a
-     * field exists, so no paragraph is ever built from the buffer — react-native-macos#423 in a golden. A field
-     * whose node has left the tree loses its entry here and nowhere else.
+     * Refreshes the `<TextInput>` nodes once per commit in mount order. Each field keeps its buffer until
+     * its node leaves the tree.
      */
     void setMountedFields(const std::vector<std::shared_ptr<const TextInputShadowNode>>& shadowNodes);
 
@@ -114,10 +110,10 @@ public:
     void handleScroll(const InputEvent& event);
 
     /**
-     * Reconciles every live field with React and republishes what the scene draws. Called once per frame, after
-     * the frame's input, so an edit and the props update that answers it settle in the same frame.
+     * Reconcile with React at the end of the frame, then publish after the input dispatcher updates IME focus.
      */
-    void synchronize();
+    void reconcileFields();
+    void publishFields();
 
     /**
      * Publishes the focused field now rather than at the end of the frame. A key or commit and the Return after it
@@ -144,7 +140,7 @@ public:
     void setTextInputFocusSink(TextInputFocusSink* textInputFocusSink) noexcept;
 
     /**
-     * The content purpose of the focused field, or nothing at all when no field holds the caret.
+     * The content purpose of the focused editable field, if any.
      *
      * This is the app half of the text-input session's enable policy, and it is a question rather than a
      * notification because the answer changes without focus moving: a "show password" toggle flips
@@ -162,6 +158,8 @@ private:
      * how far a single-line field has scrolled to keep the caret in view.
      */
     struct TextInputField {
+        void adoptShadowNode(const std::shared_ptr<const TextInputShadowNode>& node);
+
         std::shared_ptr<const TextInputShadowNode> shadowNode;
         EditorModel editor;
         std::string reactTreeText;
@@ -188,8 +186,10 @@ private:
         facebook::react::Size emittedContentSize{};
         bool hasEmittedContentSize{false};
         int writtenEventCount{-1};
+        bool writtenSecure{false};
     };
 
+    TextInputField* focusedEditableField();
     TextInputField* focusedField();
     TextInputField* fieldUnderPointer(facebook::react::Point surfacePoint);
     const TextInputField* focusedField() const;

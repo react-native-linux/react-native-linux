@@ -1,0 +1,37 @@
+{
+  "name": "public-text-input-read-only",
+  "bundle": "public-text-input-read-only.tsx",
+  "ready": "public-text-input-read-only: committed",
+  "frames": 900,
+  "windowFlags": [
+    "--no-decorations",
+    "--inject-key-sequence",
+    "{Tab}{Commit:Denied}{DeleteSurrounding}{Preedit:Denied}x{Ctrl+A}{Ctrl+C}{Tab}{Commit:Denied}{DeleteSurrounding}{Preedit:Denied}{Tab}{Commit:Denied}{DeleteSurrounding}{Preedit:Denied}{Tab}{Ctrl+V}{Preedit:Draft}{Preedit:}{Commit:Denied}{DeleteSurrounding}{Preedit:Denied}x{Ctrl+A}{Ctrl+C}{Tab}{Ctrl+V}{Shift+Tab}{End}{Commit:!}"
+  ],
+  "steps": ["await public-text-input-read-only: multiline change 4 MultiSingle!"],
+  "expect": [
+    "public-text-input-read-only: single focus 1",
+    "public-text-input-read-only: single selection 0..6",
+    "public-text-input-read-only: second single focus",
+    "public-text-input-read-only: second multiline focus",
+    "public-text-input-read-only: multiline focus 1",
+    "public-text-input-read-only: multiline change 1 MultiSingle",
+    "public-text-input-read-only: multiline change 2 MultiSingleDraft",
+    "[rnl-ime] field blurred",
+    "public-text-input-read-only: multiline change 3 MultiSingle",
+    "public-text-input-read-only: multiline selection 0..11",
+    "public-text-input-read-only: paste target focus",
+    "public-text-input-read-only: pasted MultiSingle",
+    "public-text-input-read-only: multiline focus 2",
+    "public-text-input-read-only: multiline change 4 MultiSingle!"
+  ],
+  "reject": [
+    "public-text-input-read-only: single changed",
+    "public-text-input-read-only: single focus 2",
+    "public-text-input-read-only: disabled focus",
+    "public-text-input-read-only: second single changed",
+    "public-text-input-read-only: second multiline changed",
+    "public-text-input-read-only: multiline focus 3",
+    "public-text-input-read-only: multiline change 5"
+  ]
+}

@@ -1,9 +1,11 @@
 #include "RetainedScene.h"
 
 #include "ActivityIndicatorContent.h"
+#include "EditorModel.h"
 #include "ImageContent.h"
 #include "ScrollIndicator.h"
 #include "SwitchContent.h"
+#include "TextGeometry.h"
 #include "TextInputComponent.h"
 
 #include <react/renderer/attributedstring/AttributedString.h>
@@ -659,6 +661,10 @@ void readEditorContent(SceneNode& node, const facebook::react::ShadowView& shado
                 facebook::react::AttributedString::Fragment{.string = textInputProps->placeholder,
                                                             .textAttributes = placeholderAttributes,
                                                             .parentShadowView = {}});
+        }
+    } else if (textInputProps->secureTextEntry) {
+        for (auto& fragment : displayed.getFragments()) {
+            fragment.string = maskGraphemes(kPlatformTextSegmenter(fragment.string));
         }
     }
 

@@ -163,12 +163,9 @@ void TextInputClient::commitComposition(const std::string& text) {
 }
 
 void TextInputClient::onDone(uint32_t serial) {
-    // No flush here: `applyDone` can release pending surrounding-text or cursor-rectangle state that
-    // `InputDispatcher::dispatch()` has not reconciled yet this frame, and flushing on the spot would commit that
-    // release before the frame's own end-of-frame flush commits everything else it produced — two `commit`
-    // requests for one frame's worth of state. `dispatch()` calls `flushTextInput()` exactly once, after
-    // `TextInputController::synchronize()` and `updateTextInput()` have both run, so the released state reaches
-    // the compositor in that one batch instead.
+    // `applyDone()` can release pending surrounding-text or cursor-rectangle state before the frame reconciles it.
+    // `InputDispatcher::dispatch()` calls `reconcileFields()`, `updateTextInput()` and `publishFields()` in order
+    // before its single `flushTextInput()` call, keeping the released state in the frame's one commit batch.
     pushEvents(session_.applyDone(serial));
 }
 

@@ -6347,9 +6347,8 @@ carries is discarded outright (#371 — applying it would type the abandonment i
 now, which is the state-not-transferred-between-fields corruption zed#52952 and #59882 describe), and the
 surrounding text and the cursor rectangle we sent are treated as never having landed, going out again on the
 first `done` whose serial matches. `enable` clears the gate, because the `commit` that carries an `enable`
-cannot wait for a serial that only another `commit` would produce. A compositor that never sends a matching
-`done` therefore sends no more state and stops composing into the field — the composition it was answering
-belonged to a state that is gone.
+cannot wait for a serial that only another `commit` would produce. A stale `done` leaves the applied pre-edit
+in place. A matching `done` without a pre-edit or a session reset clears it.
 
 ### Focus, and what enabling costs
 
@@ -6369,13 +6368,13 @@ hands back. It is a separate class because it is the part that can be wrong in a
 session is a sequence of requests over time, and every bug in the list issue #340 is built from is a sequence,
 not a frame.
 
-**Enablement is re-evaluated, never latched.** The session is enabled when the surface has the compositor's
-keyboard focus **and** a `<TextInput>` holds the platform's focus, and it is disabled the moment either stops
-being true. `InputDispatcher` asks `TextInputController::focusedContentPurpose` at the end of every frame rather
-than only when focus moves, because the answer changes without focus moving — a "show password" toggle flips
-`secureTextEntry` on the field that already has the caret. A focusable node that is not a field disables the
-session rather than leaving it enabled, which is the candidate window that otherwise appears over ordinary
-interface elements.
+**Enablement is re-evaluated, never latched.** The session requires compositor keyboard focus and a focused,
+editable `<TextInput>`. Losing either disables it. Making the field read-only disables the IME while preserving
+keyboard focus. If a composition is active, disabling the session queues an empty preedit. It reaches the editor
+on the next frame, after this frame’s queued commands have run. `InputDispatcher` checks
+`TextInputController::focusedContentPurpose` each frame because props can change on the focused field. A "show
+password" toggle changes `secureTextEntry` without moving the caret. Focusing a non-field also disables the session,
+preventing candidate windows over ordinary interface elements.
 
 **The protocol has no reset request, so a field swap is `disable` then `enable`.** Each half carries its own
 `commit`, because they are two transactions: the first says everything you were told belongs to a field that no
@@ -6693,18 +6692,16 @@ implementation to keep in sync.
 
 ### secureTextEntry, and where the masking happens
 
-The buffer is never masked; the string that reaches a paragraph always is. `EditorModel::displayText` replaces
-each grapheme cluster with one U+2022, `displayOffsetForByte` and `byteForDisplayOffset` move offsets between the
-two, and the controller writes the **masked** string into `TextInputState`. So the paragraph the scene builds,
-the paragraph Yoga measures and the string the caret geometry is computed against are all bullets, and the value
-exists only in the editor and in the `onChange` payload React needs it in.
+The editor keeps the unmasked buffer. `EditorModel::displayText` replaces each grapheme cluster with U+2022.
+`displayOffsetForByte` and `byteForDisplayOffset` translate offsets. The controller publishes the masked string
+in `TextInputState`. Before that asynchronous update arrives, retained-scene masking protects drawn text and both
+automation tree dumps. Upstream Yoga measurement during that interval is tracked separately in #877.
 
-That is structural rather than conditional, and it is why every mounted field gets a buffer rather than only the
-focused one: `InputDispatcher` collects `TextInput` nodes in the same per-commit walk that collects focusables and
-hands them to the controller, so a field that is never focused still publishes its masked string on the first
-frame. The headless render paths dispatch one empty input frame before reading the scene for the same reason — a
-frame is not only what the compositor sent, it is also where fields publish. react-native-macos#423 is the bug
-this arrangement is shaped around.
+Every mounted field gets a buffer. `InputDispatcher` collects `TextInput` nodes in the same per-commit walk that
+collects focusables and hands them to the controller, so a field that is never focused still publishes its masked
+string on the first frame. The headless render paths dispatch one empty input frame before reading the scene for
+the same reason — a frame is not only what the compositor sent, it is also where fields publish.
+react-native-macos#423 is the bug this arrangement is shaped around.
 
 ### Caret and selection geometry
 
@@ -7069,9 +7066,10 @@ is not an edit. And `X` lands between the two `l`s, so the run ends with `text="
 
 The notation is `parseKeySequence` in `InputPipeline.cpp`, which is inside the coverage gate: every character is
 itself, `{Left}` `{Right}` `{Home}` `{End}` `{Backspace}` `{Delete}` `{Enter}` `{Escape}` `{Tab}` name a key,
-`{Shift+Left}` and `{Ctrl+A}` add modifiers, and `{Preedit:nih}` and `{Commit:你好}` inject the composition
-events an input method would have sent — which is what lets a headless run exercise the IME path with no
-compositor and no input method installed. Every event is delivered on its own frame.
+`{Shift+Left}` and `{Ctrl+A}` add modifiers. `{DeleteSurrounding}` deletes one byte before the caret.
+`{Preedit:nih}` and `{Commit:你好}` inject the composition events an input method would have sent — which is
+what lets a headless run exercise the IME path with no compositor and no input method installed. Every event
+is delivered on its own frame. Cage has no input method, so `{Preedit:}` explicitly ends an injected composition.
 
 Two goldens are registered in `goldens/fixtures.ts`, both from that one fixture:
 
@@ -7126,9 +7124,8 @@ what is left in them needs a `UIManager` and a committed tree, and `--type` is t
 - **Two paragraph layouts per field per frame.** The painter measures the geometry and then paints, and both
   build the paragraph. SkParagraph's shaped-run cache absorbs the repeat; removing it means a paragraph type
   crossing the Skia-free header boundary, and it belongs with the frame-time work in #20.
-- **Auto-sized secure fields.** Yoga measures the masked string, so a field sized by its content is sized by its
-  bullets rather than by its value. That is the correct trade — the alternative is the value reaching a
-  paragraph — and it is only visible for a field with no explicit width.
+- **Auto-sized secure fields.** After the controller publishes the masked string, Yoga uses the width of the
+  bullets to size a field with no explicit width. Earlier measurements can still use the unmasked value (#877).
 
 ## Switch (#261)
 
