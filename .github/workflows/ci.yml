@@ -460,6 +460,7 @@ jobs:
       # application's react-native.config.js; its entry is the one `react-native config` prints for that declaration.
       # #684: T3 Code's own modules/t3-highlights at a pinned commit, with the fixture's linux/ added, so the lexer
       # the TurboModule calls is the C that iOS and Android run.
+      # The t3code job reuses this checkout at build/t3code/checkout.
       - &autolink_cpp_libraries
         name: Scaffold and autolink the C++ libraries
         run: |
@@ -868,8 +869,8 @@ jobs:
         run: bun install --frozen-lockfile
 
       - &window_cache_react_native
-        name: Cache vendored React Native
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        name: Restore vendored React Native
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/react-native
           key: rnl-vendor-react-native-ubuntu-24.04-${{ hashFiles('scripts/vendor.lock.json', 'scripts/vendor-react-native.ts') }}
@@ -879,8 +880,8 @@ jobs:
         run: node scripts/vendor-react-native.ts
 
       - &window_cache_skia
-        name: Cache vendored Skia
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        name: Restore vendored Skia
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/skia
           key: rnl-vendor-skia-ubuntu-24.04-${{ hashFiles('scripts/skia.lock.json', 'scripts/vendor-skia.ts') }}
@@ -891,8 +892,8 @@ jobs:
 
       # Use the same fonts for the window and T3 Code golden comparisons.
       - &window_cache_fonts
-        name: Cache vendored fonts
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        name: Restore vendored fonts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages/core/fonts
           key: rnl-vendor-fonts-ubuntu-24.04-${{ hashFiles('scripts/fonts.lock.json', 'scripts/vendor-fonts.ts', 'scripts/vendor-fonts/**') }}
@@ -1103,7 +1104,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.t3code-checkout.outputs.store }}
-          key: t3code-pnpm-${{ runner.os }}-${{ steps.t3code-checkout.outputs.revision }}-${{ hashFiles('bun.lock', 'build/t3code/checkout/pnpm-lock.yaml') }}
+          key: t3code-pnpm-${{ runner.os }}-${{ steps.t3code-checkout.outputs.revision }}
 
       - name: Install T3 Code dependencies
         working-directory: build/t3code/checkout
@@ -1120,10 +1121,10 @@ jobs:
         id: t3code-fixture
         run: |
           set -eo pipefail
-          # The server log tail contains a standalone pairing token and QR code.
+          # Headless serve prints the token, pairing links and QR code together after the startup diagnostics.
           bun run e2e:t3code build/t3code/checkout 2>&1 | sed -E \
-            -e '/\/server\.log:$/,$d' \
-            -e 's~[^[:space:]]*(://|%3a%2f%2f|(pairingUrl|token)(=|%3d))[^[:space:]]*~<url>~gI'
+            -e '/^Token: /,$d' \
+            -e 's~((https?|t3code(-dev|-preview)?)(://|%3a%2f%2f)|(pairingUrl|token)(=|%3d))[^[:space:]]+~<url>~gI'
 
       - name: Upload the T3 Code failure evidence
         if: failure() && steps.t3code-fixture.outcome == 'failure'
