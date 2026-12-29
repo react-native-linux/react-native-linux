@@ -4,6 +4,7 @@
 #include "ShadowTreeTestSupport.h"
 
 #include <folly/dynamic.h>
+#include <functional>
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
@@ -46,11 +47,16 @@ public:
         calls.push_back(
             RecordedFocusCall{.isFocus = true, .fieldIdentifier = fieldIdentifier, .contentPurpose = contentPurpose});
         stateCalls.push_back("focus");
+
+        if (onNextFocus) {
+            std::exchange(onNextFocus, nullptr)();
+        }
     }
 
     void blurField() override {
         calls.push_back(RecordedFocusCall{
             .isFocus = false, .fieldIdentifier = 0, .contentPurpose = TextInputContentPurpose::Normal});
+        stateCalls.push_back("blur");
     }
 
     void setSurroundingText(std::string text, int32_t /*cursor*/, int32_t /*anchor*/) override {
@@ -63,6 +69,7 @@ public:
 
     std::vector<RecordedFocusCall> calls;
     std::vector<std::string> stateCalls;
+    std::function<void()> onNextFocus;
 };
 
 /**
@@ -112,6 +119,22 @@ protected:
 
     void focus(Tag tag) {
         dispatcher_->dispatchCommands({{.tag = tag, .name = kFocusCommandName, .args = folly::dynamic::object()}});
+    }
+
+    void tabToFieldAndCommitProps(folly::dynamic props) {
+        const auto initialField =
+            makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("text", "sample"));
+        react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{initialField}));
+        const auto field = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
+        const auto updatedProps = fieldDescriptor_.cloneProps(
+            PropsParserContext{kSurfaceId, *contextContainer_}, field->getProps(), RawProps{std::move(props)});
+        const auto updatedField = field->clone({.props = updatedProps});
+
+        sink_.stateCalls.clear();
+        sink_.onNextFocus = [this, updatedField]() {
+            react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{updatedField}));
+        };
+        dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab"}});
     }
 
     /** The one shape every `focusField` call in these tests takes: a Normal-purpose field, named by its tag. */
@@ -223,6 +246,26 @@ TEST_F(InputDispatcherTest, ChangingEditabilityRefreshesTheImeWithoutMovingFocus
         EXPECT_NE(type, "topFocus");
         EXPECT_NE(type, "topBlur");
     }
+}
+
+TEST_F(InputDispatcherTest, MakingTheFieldSecureDuringDispatchUpdatesImeBeforePublishingSurroundingText) {
+    tabToFieldAndCommitProps(folly::dynamic::object("secureTextEntry", true));
+
+    ASSERT_EQ(sink_.calls.size(), 2U);
+    expectFocusFieldCall(sink_.calls.front(), kFieldAlphaTag);
+    EXPECT_TRUE(sink_.calls.back().isFocus);
+    EXPECT_EQ(sink_.calls.back().fieldIdentifier, kFieldAlphaTag);
+    EXPECT_EQ(sink_.calls.back().contentPurpose, TextInputContentPurpose::Password);
+    EXPECT_EQ(sink_.stateCalls, (std::vector<std::string>{"focus", "focus", "surrounding ••••••", "flush"}));
+}
+
+TEST_F(InputDispatcherTest, MakingTheFieldReadOnlyDuringDispatchBlursImeBeforePublishingSurroundingText) {
+    tabToFieldAndCommitProps(folly::dynamic::object("editable", false));
+
+    ASSERT_EQ(sink_.calls.size(), 2U);
+    expectFocusFieldCall(sink_.calls.front(), kFieldAlphaTag);
+    EXPECT_FALSE(sink_.calls.back().isFocus);
+    EXPECT_EQ(sink_.stateCalls, (std::vector<std::string>{"focus", "blur", "flush"}));
 }
 
 TEST_F(InputDispatcherTest, BlurCommandOnlyClearsTheFieldThatOwnsFocus) {

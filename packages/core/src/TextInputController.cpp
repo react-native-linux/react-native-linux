@@ -94,12 +94,7 @@ TextInputController::TextInputController(std::shared_ptr<facebook::react::UIMana
 
 void TextInputController::TextInputField::adoptShadowNode(const std::shared_ptr<const TextInputShadowNode>& node) {
     shadowNode = node;
-    const TextInputProps& props = node->getConcreteProps();
-    editor.setSecure(props.secureTextEntry);
-
-    if (editor.isComposing() && !allowsEditing(props)) {
-        editor.applyPreedit("", 0, 0);
-    }
+    editor.setSecure(node->getConcreteProps().secureTextEntry);
 }
 
 void TextInputController::setMountedFields(const std::vector<std::shared_ptr<const TextInputShadowNode>>& shadowNodes) {
@@ -113,6 +108,9 @@ void TextInputController::setMountedFields(const std::vector<std::shared_ptr<con
         if (existing != fields_.end()) {
             TextInputField& field = existing->second;
             field.adoptShadowNode(shadowNode);
+            if (field.editor.isComposing() && !allowsEditing(shadowNode->getConcreteProps())) {
+                reconcile(field);
+            }
             mounted.emplace(shadowNode->getTag(), std::move(field));
 
             continue;
@@ -450,19 +448,32 @@ void TextInputController::dispatchCommand(const SceneCommand& command) {
 }
 
 void TextInputController::synchronize() {
-    for (auto& entry : fields_) {
+    reconcileFields();
+    publishFields();
+}
+
+void TextInputController::reconcileFields() {
+    for (auto entry = fields_.begin(); entry != fields_.end();) {
         // The newest clone rather than the node the commit walk handed over: a state write this loop made last
         // frame produced a new one, and reconciling against the old revision would replay the same write.
+        TextInputField& field = entry->second;
         const std::shared_ptr<const TextInputShadowNode> shadowNode =
             std::dynamic_pointer_cast<const TextInputShadowNode>(
-                uiManager_->getNewestCloneOfShadowNode(*entry.second.shadowNode));
+                uiManager_->getNewestCloneOfShadowNode(*field.shadowNode));
 
         if (shadowNode == nullptr) {
+            entry = fields_.erase(entry);
             continue;
         }
 
-        entry.second.adoptShadowNode(shadowNode);
-        reconcile(entry.second);
+        field.adoptShadowNode(shadowNode);
+        reconcile(field);
+        ++entry;
+    }
+}
+
+void TextInputController::publishFields() {
+    for (auto& entry : fields_) {
         publish(entry.second);
     }
 }
@@ -558,13 +569,15 @@ void TextInputController::reconcile(TextInputField& field) {
     const facebook::react::TextInputState& stateData = field.shadowNode->getStateData();
     const std::string reactTreeText = stateData.reactTreeAttributedString.getString();
 
-    if (reactTreeText == field.reactTreeText) {
-        return;
+    if (reactTreeText != field.reactTreeText) {
+        field.reactTreeText = reactTreeText;
+        field.writtenEventCount = -1;
+        field.editor.reconcileProps(reactTreeText, static_cast<int>(stateData.mostRecentEventCount));
     }
 
-    field.reactTreeText = reactTreeText;
-    field.writtenEventCount = -1;
-    field.editor.reconcileProps(reactTreeText, static_cast<int>(stateData.mostRecentEventCount));
+    if (field.editor.isComposing() && !allowsEditing(field.shadowNode->getConcreteProps())) {
+        field.editor.applyPreedit("", 0, 0);
+    }
 }
 
 void TextInputController::publish(TextInputField& field) {
@@ -578,10 +591,8 @@ void TextInputController::publish(TextInputField& field) {
     const int eventCount = field.editor.mostRecentEventCount();
     const bool isStateCurrent = stateData.attributedStringBox.getValue().getString() == displayed &&
                                 stateData.mostRecentEventCount == eventCount;
-    const bool supersedesSecureWrite = field.writtenEventCount != -1 && field.writtenSecure != props.secureTextEntry;
 
-    // A prior write can still be queued even when the mounted state already matches the new security mode.
-    if (supersedesSecureWrite || (!isStateCurrent && field.writtenEventCount != eventCount)) {
+    if (!isStateCurrent && (field.writtenEventCount != eventCount || field.writtenSecure != props.secureTextEntry)) {
         writeState(field);
         field.writtenEventCount = eventCount;
         field.writtenSecure = props.secureTextEntry;

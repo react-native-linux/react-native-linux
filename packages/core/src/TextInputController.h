@@ -109,11 +109,13 @@ public:
      */
     void handleScroll(const InputEvent& event);
 
-    /**
-     * Reconciles every live field with React and republishes what the scene draws. Called once per frame, after
-     * the frame's input, so an edit and the props update that answers it settle in the same frame.
-     */
     void synchronize();
+
+    /**
+     * Reconcile with React at the end of the frame, then publish after the input dispatcher updates IME focus.
+     */
+    void reconcileFields();
+    void publishFields();
 
     /**
      * Publishes the focused field now rather than at the end of the frame. A key or commit and the Return after it

@@ -167,6 +167,16 @@ TEST_F(TextInputControllerTest, EnterOnADefaultSingleLineFieldSubmitsAndBlurs) {
     EXPECT_EQ(result, TextInputKeyResult::ConsumedAndBlurred);
 }
 
+TEST_F(TextInputControllerTest, SynchronizeRemovesAFieldMissingFromTheShadowTree) {
+    commitTextInput(folly::dynamic::object());
+    ASSERT_TRUE(controller_->focusedContentPurpose().has_value());
+
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>());
+    controller_->synchronize();
+
+    EXPECT_FALSE(controller_->focusedContentPurpose().has_value());
+}
+
 TEST_F(TextInputControllerTest, ProgrammaticTextChangesDoNotEchoChangeEventsAndStaleCommandsAreIgnored) {
     commitTextInput(folly::dynamic::object());
     controller_->synchronize();
@@ -369,9 +379,11 @@ TEST_F(TextInputControllerTest, TogglingSecureEntryWithoutEditingRefreshesThePub
     const auto maskedWrites = takeStateWrites();
     ASSERT_EQ(maskedWrites.size(), 1U);
     setSecureEntry(false);
+    EXPECT_TRUE(takeStateWrites().empty());
+    uiManager_->updateState(maskedWrites.front());
+    controller_->synchronize();
     const auto revealedWrites = takeStateWrites();
     ASSERT_EQ(revealedWrites.size(), 1U);
-    uiManager_->updateState(maskedWrites.front());
     uiManager_->updateState(revealedWrites.front());
     EXPECT_EQ(newestFieldNode()->getStateData().attributedStringBox.getValue().getString(), "sample");
     controller_->synchronize();
@@ -383,6 +395,21 @@ TEST_F(TextInputControllerTest, TogglingSecureEntryWithoutEditingRefreshesThePub
     uiManager_->updateState(clearedWrites.front());
     controller_->synchronize();
     setSecureEntry(true);
+    EXPECT_TRUE(takeStateWrites().empty());
+
+    controller_->setFocusedNode(newestFieldNode());
+    type("a");
+    controller_->synchronize();
+    const auto maskedEditWrites = takeStateWrites();
+    ASSERT_EQ(maskedEditWrites.size(), 1U);
+
+    setSecureEntry(false);
+    const auto revealedEditWrites = takeStateWrites();
+    ASSERT_EQ(revealedEditWrites.size(), 1U);
+    uiManager_->updateState(maskedEditWrites.front());
+    uiManager_->updateState(revealedEditWrites.front());
+    EXPECT_EQ(newestFieldNode()->getStateData().attributedStringBox.getValue().getString(), "a");
+    controller_->synchronize();
     EXPECT_TRUE(takeStateWrites().empty());
 }
 
@@ -661,8 +688,8 @@ TEST_F(TextInputControllerTest, MakingAComposingFieldReadOnlyCancelsAndRejectsCu
             EXPECT_TRUE(controller_->isComposing());
 
             updateTextInput(readOnlyProps);
-            controller_->publishPendingChange();
             EXPECT_FALSE(controller_->isComposing());
+            controller_->publishPendingChange();
             EXPECT_FALSE(controller_->focusedContentPurpose().has_value());
             recordedEventTypes_->clear();
 
@@ -704,6 +731,21 @@ TEST_F(TextInputControllerTest, MakingAComposingFieldReadOnlyCancelsAndRejectsCu
             EXPECT_EQ(clipboardText(), "sample");
         }
     }
+}
+
+TEST_F(TextInputControllerTest, ControlledTextWinsWhenMakingAComposingFieldReadOnly) {
+    commitTextInput(folly::dynamic::object());
+    controller_->onImePreedit("draft", 5, 5);
+    ASSERT_TRUE(controller_->isComposing());
+
+    updateTextInput(folly::dynamic::object("text", "locked")("mostRecentEventCount", 1)("editable", false));
+    EXPECT_FALSE(controller_->isComposing());
+    controller_->synchronize();
+
+    const InputModifiers control{.control = true};
+    controller_->handleKey(key("a", control));
+    controller_->handleKey(key("c", control));
+    EXPECT_EQ(clipboardText(), "locked");
 }
 
 } // namespace

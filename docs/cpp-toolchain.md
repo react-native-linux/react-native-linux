@@ -7066,9 +7066,10 @@ is not an edit. And `X` lands between the two `l`s, so the run ends with `text="
 
 The notation is `parseKeySequence` in `InputPipeline.cpp`, which is inside the coverage gate: every character is
 itself, `{Left}` `{Right}` `{Home}` `{End}` `{Backspace}` `{Delete}` `{Enter}` `{Escape}` `{Tab}` name a key,
-`{Shift+Left}` and `{Ctrl+A}` add modifiers, and `{Preedit:nih}` and `{Commit:你好}` inject the composition
-events an input method would have sent — which is what lets a headless run exercise the IME path with no
-compositor and no input method installed. Every event is delivered on its own frame.
+`{Shift+Left}` and `{Ctrl+A}` add modifiers. `{DeleteSurrounding}` deletes one byte before the caret.
+`{Preedit:nih}` and `{Commit:你好}` inject the composition events an input method would have sent — which is
+what lets a headless run exercise the IME path with no compositor and no input method installed. Every event
+is delivered on its own frame.
 
 Two goldens are registered in `goldens/fixtures.ts`, both from that one fixture:
 

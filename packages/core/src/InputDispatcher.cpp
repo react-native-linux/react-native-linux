@@ -367,10 +367,10 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
         dispatchPointerEvent(event);
     }
 
+    textInputController_.reconcileFields();
     // focusField clears pending state, so report the field before publishing its surrounding text and caret.
-    // Flush after synchronization so the compositor receives the frame's final state in one batch.
     updateTextInput();
-    textInputController_.synchronize();
+    textInputController_.publishFields();
 
     if (textInputFocusSink_ != nullptr) {
         textInputFocusSink_->flushTextInput();
