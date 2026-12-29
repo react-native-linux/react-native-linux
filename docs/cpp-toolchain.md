@@ -7908,11 +7908,13 @@ when weston, lavapipe or the binary is missing, which is what keeps a laptop gre
 incomplete apt list pass CI without rendering anything. As with the raster job, the assertion that the rig did not
 skip is the assertion that it ran.
 
-Its ccache entry is keyed `rnl-ccache-ubuntu-24.04-clang-18-window-...` and falls back through its own prefix to
-the `dev` one, so a cold window job warms from the native job's cache; only the window sources are new. It saves
-under its own key, so the two jobs never race for the same entry on a push to `main`. On failure the rendered PNG files
-are uploaded as the `window-goldens` artifact, which is also how the first pair of goldens is produced on a machine
-without weston: let the job fail on the missing goldens, download the artifact, review it, commit it.
+The `window` job compiles C++ with `-O2 -g` and keeps Debug assertions enabled, while the native `dev`, ASan and
+TSan jobs keep platform C++ unoptimized. It restores and saves ccache entries under
+`rnl-ccache-ubuntu-24.04-clang-18-window-o2-` because its compiler flags differ from `dev`.
+
+On failure the rendered PNG files are uploaded as the `window-goldens` artifact, which is also how the first pair
+of goldens is produced on a machine without weston: let the job fail on the missing goldens, download the artifact,
+review it, commit it.
 
 ## E2E driver (#7)
 
