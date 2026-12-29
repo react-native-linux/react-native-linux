@@ -176,6 +176,9 @@ The original dependency order for epic #634, with the current fixture command be
    Hermes is built optimised in Debug configures (#814). `"main"` runs about 3.1 s after launch. The paired main
    screen shows 0–2 s later and is drawn within the five-second settle. With Hermes slow-debug checks, `"main"`
    takes about 90 s to run and the fixture fails.
+   We require the `t3code` CI job before merging so a runtime or rendering regression in the real app cannot
+   pass on the strength of the smaller test bundles alone (#821). The maintainer updating the pin changes
+   `T3CODE_REVISION` in a dedicated PR, reruns the fixture, and reviews any golden changes.
 8. **The measurement**: against the Electron build (#642), with frame pacing (#20) and the trace surface (#90).
 
 Secondary screens come after the fixture: attachments (#650), webviews (#272), notifications (#274), the image
