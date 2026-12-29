@@ -177,7 +177,8 @@ target_compile_definitions(rnl_core_hermes_tests
 
 if(RNL_OP_SQLITE_ROOT)
     target_sources(rnl_core_hermes_tests PRIVATE OpSQLiteModuleTest.cpp)
-    set_source_files_properties(OpSQLiteModuleTest.cpp PROPERTIES COMPILE_OPTIONS "-iquote${RNL_OP_SQLITE_CPP}")
+    set_source_files_properties(OpSQLiteModuleTest.cpp PROPERTIES
+        COMPILE_OPTIONS "${RNL_OP_SQLITE_COMPILE_OPTIONS}")
 endif()
 
 # Two things exist only where rnl_react_core links Skia, and the sanitizer presets build without it: the decoder

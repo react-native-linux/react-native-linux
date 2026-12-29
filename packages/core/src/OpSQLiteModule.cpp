@@ -34,7 +34,7 @@ OpSQLiteModule::OpSQLiteModule(std::shared_ptr<facebook::react::CallInvoker> jsI
             return Value(static_cast<OpSQLiteModule&>(module).install(runtime));
         }};
     methodMap_["getConstants"] = {
-        0, [](Runtime& runtime, TurboModule&, const Value*, size_t) {
+        0, [](Runtime& runtime, TurboModule&, const Value*, size_t) -> Value {
             return facebook::jsi::Object(runtime);
         }};
     methodMap_["moveAssetsDatabase"] = {

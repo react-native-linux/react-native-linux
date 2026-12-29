@@ -1,0 +1,11 @@
+#pragma once
+
+#include <cstddef>
+
+namespace opsqlite {
+
+// OPTypes.hpp uses unqualified nullptr_t, which libstdc++ need not expose globally.
+// https://unpkg.com/@op-engineering/op-sqlite@18.2.5/cpp/OPTypes.hpp
+using std::nullptr_t;
+
+} // namespace opsqlite
