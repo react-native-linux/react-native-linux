@@ -137,7 +137,7 @@ The most specific matching path takes precedence. The claim's `Files:` line reco
 | `needs:` | Anyone during triage | Missing triage, reproduction or decision |
 | `epic` | Maintainer | Parent tracking related sub-issues |
 
-Use the milestone epic for M0–M5 respectively (#172–#177), or the specific epic for
+Use the milestone epic for M1–M5 respectively (#173–#177), or the specific epic for
 [ecosystem compatibility](https://github.com/react-native-linux/react-native-linux/issues/96),
 [test parity](https://github.com/react-native-linux/react-native-linux/issues/209) or
 [T3 Code](https://github.com/react-native-linux/react-native-linux/issues/634).
