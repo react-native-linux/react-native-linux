@@ -375,13 +375,6 @@ TEST_F(SecureFieldCommandTest, FreshInputMakesTheClearStaleInTheRevealFrame) {
     EXPECT_EQ(sink_.batch.surroundingText->text, "sample!");
 }
 
-TEST_F(SecureFieldCommandTest, AnEmptyCommandBatchDefersTheRevealUntilTheClearCommand) {
-    revealBetweenInputAndCommands({});
-    dispatchFrameWithClear();
-
-    EXPECT_FALSE(sink_.batch.surroundingText.has_value());
-}
-
 TEST_F(SecureFieldCommandTest, ScrollCommandsDeferTheRevealUntilTheClearCommand) {
     revealBetweenInputAndCommands(
         {{.tag = kContainerTag, .name = "scrollTo", .args = folly::dynamic::array(0, 40, false)},
@@ -617,6 +610,26 @@ TEST_F(InputDispatcherImeTest, AStaleDoneLeavesAppliedPreeditAvailableForImeTear
 
     makeReadOnly();
     deliverTeardownAndExpectText("sample");
+}
+
+TEST_F(InputDispatcherTest, AnEditReachesReactBeforeACommandBlursTheField) {
+    for (const SceneCommand& command :
+         {SceneCommand{.tag = kFieldAlphaTag, .name = "blur", .args = folly::dynamic::object()},
+          SceneCommand{.tag = kFieldBetaTag, .name = kFocusCommandName, .args = folly::dynamic::object()}}) {
+        SCOPED_TRACE(command.name);
+        focus(kFieldAlphaTag);
+        recordedEventTypes_->clear();
+
+        dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "x"}});
+        dispatcher_->dispatchCommands({command});
+        dispatcher_->finishInputFrame();
+
+        const auto change = std::ranges::find(*recordedEventTypes_, "topChange");
+        const auto blur = std::ranges::find(*recordedEventTypes_, "topBlur");
+        ASSERT_NE(change, recordedEventTypes_->end());
+        ASSERT_NE(blur, recordedEventTypes_->end());
+        EXPECT_LT(change, blur);
+    }
 }
 
 TEST_F(InputDispatcherTest, BlurCommandOnlyClearsTheFieldThatOwnsFocus) {

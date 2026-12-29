@@ -266,7 +266,6 @@ TEST_F(ModalFocusTest, EscapeIsTheTopmostModalsCloseRequestAndNotABackPress) {
 TEST_F(ModalFocusTest, EscapeInAFieldInsideTheModalClosesTheModalAndKeepsTheField) {
     present({modal(kModalTag, {field(kModalFieldTag)})});
     dispatcher_->dispatch({});
-    dispatcher_->finishInputFrame();
     takeEvents();
 
     dispatcher_->dispatch({keyPress("Escape")});

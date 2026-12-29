@@ -469,8 +469,15 @@ void TextInputController::publishFields() {
 void TextInputController::publishPendingChange() {
     TextInputField* field = focusedField();
 
-    if (field != nullptr) {
+    if (field == nullptr) {
+        return;
+    }
+
+    if (field->editor.mostRecentEventCount() != field->emittedEventCount) {
         publish(*field);
+    } else if (field->hasEmittedContentSize) {
+        // Selection changes do not advance the event count. The first content size must wait for layout.
+        emitEvents(*field);
     }
 }
 

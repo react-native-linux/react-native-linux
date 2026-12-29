@@ -358,9 +358,11 @@ protected:
         return std::exchange(stateWrites_, {});
     }
 
-    static react_native_linux::SceneCommand setText(Tag tag, const char* text) {
-        return {.tag = tag, .name = "setTextAndSelection", .args = folly::dynamic::array(0, text, 0, 0)};
+    static react_native_linux::SceneCommand setText(Tag tag, const char* text, int caret = 0) {
+        return {.tag = tag, .name = "setTextAndSelection", .args = folly::dynamic::array(0, text, caret, caret)};
     }
+
+    void expectEmptyWritesOnReveal(const std::vector<InputEvent>& events);
 
 private:
     std::vector<facebook::react::StateUpdate> stateWrites_;
@@ -379,18 +381,20 @@ protected:
             .eventDispatcher = stateDispatcher_, .contextContainer = contextContainer_, .flavor = nullptr}};
 };
 
-TEST_F(StateRecordingTextInputControllerTest, RevealingAndClearingTwoFieldsQueuesOnlyEmptyStateUpdates) {
+void StateRecordingTextInputControllerTest::expectEmptyWritesOnReveal(const std::vector<InputEvent>& events) {
     constexpr Tag kSecondFieldTag = 21;
     ChildList fields;
     for (const Tag tag : {kFieldTag, kSecondFieldTag}) {
         fields.push_back(react_native_linux::makeConfiguredShadowNode(
-            stateFieldDescriptor_, tag, kSurfaceId, contextContainer_, folly::dynamic::object("secureTextEntry", true),
+            stateFieldDescriptor_, tag, kSurfaceId, contextContainer_,
+            folly::dynamic::object("secureTextEntry", true)("accessible", true),
             std::make_shared<const ChildList>()));
     }
     react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(fields)));
     react_native_linux::InputDispatcher dispatcher(uiManager_, mountingManager_, kSurfaceId);
     dispatcher.dispatch({});
-    dispatcher.dispatchCommands({setText(kFieldTag, "sample"), setText(kSecondFieldTag, "sample")});
+    dispatcher.dispatchCommands({{.tag = kFieldTag, .name = "focus", .args = folly::dynamic::object()},
+                                 setText(kFieldTag, "sample", 6), setText(kSecondFieldTag, "sample")});
     dispatcher.finishInputFrame();
 
     const auto maskedWrites = takeStateWrites();
@@ -410,7 +414,8 @@ TEST_F(StateRecordingTextInputControllerTest, RevealingAndClearingTwoFieldsQueue
         revealed.push_back(node->clone({.props = props}));
     }
     react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(revealed)));
-    dispatcher.dispatch({});
+    dispatcher.dispatch(events);
+    EXPECT_TRUE(takeStateWrites().empty());
     dispatcher.dispatchCommands({setText(kFieldTag, ""), setText(kSecondFieldTag, "")});
     dispatcher.finishInputFrame();
 
@@ -423,6 +428,15 @@ TEST_F(StateRecordingTextInputControllerTest, RevealingAndClearingTwoFieldsQueue
     }
     std::sort(tags.begin(), tags.end());
     EXPECT_EQ(tags, (std::vector<Tag>{kFieldTag, kSecondFieldTag}));
+}
+
+TEST_F(StateRecordingTextInputControllerTest, RevealingAndClearingTwoFieldsQueuesOnlyEmptyStateUpdates) {
+    expectEmptyWritesOnReveal({});
+    for (const char* name : {"Tab", "Home", "Shift"}) {
+        SCOPED_TRACE(name);
+        expectEmptyWritesOnReveal({key(name)});
+    }
+    expectEmptyWritesOnReveal({key("Home"), key("Shift")});
 }
 
 TEST_F(StateRecordingTextInputControllerTest, SettingThenClearingAnEmptyFieldQueuesNoIntermediateState) {

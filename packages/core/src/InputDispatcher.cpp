@@ -813,6 +813,7 @@ void InputDispatcher::applyFocusTransition(const FocusTransition& transition, bo
     }
 
     if (transition.blurredTag != kNoTag && focusedNode_ != nullptr) {
+        textInputController_.publishPendingChange();
         emitFocusEvent(*focusedNode_, false);
     }
 

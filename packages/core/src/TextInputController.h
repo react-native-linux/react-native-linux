@@ -116,9 +116,8 @@ public:
     void publishFields();
 
     /**
-     * Publishes the focused field now rather than at the end of the frame. A key or commit and the Return after it
-     * can share a frame, and a handler that reads its draft or its selection on `keyDown` must see the change
-     * first; `InputDispatcher` calls this before every key event it emits.
+     * Reports pending edits and selection changes before `keyDown` or `blur` so their handlers see the
+     * current draft and selection even when the edit and the event share a frame.
      */
     void publishPendingChange();
 

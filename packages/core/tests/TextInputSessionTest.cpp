@@ -332,7 +332,6 @@ TEST(TextInputSessionTest, AnEmptyUpdateDropsUnsentSurroundingTextWhilePasswordI
     session.setSurroundingText("***", 3, 3);
     ASSERT_TRUE(session.takeBatch().surroundingText.has_value());
 
-    // A setTextAndSelection command can publish a revealed editor before the dispatcher reports its content purpose.
     session.setSurroundingText(kSurroundingText, 5, 5);
     session.setSurroundingText("", 0, 0);
 
