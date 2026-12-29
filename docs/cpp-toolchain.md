@@ -1274,17 +1274,18 @@ response body, because Metro reports a build error as an HTTP 500 with the error
 per socket drives Boost.Beast. Plain `ws://` and Metro's `http://` default to port 80. Secure `wss://` and
 `https://` default to 443 and require TLS 1.2 or later. Before the WebSocket upgrade, OpenSSL verifies the
 peer against the system trust store and Asio checks the certificate against the URL's host name or IP address.
-Only DNS names go in SNI. URLs with empty hosts, leading dots in host names or raw ASCII control characters
-fail before resolution. A leading dot would tell OpenSSL to match any subdomain. Percent-encoded bytes stay
-encoded in the upgrade request.
+Only DNS names go in SNI. URLs with empty hosts, leading dots in host names, raw spaces or ASCII control
+characters fail before resolution. A leading dot would tell OpenSSL to match any subdomain. Percent-encoded
+bytes stay encoded in the upgrade request.
 
 After DNS resolution, one deadline covers the TCP connection, TLS negotiation and WebSocket upgrade. The
 client ignores overlapping pings. A separate close deadline starts when the client requests a close or
 receives a close frame, whichever comes first. A terminal read closes TCP and cancels the deadline so a
-half-closed peer cannot leave a write pending. If the deadline expires, the client closes TCP and lets queued
-completions run before cancelling operations waiting on Beast's internal locks. The I/O thread drains the
-handlers before releasing queued messages, the TLS session and the trust store, even if the module retains
-the client.
+half-closed peer cannot leave a write pending. If the deadline expires, the client reports the close, closes
+TCP and stops the event loop. The I/O thread then cancels outstanding operations and polls for completions
+until no work remains. A queued read can start waiting on a Beast lock during a poll, so the next pass
+cancels it. Only then does the thread release queued messages, the TLS session and the trust store.
+
 Upstream's cxx client instead defaults to port 0, can block forever on an unanswered close and only logs a
 server-initiated close.
 

@@ -334,9 +334,7 @@ void closeDuringStalledWrite(bool halfClose) {
     EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
 }
 
-TEST(BeastWebSocketClientTest, OverlappingPingsBehindAStalledWriteDoNotBlockClose) {
-    closeDuringStalledWrite(false);
-}
+TEST(BeastWebSocketClientTest, OverlappingPingsBehindAStalledWriteDoNotBlockClose) { closeDuringStalledWrite(false); }
 
 TEST(BeastWebSocketClientTest, AHalfCloseDuringCloseAbortsAStalledWrite) { closeDuringStalledWrite(true); }
 
@@ -457,14 +455,15 @@ TEST(BeastWebSocketClientTest, ALeadingDotCannotSelectAllSubdomains) {
     EXPECT_TRUE(parseWebSocketUrl("wss://example.org./"));
 }
 
-TEST(BeastWebSocketClientTest, ControlCharactersMustBePercentEncoded) {
+TEST(BeastWebSocketClientTest, SpacesAndControlCharactersMustBePercentEncoded) {
+    EXPECT_FALSE(parseWebSocketUrl("wss://localhost/one two"));
     EXPECT_FALSE(parseWebSocketUrl("wss://localhost/?value=one\r\nX-Test: two"));
     EXPECT_FALSE(parseWebSocketUrl("ws://localhost/?value=one\n"));
     EXPECT_FALSE(parseWebSocketUrl("ws://localhost/?value=one\r"));
     EXPECT_FALSE(parseWebSocketUrl("ws://localhost/\x7f"));
-    const auto endpoint = parseWebSocketUrl("wss://localhost/?value=one%0D%0Atwo");
+    const auto endpoint = parseWebSocketUrl("wss://localhost/one%20two?value=one%0D%0Atwo");
     ASSERT_TRUE(endpoint.has_value());
-    EXPECT_EQ(endpoint->resource, "/?value=one%0D%0Atwo");
+    EXPECT_EQ(endpoint->resource, "/one%20two?value=one%0D%0Atwo");
 }
 
 TEST(BeastWebSocketClientTest, AUrlWithoutAPortResolvesPortEighty) {

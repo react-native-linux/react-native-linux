@@ -21,7 +21,7 @@ namespace ssl = boost::asio::ssl;
 namespace websocket = boost::beast::websocket;
 
 std::optional<WebSocketEndpoint> parseWebSocketUrl(const std::string& url) {
-    if (std::ranges::any_of(url, [](unsigned char byte) { return byte < 0x20 || byte == 0x7f; })) {
+    if (std::ranges::any_of(url, [](unsigned char byte) { return byte <= 0x20 || byte == 0x7f; })) {
         return std::nullopt;
     }
 
@@ -94,6 +94,20 @@ void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& o
                    const boost::asio::ip::tcp::resolver::results_type& results) { onResolved(error, results); });
         ioContext_.run();
         tcp_.close();
+
+        // A buffered control frame can post a read that parks on Beast's write lock after cancellation.
+        // Polling runs those continuations. Only a stopped context after restart has no work left.
+        // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/read.hpp#L359-L372
+        // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/read.hpp#L629-L642
+        do {
+            cancelPing_.emit(boost::asio::cancellation_type::terminal);
+            cancelWrite_.emit(boost::asio::cancellation_type::terminal);
+            cancelClose_.emit(boost::asio::cancellation_type::terminal);
+            cancelRead_.emit(boost::asio::cancellation_type::terminal);
+            ioContext_.restart();
+            ioContext_.poll();
+        } while (!ioContext_.stopped());
+
         pendingWrites_.clear();
         if (endpoint_.secure) {
             stream_.emplace<PlainStream>(tcp_);
@@ -123,10 +137,8 @@ void BeastWebSocketClient::prepareTls() {
     }
 }
 
-// Beast can park close and read on each other's locks, with writes and pings behind them and no socket I/O
-// left to abort. Each outstanding operation needs its own slot to unwind before the stream is destroyed.
+// Beast can park close and read on each other's locks with no socket I/O left to abort.
 // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/close.hpp#L143-L161
-// https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/read.hpp#L629-L642
 bool BeastWebSocketClient::beginClose() {
     if (!isOpen_) {
         return false;
@@ -138,13 +150,7 @@ bool BeastWebSocketClient::beginClose() {
         if (!error) {
             reportClosed("WebSocket close timed out");
             tcp_.close();
-            // Already queued completions can still park on a Beast lock. Cancel after they have run.
-            boost::asio::post(ioContext_, [this]() {
-                cancelPing_.emit(boost::asio::cancellation_type::terminal);
-                cancelWrite_.emit(boost::asio::cancellation_type::terminal);
-                cancelClose_.emit(boost::asio::cancellation_type::terminal);
-                cancelRead_.emit(boost::asio::cancellation_type::terminal);
-            });
+            ioContext_.stop();
         }
     });
     return true;
