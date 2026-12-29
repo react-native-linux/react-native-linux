@@ -661,6 +661,8 @@ Issue #146 remains open for these outstanding integration criteria.
 
 The harness uses `react-native-svg` 15.16.1. Support for it, `lucide-react-native` and
 `@tabler/icons-react-native` remains in progress. The fixtures cover individual scenes and icons.
+To run the SVG golden locally, use the [harness autolinking setup](../cpp-toolchain.md#third-party-components-in-the-e2e-window-806)
+when configuring the `dev` preset and build both `hello_react` and `rnl_window`.
 
 | Surface | Linux behavior |
 | --- | --- |
