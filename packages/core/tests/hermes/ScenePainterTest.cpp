@@ -188,6 +188,7 @@ TEST(ScenePainterTest, SvgPercentagesUseViewBoxAxesEvenWhenLetterboxed) {
     canvas.clear(SK_ColorWHITE);
     paintSvg(canvas, root, {{0, 0}, {80, 40}});
     EXPECT_EQ(pixels.getColor(15, 20), SK_ColorBLACK);
+    EXPECT_EQ(pixels.getColor(5, 20), SK_ColorWHITE);
 
     canvas.clear(SK_ColorWHITE);
     root.children = {rect};
