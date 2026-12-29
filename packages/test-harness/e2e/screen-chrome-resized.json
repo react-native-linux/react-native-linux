@@ -4,7 +4,7 @@
   "ready": "screen-chrome: frame 0,0 800x600",
   "frames": 300,
   "harnessAutolinking": true,
-  "windowFlags": ["--no-decorations", "--inject-window-sequence", "{Drag:1280x720:1280x720:15}{800x600}"],
+  "windowFlags": ["--no-decorations", "--inject-window-sequence", "{Drag:1280x720:1280x720:30}{800x600}"],
   "steps": ["sleep 300"],
   "expect": [
     "screen-chrome: initial 0,0 1280x720 insets 0,0,0,0",

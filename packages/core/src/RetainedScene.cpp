@@ -1582,14 +1582,15 @@ std::optional<facebook::react::Rect> RetainedScene::frameInRoot(facebook::react:
         return std::nullopt;
     }
 
-    const SceneNodeGeometry geometry = nodeGeometry(nodes_.at(tag), paintStateOfAncestors(nodes_, tag));
-    const auto frame = mappedBounds(geometry.frame, geometry.matrix);
+    const SceneNode& node = nodes_.at(tag);
 
-    if (!hasArea(frame)) {
+    if (node.layoutMetrics.frame.size == facebook::react::Size{}) {
         return std::nullopt;
     }
 
-    return frame;
+    const SceneNodeGeometry geometry = nodeGeometry(node, paintStateOfAncestors(nodes_, tag));
+
+    return mappedBounds(geometry.frame, geometry.matrix);
 }
 
 void RetainedScene::damageImageSource(const std::string& uri,

@@ -1,6 +1,5 @@
 #include "RecordingEventDispatcher.h"
 #include "SceneTestSupport.h"
-#include "WindowDecorations.h"
 
 #include <gtest/gtest.h>
 #include <memory>
@@ -107,16 +106,23 @@ TEST_F(SafeAreaProviderInsetsTest, AProviderUnderAnOffsetWrapperReportsItsFrameI
     EXPECT_EQ(insetsChanges_.front().frame, makeRect(40, 60, 300, 200));
 }
 
-TEST_F(SafeAreaProviderInsetsTest, ClientDecorationsReduceTheFrameWithoutAddingAnotherInset) {
-    using react_native_linux::DecorationMode;
-    const auto content = react_native_linux::contentExtentOf(DecorationMode::Client, false, {}, 800, 600);
-    const ShadowView provider =
-        makeProvider(makeRect(0, 0, static_cast<float>(content.width), static_cast<float>(content.height)));
+TEST_F(SafeAreaProviderInsetsTest, AZeroHeightProviderReportsItsFirstFrame) {
+    const ShadowView provider = makeProvider(makeRect(0, 0, 200, 0));
 
     mount({ShadowViewMutation::CreateMutation(provider), ShadowViewMutation::InsertMutation(kSurfaceTag, provider, 0)});
 
-    EXPECT_EQ(insetsChanges_, (std::vector<InsetsChange>{
-                                  {.top = 0, .right = 0, .bottom = 0, .left = 0, .frame = makeRect(0, 0, 800, 568)}}));
+    ASSERT_EQ(insetsChanges_.size(), 1U);
+    EXPECT_EQ(insetsChanges_.front().frame, makeRect(0, 0, 200, 0));
+}
+
+TEST_F(SafeAreaProviderInsetsTest, AnAncestorScaledToZeroDoesNotSuppressTheFirstFrame) {
+    const auto props = std::make_shared<ViewProps>();
+    props->transform = Transform::Scale(0, 0, 1);
+
+    mountInside(makeStyledView(3, makeRect(0, 0, 200, 100), props), makeProvider(makeRect(0, 0, 200, 100)));
+
+    ASSERT_EQ(insetsChanges_.size(), 1U);
+    EXPECT_EQ(insetsChanges_.front().frame.size, Size{});
 }
 
 TEST_F(SafeAreaProviderInsetsTest, MovingOnlyTheAncestorReportsTheNewFrame) {
@@ -172,7 +178,7 @@ TEST_F(SafeAreaProviderInsetsTest, AProviderUnderADetachedAncestorWaitsForAttach
 
 TEST_F(SafeAreaProviderInsetsTest, CollapsingAndRestoringAProviderKeepsItsLastFrame) {
     const ShadowView provider = makeProvider(makeRect(0, 0, 200, 100));
-    const ShadowView collapsed = makeProvider(makeRect(0, 0, 200, 0));
+    const ShadowView collapsed = makeProvider(makeRect(0, 0, 0, 0));
 
     mount({ShadowViewMutation::CreateMutation(provider), ShadowViewMutation::InsertMutation(kSurfaceTag, provider, 0)});
     mount({ShadowViewMutation::UpdateMutation(provider, collapsed, kSurfaceTag)});

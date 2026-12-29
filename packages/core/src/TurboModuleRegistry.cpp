@@ -21,7 +21,6 @@
 #include "GtReactNativeModule.h"
 #include "HostTimerRegistry.h"
 #include "I18n.h"
-#include "ModalHostComponent.h"
 #include "PlatformColor.h"
 #include "ReanimatedModule.h"
 #include "SafeArea.h"
@@ -135,8 +134,10 @@ public:
         : TurboModule(std::string(kModuleName), std::move(jsInvoker)), dimensions_(std::move(dimensions)) {
         methodMap_["getConstants"] = {
             0, [](facebook::jsi::Runtime& runtime, TurboModule& module, const facebook::jsi::Value*, size_t) {
-                const auto& source = *static_cast<SafeAreaContextModule&>(module).dimensions_;
-                const auto metrics = safeAreaMetrics({.origin = {}, .size = surfaceSizeOf(source)});
+                const auto display = static_cast<SafeAreaContextModule&>(module).dimensions_->metrics();
+                const facebook::react::Size size{.width = static_cast<facebook::react::Float>(display.width),
+                                                 .height = static_cast<facebook::react::Float>(display.height)};
+                const auto metrics = safeAreaMetrics({.origin = {}, .size = size});
 
                 return facebook::jsi::valueFromDynamic(runtime,
                                                        folly::dynamic::object("initialWindowMetrics", metrics));

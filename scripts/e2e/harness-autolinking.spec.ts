@@ -1,14 +1,25 @@
 import { describe, expect, it } from "vitest";
+import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { describeMissingHarnessAutolinking } from "./harness-autolinking.ts";
-import { readFileSync } from "node:fs";
-import { readObject } from "./fields.ts";
+import path from "node:path";
 
-it("uses react-native-safe-area-context without a Bun patch", () => {
-  const contents = readFileSync(new URL("../../package.json", import.meta.url), "utf8");
-  const manifest = readObject(JSON.parse(contents), "root", "package.json");
-  const patches = readObject(manifest["patchedDependencies"] ?? {}, "patchedDependencies", "package.json");
+it("autolinks the unmodified react-native-safe-area-context 5.11.1 npm tree", () => {
+  const root = path.resolve(
+    import.meta.dirname,
+    "../../packages/test-harness/node_modules/react-native-safe-area-context",
+  );
+  const digest = createHash("sha256");
 
-  expect(Object.keys(patches)).not.toContainEqual(expect.stringMatching(/^react-native-safe-area-context(?:@|$)/u));
+  for (const file of readdirSync(root, { encoding: "utf8", recursive: true }).toSorted()) {
+    const filePath = path.join(root, file);
+    if (!lstatSync(filePath).isDirectory()) {
+      digest.update(file).update("\0").update(readFileSync(filePath)).update("\0");
+    }
+  }
+
+  const guidance = "Upgrades change this hash. Update it only after verifying the install against the new npm archive.";
+  expect(digest.digest("hex"), guidance).toBe("d334b34fb9c997d850bc6d3d93e8936d49cd4bc68a01615ae3c743eba22525c2");
 });
 
 const cacheWith = (autolinkingCMake: string): string =>

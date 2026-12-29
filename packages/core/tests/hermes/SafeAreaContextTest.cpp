@@ -1,4 +1,5 @@
 #include "OnJavaScriptThread.h"
+#include "WindowDecorations.h"
 
 #include <cxxreact/JSBigString.h>
 #include <gtest/gtest.h>
@@ -7,9 +8,10 @@
 namespace react_native_linux {
 namespace {
 
-TEST(SafeAreaContextTest, InitialWindowMetricsUseTheConfiguredLogicalSizeBeforeTheFirstMount) {
+TEST(SafeAreaContextTest, InitialWindowMetricsExcludeClientDecorationsBeforeTheFirstMount) {
+    const auto content = contentExtentOf(DecorationMode::Client, false, {}, 973, 673);
     ReactHost host;
-    host.dimensions()->configure(973, 641, 1.5);
+    host.dimensions()->configure(content.width, content.height, 1.5);
     host.loadScript(std::make_unique<facebook::react::JSBigStdString>(R"JAVASCRIPT(
 const metrics = globalThis.nativeModuleProxy.RNCSafeAreaContext?.getConstants().initialWindowMetrics;
 const edges = value => [value.top, value.right, value.bottom, value.left];
