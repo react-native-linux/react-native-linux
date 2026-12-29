@@ -418,7 +418,7 @@ TEST(TextInputSessionTest, IdenticalPreeditIsRestoredAfterACommitOrDeletion) {
     for (const bool staleDone : {false, true}) {
         for (const auto edit : {InputEventKind::ImeCommit, InputEventKind::ImeDeleteSurrounding}) {
             SCOPED_TRACE(staleDone);
-            SCOPED_TRACE(edit);
+            SCOPED_TRACE(testing::PrintToString(edit));
             TextInputSession session = makeEnabledSession();
 
             session.recordPreeditString(kPreeditText, 2, 2);
