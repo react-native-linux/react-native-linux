@@ -38,8 +38,8 @@ std::optional<WebSocketEndpoint> parseWebSocketUrl(const std::string& url);
  * It replaces upstream's own cxx `WebSocketClient`, which this platform shipped first and which has three defects
  * a Metro HMR socket hits: a URL without a port resolves port 0, a close handshake the peer never answers blocks
  * the closing thread forever, and a close the server starts is logged rather than reported. Here the port
- * defaults to 80 or 443, `handshakeTimeout` bounds TCP, TLS and WebSocket handshakes, and every ending reaches
- * the closed callback exactly once.
+ * defaults to 80 or 443, one `handshakeTimeout` covers the TCP connection, TLS and WebSocket upgrade, and
+ * every ending reaches the closed callback exactly once.
  *
  * Threading contract: the owner sets callbacks before connecting and closes from outside the I/O thread.
  * The I/O thread owns the socket and serializes open and close notifications. If it has already stopped,
@@ -95,6 +95,7 @@ private:
     std::deque<std::string> pendingWrites_;
     bool isOpen_{false};
     bool isWriting_{false};
+    bool isPinging_{false};
     bool hasReportedClose_{false};
     std::thread ioThread_;
 };

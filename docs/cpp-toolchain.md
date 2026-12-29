@@ -1278,12 +1278,13 @@ Only DNS names go in SNI. URLs with empty hosts, leading dots in host names or r
 fail before resolution. A leading dot would tell OpenSSL to match any subdomain. Percent-encoded bytes stay
 encoded in the upgrade request.
 
-The TCP deadline stays active through TLS negotiation. Beast's timer is disabled once the WebSocket upgrade
-completes. A single close deadline starts when the client requests a close or receives a close frame,
-whichever comes first. A terminal read closes TCP and cancels the deadline so a half-closed peer cannot
-leave a write pending. If the deadline expires, the client cancels each WebSocket operation and closes TCP.
-This releases operations waiting on Beast's internal locks even when no socket operation is pending. The I/O
-thread drains the handlers before releasing the TLS session and trust store, even if the module retains the client.
+After DNS resolution, one deadline covers the TCP connection, TLS negotiation and WebSocket upgrade. The
+client ignores overlapping pings. A separate close deadline starts when the client requests a close or
+receives a close frame, whichever comes first. A terminal read closes TCP and cancels the deadline so a
+half-closed peer cannot leave a write pending. If the deadline expires, the client closes TCP and lets queued
+completions run before cancelling operations waiting on Beast's internal locks. The I/O thread drains the
+handlers before releasing queued messages, the TLS session and the trust store, even if the module retains
+the client.
 Upstream's cxx client instead defaults to port 0, can block forever on an unanswered close and only logs a
 server-initiated close.
 

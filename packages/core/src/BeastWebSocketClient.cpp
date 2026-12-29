@@ -94,6 +94,7 @@ void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& o
                    const boost::asio::ip::tcp::resolver::results_type& results) { onResolved(error, results); });
         ioContext_.run();
         tcp_.close();
+        pendingWrites_.clear();
         if (endpoint_.secure) {
             stream_.emplace<PlainStream>(tcp_);
         }
@@ -136,11 +137,14 @@ bool BeastWebSocketClient::beginClose() {
     closeTimer_.async_wait([this](const boost::system::error_code& error) {
         if (!error) {
             reportClosed("WebSocket close timed out");
-            cancelPing_.emit(boost::asio::cancellation_type::terminal);
-            cancelWrite_.emit(boost::asio::cancellation_type::terminal);
-            cancelClose_.emit(boost::asio::cancellation_type::terminal);
-            cancelRead_.emit(boost::asio::cancellation_type::terminal);
             tcp_.close();
+            // Already queued completions can still park on a Beast lock. Cancel after they have run.
+            boost::asio::post(ioContext_, [this]() {
+                cancelPing_.emit(boost::asio::cancellation_type::terminal);
+                cancelWrite_.emit(boost::asio::cancellation_type::terminal);
+                cancelClose_.emit(boost::asio::cancellation_type::terminal);
+                cancelRead_.emit(boost::asio::cancellation_type::terminal);
+            });
         }
     });
     return true;
@@ -174,10 +178,14 @@ void BeastWebSocketClient::send(const std::string& message) {
 
 void BeastWebSocketClient::ping() {
     boost::asio::post(ioContext_, [this]() {
-        if (isOpen_) {
-            auto onPing = boost::asio::bind_cancellation_slot(cancelPing_.slot(), [](const auto&) {});
-            std::visit([&](auto& stream) { stream.async_ping({}, onPing); }, stream_);
+        if (!isOpen_ || isPinging_) {
+            return;
         }
+
+        isPinging_ = true;
+        auto onPing =
+            boost::asio::bind_cancellation_slot(cancelPing_.slot(), [this](const auto&) { isPinging_ = false; });
+        std::visit([&](auto& stream) { stream.async_ping({}, onPing); }, stream_);
     });
 }
 
@@ -214,7 +222,6 @@ void BeastWebSocketClient::startWebSocketHandshake(const boost::system::error_co
         return;
     }
 
-    tcp_.expires_never();
     const auto onControl = [this](websocket::frame_type type, boost::beast::string_view) {
         if (type == websocket::frame_type::close) {
             beginClose();
@@ -223,11 +230,6 @@ void BeastWebSocketClient::startWebSocketHandshake(const boost::system::error_co
     std::visit(
         [this, &onControl](auto& stream) {
             stream.control_callback(onControl);
-            stream.set_option(websocket::stream_base::timeout{
-                .handshake_timeout = handshakeTimeout_,
-                .idle_timeout = websocket::stream_base::none(),
-                .keep_alive_pings = false,
-            });
             stream.async_handshake(endpoint_.hostHeader, endpoint_.resource,
                                    [this](const boost::system::error_code& result) { onHandshake(result); });
         },
@@ -235,17 +237,7 @@ void BeastWebSocketClient::startWebSocketHandshake(const boost::system::error_co
 }
 
 void BeastWebSocketClient::onHandshake(const boost::system::error_code& error) {
-    // Beast can leave the upgrade timer running on failure and reuses the same timeout for async_close.
-    // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/stream_impl.hpp#L465-L481
-    std::visit(
-        [](auto& stream) {
-            stream.set_option(websocket::stream_base::timeout{
-                .handshake_timeout = websocket::stream_base::none(),
-                .idle_timeout = websocket::stream_base::none(),
-                .keep_alive_pings = false,
-            });
-        },
-        stream_);
+    tcp_.expires_never();
 
     if (hasReportedClose_ || error) {
         onConnect_(false, hasReportedClose_ ? "WebSocket closed" : error.message());

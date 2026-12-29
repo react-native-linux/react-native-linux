@@ -135,7 +135,7 @@ TEST(BeastWebSocketClientTest, ACloseThePeerNeverAnswersReturnsWithinTheHandshak
     EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
 }
 
-TEST(BeastWebSocketClientTest, OnlyAPingSentWhileOpenReachesThePeer) {
+TEST(BeastWebSocketClientTest, PingsBeforeOpenAreIgnoredAndSuccessivePingsReachThePeer) {
     LoopbackWebSocketServer server;
     EventLog log;
 
@@ -145,15 +145,17 @@ TEST(BeastWebSocketClientTest, OnlyAPingSentWhileOpenReachesThePeer) {
         client.ping();
         connectRecording(client, log, server.url());
 
-        ASSERT_EQ(log.waitFor(1).front(), "open");
+        ASSERT_EQ(log.waitFor(1), Events{"open"});
 
         client.ping();
-        client.send("after the ping");
-
-        EXPECT_EQ(log.waitFor(2).back(), "message after the ping");
+        client.send("first");
+        ASSERT_EQ(log.waitFor(2), (Events{"open", "message first"}));
+        client.ping();
+        client.send("second");
+        EXPECT_EQ(log.waitFor(3), (Events{"open", "message first", "message second"}));
     }
 
-    EXPECT_EQ(server.sessionEnd().pingCount, 1);
+    EXPECT_EQ(server.sessionEnd().pingCount, 2);
 }
 
 TEST(BeastWebSocketClientTest, DestroyingAnOpenClientClosesIt) {
@@ -245,6 +247,12 @@ TEST(BeastWebSocketClientTest, ClosingImmediatelyAfterConnectNeverOpensTheSocket
     EXPECT_EQ(log.waitFor(2), (Events{"closed", "failed"}));
 }
 
+void acceptPeer(tcp::acceptor& acceptor, tcp::socket& peer) {
+    pollfd listener{.fd = acceptor.native_handle(), .events = POLLIN, .revents = 0};
+    ASSERT_EQ(::poll(&listener, 1, 5000), 1);
+    acceptor.accept(peer);
+}
+
 void connectToPeer(BeastWebSocketClient& client, EventLog& log, tcp::socket& peer, const std::string& origin,
                    int receiveBufferSize = 0) {
     tcp::acceptor acceptor{peer.get_executor(), {boost::asio::ip::address_v4::loopback(), 0}};
@@ -252,9 +260,39 @@ void connectToPeer(BeastWebSocketClient& client, EventLog& log, tcp::socket& pee
         acceptor.set_option(tcp::acceptor::receive_buffer_size{receiveBufferSize});
     }
     connectRecording(client, log, origin + ":" + std::to_string(acceptor.local_endpoint().port()));
-    pollfd listener{.fd = acceptor.native_handle(), .events = POLLIN, .revents = 0};
-    ASSERT_EQ(::poll(&listener, 1, 5000), 1);
-    acceptor.accept(peer);
+    acceptPeer(acceptor, peer);
+}
+
+TEST(BeastWebSocketClientTest, PingsFromTheOpenCallbackDoNotBlockCloseAfterATcpDrop) {
+    boost::asio::io_context ioContext;
+    tcp::acceptor acceptor{ioContext, {boost::asio::ip::address_v4::loopback(), 0}};
+    EventLog log;
+    BeastWebSocketClient client;
+    websocket::stream<tcp::socket> peer{ioContext};
+    auto& socket = peer.next_layer();
+    client.setOnClosedCallback([&log](const std::string&) { log.add("closed"); });
+    client.connect("ws://127.0.0.1:" + std::to_string(acceptor.local_endpoint().port()),
+                   [&client, &log](bool connected, const std::string&) {
+                       log.add(connected ? "open" : "failed");
+                       for (int request = 0; request < 3; ++request) {
+                           client.ping();
+                       }
+                   });
+    ASSERT_NO_FATAL_FAILURE(acceptPeer(acceptor, socket));
+    peer.accept();
+    ASSERT_EQ(log.waitFor(1), Events{"open"});
+    pollfd incoming{.fd = socket.native_handle(), .events = POLLIN, .revents = 0};
+    ASSERT_EQ(::poll(&incoming, 1, 2000), 1);
+    std::array<unsigned char, 6> ping{};
+    boost::asio::read(socket, boost::asio::buffer(ping));
+    EXPECT_EQ(ping.front(), 0x89);
+    socket.close();
+    EXPECT_EQ(log.waitFor(2, 2s), (Events{"open", "closed"}));
+
+    auto closing = std::async(std::launch::async, [&client]() { client.close("done"); });
+    EXPECT_EQ(closing.wait_for(2s), std::future_status::ready);
+    closing.get();
+    EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
 }
 
 void closeDuringStalledWrite(bool halfClose) {
@@ -281,6 +319,8 @@ void closeDuringStalledWrite(bool halfClose) {
         std::this_thread::sleep_for(50ms);
     } while (socket.available() > readable);
 
+    client.ping();
+    client.ping();
     auto closing = std::async(std::launch::async, [&client]() { client.close("done"); });
     if (halfClose) {
         EXPECT_EQ(log.waitFor(2, 1s), (Events{"open", "closed"}));
@@ -294,7 +334,7 @@ void closeDuringStalledWrite(bool halfClose) {
     EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
 }
 
-TEST(BeastWebSocketClientTest, ClosingDuringAStalledWriteReturnsWithinTheHandshakeTimeout) {
+TEST(BeastWebSocketClientTest, OverlappingPingsBehindAStalledWriteDoNotBlockClose) {
     closeDuringStalledWrite(false);
 }
 
