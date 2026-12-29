@@ -79,7 +79,6 @@ void OpSQLiteModule::invalidate() noexcept {
                 database->invalidate();
             }
         }
-        state->databases.clear();
     }
 }
 
