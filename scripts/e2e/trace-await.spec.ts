@@ -76,13 +76,6 @@ describe("sendAwaitingTrace", () => {
     expect(rig.waitOutcomes).toEqual([false]);
   });
 
-  it("counts text the app traced before an await with no input before it toward the await that follows", async () => {
-    const rig = createRig(["app ready\npointer bound\n"]);
-
-    expect(await sendThrough(rig, ["await pointer bound", "await app ready", "click 1 2"])).toBeNull();
-    expect(rig.sent).toEqual([[], [], ["click 1 2"]]);
-  });
-
   it("ends the wait as soon as the window closes its trace, and says the window closed", async () => {
     const rig = createRig([], "", true);
 
@@ -91,6 +84,31 @@ describe("sendAwaitingTrace", () => {
     );
     expect(rig.sent).toEqual([["pan 1 0"]]);
     expect(rig.waitOutcomes).toEqual([true]);
+  });
+});
+
+describe("sendAwaitingTrace with a leading await", () => {
+  it("counts text the app traced before an await with no input before it toward the await that follows", async () => {
+    const rig = createRig(["app ready\npointer bound\n"]);
+
+    expect(await sendThrough(rig, ["await pointer bound", "await app ready", "click 1 2"])).toBeNull();
+    expect(rig.sent).toEqual([[], [], ["click 1 2"]]);
+  });
+
+  it("requires fresh trace text for an await after intervening input", async () => {
+    const rig = createRig(["settled\npointer bound\n"]);
+    const steps = ["await pointer bound", "click 1 2", "await settled", "click 3 4"];
+
+    expect(await sendThrough(rig, steps)).toBe(
+      'the trace never produced "settled" before the steps after "await settled"',
+    );
+    expect(rig.sent).toEqual([[], ["click 1 2"]]);
+  });
+
+  it("completes when the script ends with an await", async () => {
+    const rig = createRig(["pointer bound\n"]);
+
+    expect(await sendThrough(rig, ["await pointer bound"])).toBeNull();
   });
 });
 

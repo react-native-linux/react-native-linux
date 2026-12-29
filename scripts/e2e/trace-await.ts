@@ -45,14 +45,14 @@ const isHeldStep = (step: string): boolean => step.startsWith(AWAIT_STEP_PREFIX)
 /** Where the stretch after `heldStep` counts its awaits from, when that is not where the trace ends as it begins. */
 const carriedStretchStart = (
   heldStep: string,
-  hasSentInput: boolean,
+  carryAwaitStart: boolean,
   { heldStart, stretchStart }: { readonly heldStart: number; readonly stretchStart: number },
 ): { readonly stretchStart?: number } => {
   if (isClipboardStep(heldStep)) {
     return { stretchStart: heldStart };
   }
 
-  return hasSentInput ? {} : { stretchStart };
+  return carryAwaitStart ? { stretchStart } : {};
 };
 
 /**
@@ -100,7 +100,14 @@ const sendAwaitingTrace = async ({
       runCommand,
       send,
       steps: remainingSteps,
-      ...carriedStretchStart(heldStep, heldIndex > SCRIPT_START_INDEX, { heldStart, stretchStart }),
+      ...carriedStretchStart(
+        heldStep,
+        heldIndex === SCRIPT_START_INDEX && isHeldStep(remainingSteps[SCRIPT_START_INDEX] ?? ""),
+        {
+          heldStart,
+          stretchStart,
+        },
+      ),
       trace,
     })
   );
