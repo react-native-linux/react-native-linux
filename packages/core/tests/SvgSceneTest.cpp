@@ -102,8 +102,30 @@ TEST(SvgSceneTest, NestedMutationsDamageTheClippedTransformedViewportAndOnlyTheR
     scene.updateNode(svgRoot(3, frame, disabled));
     EXPECT_EQ(scene.findNodeAtPoint(2, {45, 25}).tag, 2);
     scene.updateNode(svgRoot(3, frame));
-    scene.applyAnimatedProps(3, folly::dynamic::object("opacity", 0.0));
+    EXPECT_TRUE(scene.applyAnimatedProps(3, folly::dynamic::object("opacity", 0.0)).empty());
     EXPECT_EQ(scene.snapshot().size(), 1U);
+}
+
+TEST(SvgSceneTest, RejectsAnimatedDescendantPropsWithoutInvalidatingTheViewport) {
+    RetainedScene scene;
+    scene.createNode(svgRoot(2, makeRect(0, 0, 50, 50)));
+    addChild(scene, 2, group(3));
+    const auto original = scene.snapshot().front().svg;
+    scene.takeDamage();
+
+    using folly::dynamic;
+    const auto transform = dynamic::array(dynamic::object("translateX", 10));
+    const dynamic props =
+        dynamic::object("opacity", 0.25)("backgroundColor", -1)("transform", transform)("strokeDashoffset", 4);
+    const auto rejected = scene.applyAnimatedProps(3, props);
+    ASSERT_EQ(rejected.size(), props.size());
+    for (const auto& prop : rejected) {
+        EXPECT_EQ(prop.rejection, react_native_linux::AnimatedPropRejection::Unsupported);
+        EXPECT_TRUE(props.count(prop.name));
+    }
+    EXPECT_TRUE(scene.takeDamage().empty());
+    EXPECT_EQ(scene.nodes().at(3).opacity, 1);
+    EXPECT_EQ(scene.snapshot().front().svg, original);
 }
 
 TEST(SvgSceneTest, RewritingAnSvgTagDropsBothItsPropsAndItsCachedTree) {
@@ -143,12 +165,21 @@ TEST(SvgSceneTest, ReparentingANestedViewportDamagesBothOuterRoots) {
     EXPECT_TRUE(before.back().svg->children.empty());
     scene.updateNode(svgRoot(5, makeRect(1, 1, 10, 10)));
     EXPECT_EQ(scene.takeDamage(), (SceneDamage{right, right}));
+}
 
-    scene.insertChild(2, child, 0);
-    EXPECT_EQ(scene.takeDamage(), (SceneDamage{right, left}));
-    const SceneSnapshot moved = scene.snapshot();
-    EXPECT_EQ(moved.front().svg->children.size(), 1U);
-    EXPECT_TRUE(moved.back().svg->children.empty());
+TEST(SvgSceneTest, SkipsADeletedViewWhoseOldSvgParentNeverReceivedARemove) {
+    RetainedScene scene;
+    const Rect frame = makeRect(0, 0, 50, 50);
+    scene.createNode(svgRoot(2, frame));
+    scene.createNode(makeView(3, frame));
+    const ShadowView child = makeView(4, frame);
+    addChild(scene, 2, child);
+    scene.insertChild(3, child, 0);
+    scene.deleteNode(4);
+    const auto snapshot = scene.snapshot();
+    ASSERT_EQ(snapshot.size(), 1U);
+    ASSERT_NE(snapshot.front().svg, nullptr);
+    EXPECT_TRUE(snapshot.front().svg->children.empty());
 }
 
 } // namespace

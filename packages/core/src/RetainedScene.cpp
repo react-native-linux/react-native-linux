@@ -1488,10 +1488,6 @@ void RetainedScene::insertChild(facebook::react::Tag parentTag, const facebook::
     damageSubtree(childShadowView.tag);
 
     SceneNode& child = writeNode(childShadowView);
-    if (child.svg && child.parentTag != 0) {
-        eraseChildTag(nodes_, child.parentTag, child.tag);
-    }
-
     child.parentTag = parentTag;
 
     const auto parent = nodes_.find(parentTag);
@@ -1762,6 +1758,14 @@ std::vector<RejectedAnimatedProp> RetainedScene::applyAnimatedProps(facebook::re
 
     SceneNode& node = entry->second;
 
+    if (node.svg && !node.svg->isRoot) {
+        for (const auto& key : props.keys()) {
+            rejectedProps.push_back(
+                RejectedAnimatedProp{.name = key.asString(), .rejection = AnimatedPropRejection::Unsupported});
+        }
+        return rejectedProps;
+    }
+
     damageSubtree(tag);
 
     for (const auto& [key, value] : props.items()) {
@@ -1949,10 +1953,10 @@ std::shared_ptr<const SvgNode> RetainedScene::svgSubtree(const SceneNode& node) 
         tree->children.reserve(node.childTags.size());
 
         for (const auto tag : node.childTags) {
-            const SceneNode& child = nodes_.at(tag);
+            const auto child = nodes_.find(tag);
 
-            if (child.svg) {
-                tree->children.push_back(svgSubtree(child));
+            if (child != nodes_.end() && child->second.svg) {
+                tree->children.push_back(svgSubtree(child->second));
             }
         }
 

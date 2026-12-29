@@ -156,6 +156,104 @@ TEST(ScenePainterTest, RepaintsDamageUnionAndPreservesPixelsOutsideIt) {
     EXPECT_EQ(pixels.getColor(40, 16), kSceneBackgroundColor);
 }
 
+TEST(ScenePainterTest, SvgPercentagesUseViewBoxAxesEvenWhenLetterboxed) {
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(80, 80));
+    ASSERT_NE(surface, nullptr);
+    auto& canvas = *surface->getCanvas();
+    auto rect = std::make_shared<SvgNode>();
+    rect->component = "RNSVGRect";
+    rect->x = rect->y = "25%";
+    rect->width = rect->height = "50%";
+    SvgNode root;
+    root.isRoot = true;
+    root.children = {rect};
+    root.align = "xMidYMid";
+    root.width = root.height = 20;
+    SkPixmap pixels;
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    canvas.clear(SK_ColorWHITE);
+    paintSvg(canvas, root, {{0, 0}, {80, 40}});
+    EXPECT_EQ(pixels.getColor(30, 10), SK_ColorBLACK);
+    EXPECT_EQ(pixels.getColor(50, 10), SK_ColorWHITE);
+    canvas.clear(SK_ColorWHITE);
+    paintSvg(canvas, root, {{0, 0}, {40, 80}});
+    EXPECT_EQ(pixels.getColor(10, 30), SK_ColorBLACK);
+    EXPECT_EQ(pixels.getColor(10, 50), SK_ColorWHITE);
+    canvas.clear(SK_ColorWHITE);
+    root.align.clear();
+    paintSvg(canvas, root, {{0, 0}, {80, 40}});
+    EXPECT_EQ(pixels.getColor(20, 10), SK_ColorBLACK);
+    EXPECT_EQ(pixels.getColor(60, 10), SK_ColorWHITE);
+}
+
+TEST(ScenePainterTest, NestedSvgClipsItsViewBoxAndInheritsFillUnderItsOwnOpacity) {
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(40, 40));
+    ASSERT_NE(surface, nullptr);
+    auto& canvas = *surface->getCanvas();
+    canvas.clear(SK_ColorWHITE);
+    auto rect = std::make_shared<SvgNode>();
+    rect->component = "RNSVGRect";
+    rect->x = 5;
+    rect->y = 6;
+    rect->width = rect->height = 20;
+    auto inner = std::make_shared<SvgNode>();
+    inner->isRoot = true;
+    inner->bbWidth = "50%";
+    inner->bbHeight = 20;
+    inner->x = 2;
+    inner->y = 3;
+    inner->width = inner->height = 10;
+    inner->align = "xMidYMid";
+    inner->opacity = 0.5F;
+    inner->children = {rect};
+    SvgNode root;
+    root.isRoot = true;
+    root.propList = {"fill"};
+    root.style.fill = SK_ColorRED;
+    root.children = {inner};
+    paintSvg(canvas, root, {{0, 0}, {40, 40}});
+    SkPixmap pixels;
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    const SkColor color = pixels.getColor(6, 6);
+    EXPECT_EQ(SkColorGetR(color), 255);
+    EXPECT_NEAR(SkColorGetG(color), 127, 1);
+    EXPECT_EQ(pixels.getColor(5, 6), SK_ColorWHITE);
+    EXPECT_EQ(pixels.getColor(19, 19), color);
+    EXPECT_EQ(pixels.getColor(20, 19), SK_ColorWHITE);
+    EXPECT_EQ(pixels.getColor(19, 20), SK_ColorWHITE);
+}
+
+TEST(ScenePainterTest, SvgRectMirrorsTheResolvedRadiusAndClampsNegativeValues) {
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(80, 40));
+    ASSERT_NE(surface, nullptr);
+    auto& canvas = *surface->getCanvas();
+    auto rect = std::make_shared<SvgNode>();
+    rect->component = "RNSVGRect";
+    rect->width = 80;
+    rect->height = 40;
+    SvgNode root;
+    root.isRoot = true;
+    root.children = {rect};
+    const facebook::react::Rect frame{{0, 0}, {80, 40}};
+    SkPixmap pixels;
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    canvas.clear(SK_ColorWHITE);
+    rect->radiusX = "25%";
+    paintSvg(canvas, root, frame);
+    EXPECT_EQ(pixels.getColor(2, 8), SK_ColorWHITE);
+    EXPECT_EQ(pixels.getColor(10, 10), SK_ColorBLACK);
+    canvas.clear(SK_ColorWHITE);
+    rect->radiusX = nullptr;
+    rect->radiusY = "25%";
+    paintSvg(canvas, root, frame);
+    EXPECT_EQ(pixels.getColor(0, 0), SK_ColorWHITE);
+    EXPECT_EQ(pixels.getColor(5, 2), SK_ColorBLACK);
+    canvas.clear(SK_ColorWHITE);
+    rect->radiusX = -2;
+    paintSvg(canvas, root, frame);
+    EXPECT_EQ(pixels.getColor(0, 0), SK_ColorBLACK);
+}
+
 TEST(ScenePainterTest, SvgRejectsMalformedPathsAndClipsTransformedGroupsAtTheViewport) {
     auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(32, 32));
     ASSERT_NE(surface, nullptr);

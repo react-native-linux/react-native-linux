@@ -35,9 +35,13 @@ TEST(SvgContentTest, ResolvesSolidCurrentAndAbsentBrushes) {
     EXPECT_EQ(svgColor(dynamic::object("type", 0)("payload", 12), "fill"), 12U);
     EXPECT_EQ(svgColor(brush(2), "fill"), std::nullopt);
     EXPECT_EQ(svgColor(brush(0), "fill"), 0U);
+    testing::internal::CaptureStderr();
     EXPECT_EQ(svgColor(brush(1), "stroke"), 0U);
     EXPECT_EQ(svgColor(brush(3), "stroke"), 0U);
     EXPECT_EQ(svgColor(brush(4), "stroke"), 0U);
+    EXPECT_EQ(testing::internal::GetCapturedStderr(), "react-native-svg: unsupported stroke brushRef\n"
+                                                      "react-native-svg: unsupported stroke context-fill\n"
+                                                      "react-native-svg: unsupported stroke context-stroke\n");
     EXPECT_EQ(svgColor(dynamic::object("type", "bad"), "stroke"), 0U);
     EXPECT_EQ(svgColor("bad", "fill"), 0U);
     EXPECT_EQ(svgColor(-2147483649.0, "fill"), 0U);
@@ -111,7 +115,27 @@ TEST(SvgContentTest, AlignsMeetSliceAndStretchedViewBoxes) {
     EXPECT_EQ(stretch.scaleY, 4);
     root.align = "xMidYMid";
     root.meetOrSlice = 2;
-    EXPECT_EQ(svgViewport(root, 30, 40).scaleY, 4);
+    EXPECT_EQ(svgViewport(root, 30, 40).scaleY, 3);
+}
+
+TEST(SvgContentTest, RejectsNonPositiveScalesAndOverflowInEitherPartOfTheTransform) {
+    SvgNode root;
+    root.align = "none";
+    root.width = 1;
+    root.height = 1;
+    EXPECT_EQ(svgViewport(root, -1, 10).scaleY, 0);
+    EXPECT_EQ(svgViewport(root, 10, 0).scaleX, 0);
+    const float largest = std::numeric_limits<float>::max();
+    root.width = 0.5;
+    EXPECT_EQ(svgViewport(root, largest, 10).scaleX, 0);
+    root.width = 1;
+    root.height = 0.5;
+    EXPECT_EQ(svgViewport(root, 10, largest).scaleY, 0);
+    root.x = largest;
+    EXPECT_EQ(svgViewport(root, 2, 1).scaleX, 0);
+    root.x = 0;
+    root.y = -largest;
+    EXPECT_EQ(svgViewport(root, 1, 1).scaleY, 0);
 }
 
 #if RNL_HAS_SVG
@@ -130,11 +154,17 @@ TEST(SvgContentTest, DistinguishesRootsUnsupportedSubtreesAndOrdinaryViews) {
     auto root = std::make_shared<react::RNSVGSvgViewProps>();
     root->vbWidth = 12;
     root->vbHeight = 24;
+    root->bbWidth = "50%";
+    root->bbHeight = 30;
+    root->opacity = 0.4F;
     root->align = "xMidYMid";
     root->color = react::colorFromRGBA(1, 2, 3, 255);
     view.props = root;
     const auto node = readSvgNode(view);
     ASSERT_TRUE(node->isRoot);
+    EXPECT_EQ(node->bbWidth, "50%");
+    EXPECT_EQ(node->bbHeight, 30);
+    EXPECT_EQ(node->opacity, 0.4F);
     EXPECT_EQ(node->style.color, 0xff010203U);
     EXPECT_EQ(svgViewport(*node, 48, 48).translateX, 12);
 }
@@ -189,7 +219,8 @@ std::shared_ptr<const SvgNode> renderable(const char* component, const std::shar
     return node;
 }
 
-TEST(SvgContentTest, ReadsGeneratedRenderablePropsAndMirrorsMissingCornerRadius) {
+TEST(SvgContentTest, ReadsGeneratedRenderablePropsAndPreservesMissingCornerRadii) {
+    testing::internal::CaptureStderr();
     auto group = std::make_shared<react::RNSVGGroupProps>();
     EXPECT_EQ(renderable("RNSVGGroup", group)->component, "RNSVGGroup");
     group = std::make_shared<react::RNSVGGroupProps>();
@@ -197,6 +228,15 @@ TEST(SvgContentTest, ReadsGeneratedRenderablePropsAndMirrorsMissingCornerRadius)
     group->fontSize = 12;
     group->fontWeight = "bold";
     renderable("RNSVGGroup", group);
+    const auto warnings = testing::internal::GetCapturedStderr();
+    for (const std::string name : {"clipPath", "clipRule", "mask", "filter", "markerStart", "markerMid", "markerEnd",
+                                   "responsible (per-shape events)", "pointerEvents on a descendant", "vectorEffect",
+                                   "font", "fontSize", "fontWeight"}) {
+        const auto message = "react-native-svg: unsupported " + name + "\n";
+        EXPECT_NE(warnings.find(message), std::string::npos) << name;
+        EXPECT_EQ(warnings.find(message), warnings.rfind(message)) << name;
+    }
+
     auto path = std::make_shared<react::RNSVGPathProps>();
     path->d = "M0 0 H10";
     EXPECT_EQ(renderable("RNSVGPath", path)->path, path->d);
@@ -211,10 +251,10 @@ TEST(SvgContentTest, ReadsGeneratedRenderablePropsAndMirrorsMissingCornerRadius)
     EXPECT_EQ(renderable("RNSVGLine", line)->width, 9);
     auto rect = std::make_shared<react::RNSVGRectProps>();
     rect->rx = 5;
-    EXPECT_EQ(renderable("RNSVGRect", rect)->radiusY, 5);
+    EXPECT_TRUE(renderable("RNSVGRect", rect)->radiusY.isNull());
     rect = std::make_shared<react::RNSVGRectProps>();
     rect->ry = 3;
-    EXPECT_EQ(renderable("RNSVGRect", rect)->radiusX, 3);
+    EXPECT_TRUE(renderable("RNSVGRect", rect)->radiusX.isNull());
     rect = std::make_shared<react::RNSVGRectProps>();
     rect->rx = 5;
     rect->ry = 9;

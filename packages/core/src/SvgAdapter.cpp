@@ -63,6 +63,9 @@ std::shared_ptr<const SvgNode> readSvgNode(const facebook::react::ShadowView& vi
     const auto* props = view.props.get();
     if (const auto* root = dynamic_cast<const react::RNSVGSvgViewProps*>(props)) {
         node->isRoot = true;
+        node->bbWidth = root->bbWidth;
+        node->bbHeight = root->bbHeight;
+        node->opacity = root->opacity;
         node->x = root->minX;
         node->y = root->minY;
         node->width = root->vbWidth;
@@ -98,8 +101,8 @@ std::shared_ptr<const SvgNode> readSvgNode(const facebook::react::ShadowView& vi
         node->y = rect->y;
         node->width = rect->width;
         node->height = rect->height;
-        node->radiusX = rect->rx.isNull() ? rect->ry : rect->rx;
-        node->radiusY = rect->ry.isNull() ? rect->rx : rect->ry;
+        node->radiusX = rect->rx;
+        node->radiusY = rect->ry;
     } else if (const auto* line = dynamic_cast<const react::RNSVGLineProps*>(props)) {
         readRenderable(*node, *line);
         node->x = line->x1;

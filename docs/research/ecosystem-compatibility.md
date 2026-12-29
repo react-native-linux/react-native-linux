@@ -668,8 +668,11 @@ when configuring the `dev` preset and build both `hello_react` and `rnl_window`.
 | --- | --- |
 | Geometry | `Svg`, nested `G`, `Path`, `Circle`, `Ellipse`, rounded `Rect` and `Line`. JavaScript converts `Polyline` and `Polygon` to paths. Skia parses path data. |
 | Coordinates | Numeric, `px` and percentage lengths, affine matrices, viewport clipping and `viewBox` alignment with `meet`, `slice` or `none`. |
+| Nested `Svg` | Each inner viewport clips to its own width and height at the parent origin, ignores `x` and `y`, and applies its own `viewBox` and opacity. Axial percentages use the `viewBox` dimensions when present. |
 | Paint | Inherited solid colors, `none`, `currentColor`, fill rules, stroke width, caps, joins, miter limit, dashes, offset and fill, stroke and group opacity. Fabric represents both an absent `color` and transparent black as zero, so either inherits the parent color. |
 | Input and damage | Only the transformed SVG root participates in hit testing. Descendant changes invalidate the clipped root bounds. |
+| Updates | React commits update SVG elements. The native animation fast path supports the outer SVG view and rejects direct writes to groups and shapes. |
+| Layout events | `Svg` passes `onLayout` to its inner group as `onSvgLayout`. Linux does not dispatch that event yet ([#874](https://github.com/react-native-linux/react-native-linux/issues/874)). |
 | Skipped subtrees | `Defs`, `Use`, `Symbol`, `ClipPath`, `Mask`, `Marker`, `Pattern`, `LinearGradient`, `RadialGradient`, `Image`, `ForeignObject`, `Text`, `TextPath`, `TSpan`, `Filter`, `FeBlend`, `FeColorMatrix`, `FeComposite`, `FeFlood`, `FeGaussianBlur`, `FeMerge`, `FeOffset`. |
 | Unsupported properties | `clipPath`, `clipRule`, `mask`, `filter`, `markerStart`, `markerMid`, `markerEnd`, `vectorEffect`, group `font`, `fontSize`, `fontWeight`, descendant `pointerEvents` and `responsible`. Paint references, `context-fill` and `context-stroke` yield no paint. |
 

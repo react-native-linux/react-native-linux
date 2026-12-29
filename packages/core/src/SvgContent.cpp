@@ -115,17 +115,22 @@ SvgViewport svgViewport(const SvgNode& root, float width, float height) {
     }
     float horizontal = width / boxWidth;
     float vertical = height / boxHeight;
-    if (root.align != "none" && root.meetOrSlice != 2) {
+    if (root.align != "none") {
         horizontal = vertical = root.meetOrSlice == 1 ? std::max(horizontal, vertical) : std::min(horizontal, vertical);
     }
     const auto offset = [](std::string_view align, float extra) {
         return align.starts_with("Mid") ? extra / 2 : align.starts_with("Max") ? extra : 0.0F;
     };
     const std::string_view align(root.align);
-    return {horizontal, vertical,
-            offset(align.substr(1), width - boxWidth * horizontal) - svgLength(root.x, width) * horizontal,
-            offset(align.substr(std::min<size_t>(5, align.size())), height - boxHeight * vertical) -
-                svgLength(root.y, height) * vertical};
+    const float x = offset(align.substr(1), width - boxWidth * horizontal) - svgLength(root.x, width) * horizontal;
+    const float y = offset(align.substr(std::min<size_t>(5, align.size())), height - boxHeight * vertical) -
+                    svgLength(root.y, height) * vertical;
+    const auto values = {horizontal, vertical, x, y};
+    if (horizontal <= 0 || vertical <= 0 ||
+        !std::ranges::all_of(values, [](float value) { return std::isfinite(value); })) {
+        return {};
+    }
+    return {horizontal, vertical, x, y};
 }
 
 } // namespace react_native_linux

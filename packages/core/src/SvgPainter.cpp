@@ -45,8 +45,9 @@ SkPath shapePath(const SvgNode& node, Viewport viewport) {
     if (node.component == "RNSVGLine") {
         path.moveTo(x, y).lineTo(width, height);
     } else if (node.component == "RNSVGRect" && width > 0 && height > 0) {
-        path.addRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(x, y, width, height), std::min(radiusX, width / 2),
-                                          std::min(radiusY, height / 2)));
+        const float rx = std::clamp(node.radiusX.isNull() ? radiusY : radiusX, 0.0F, width / 2);
+        const float ry = std::clamp(node.radiusY.isNull() ? radiusX : radiusY, 0.0F, height / 2);
+        path.addRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(x, y, width, height), rx, ry));
     } else if (node.component == "RNSVGCircle") {
         const float radius = svgLength(node.radiusX, viewport.diagonal);
         if (radius > 0) {
@@ -93,11 +94,28 @@ void paintShape(SkCanvas& canvas, const SvgNode& node, const SvgStyle& style, Vi
     canvas.drawPath(path, paint);
 }
 
-void paintNode(SkCanvas& canvas, const SvgNode& node, const SvgStyle& parent, Viewport viewport) {
-    if (!(node.opacity > 0)) {
+void paintNode(SkCanvas& canvas, const SvgNode& node, const SvgStyle& parent, Viewport viewport,
+               bool outermost = false) {
+    const float opacity = outermost ? 1 : node.opacity;
+    if (!(opacity > 0)) {
         return;
     }
     SkAutoCanvasRestore restore(&canvas, true);
+    if (node.isRoot) {
+        const float width = outermost ? viewport.width : svgLength(node.bbWidth, viewport.width);
+        const float height = outermost ? viewport.height : svgLength(node.bbHeight, viewport.height);
+        const auto transform = svgViewport(node, width, height);
+        if (width <= 0 || height <= 0 || transform.scaleX <= 0) {
+            return;
+        }
+        canvas.clipRect(SkRect::MakeWH(width, height));
+        canvas.translate(transform.translateX, transform.translateY);
+        canvas.scale(transform.scaleX, transform.scaleY);
+        viewport.width = node.align.empty() ? width : svgLength(node.width, width);
+        viewport.height = node.align.empty() ? height : svgLength(node.height, height);
+        viewport.diagonal =
+            std::hypot(width / transform.scaleX, height / transform.scaleY) / std::numbers::sqrt2_v<float>;
+    }
     const auto& matrix = node.matrix;
     if (!matrix.empty()) {
         if (matrix.size() != 6 || !std::ranges::all_of(matrix, [](float value) { return std::isfinite(value); })) {
@@ -106,8 +124,8 @@ void paintNode(SkCanvas& canvas, const SvgNode& node, const SvgStyle& parent, Vi
         }
         canvas.concat(SkMatrix::MakeAll(matrix[0], matrix[2], matrix[4], matrix[1], matrix[3], matrix[5], 0, 0, 1));
     }
-    if (node.opacity < 1) {
-        canvas.saveLayerAlphaf(nullptr, node.opacity);
+    if (opacity < 1) {
+        canvas.saveLayerAlphaf(nullptr, opacity);
     }
     const auto style = svgStyle(node, parent);
     if (node.isRoot || node.component == "RNSVGGroup") {
@@ -122,22 +140,11 @@ void paintNode(SkCanvas& canvas, const SvgNode& node, const SvgStyle& parent, Vi
 } // namespace
 
 void paintSvg(SkCanvas& canvas, const SvgNode& root, const facebook::react::Rect& frame) {
-    const auto [width, height] = frame.size;
-    const auto transform = svgViewport(root, width, height);
-    if (!(transform.scaleX > 0 && transform.scaleY > 0)) {
-        return;
-    }
     SkAutoCanvasRestore restore(&canvas, true);
     canvas.translate(frame.origin.x, frame.origin.y);
-    canvas.clipRect(SkRect::MakeWH(width, height));
-    canvas.translate(transform.translateX, transform.translateY);
-    canvas.scale(transform.scaleX, transform.scaleY);
-    const float userWidth = width / transform.scaleX;
-    const float userHeight = height / transform.scaleY;
     SvgStyle initial;
     initial.color = SK_ColorBLACK;
-    paintNode(canvas, root, initial,
-              {userWidth, userHeight, std::hypot(userWidth, userHeight) / std::numbers::sqrt2_v<float>});
+    paintNode(canvas, root, initial, {frame.size.width, frame.size.height, 0}, true);
 }
 
 } // namespace react_native_linux
