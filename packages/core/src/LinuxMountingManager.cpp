@@ -287,26 +287,25 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
     for (const facebook::react::ShadowViewMutation& mutation : mountingTransaction.getMutations()) {
         switch (mutation.type) { // COV_EXCL: every ShadowViewMutation::Type value has a case, so the implicit no-match
                                  // branch cannot execute
-        case facebook::react::ShadowViewMutation::Create: {
-            const auto& child = mutation.newChildShadowView;
-            verifyPropsDeriveFromViewProps(child);
-            scene_.createNode(child);
+        case facebook::react::ShadowViewMutation::Create:
+            verifyPropsDeriveFromViewProps(mutation.newChildShadowView);
+            scene_.createNode(mutation.newChildShadowView);
 
-            if (child.componentName != nullptr &&
+            if (const auto& child = mutation.newChildShadowView;
+                child.componentName != nullptr &&
                 std::string_view{child.componentName} == kSafeAreaProviderComponentName) {
                 safeAreaProviders_[child.tag] = {.emitter = child.eventEmitter};
             }
 
             // On the create, not the insert: a modal reordered or reparented is removed and inserted again, and a
             // second `onShow` would run the app's show handler, and its focus, twice.
-            if (isModalHostView(child)) {
+            if (isModalHostView(mutation.newChildShadowView)) {
                 unpaintedOverlays_.push_back(
-                    PendingShow{.tag = child.tag,
+                    PendingShow{.tag = mutation.newChildShadowView.tag,
                                 .emitter = std::static_pointer_cast<const facebook::react::ModalHostViewEventEmitter>(
-                                    child.eventEmitter)});
+                                    mutation.newChildShadowView.eventEmitter)});
             }
             break;
-        }
         case facebook::react::ShadowViewMutation::Delete:
             verifyTagIsKnown("Delete", mutation.oldChildShadowView.tag);
             safeAreaProviders_.erase(mutation.oldChildShadowView.tag);
