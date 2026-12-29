@@ -1,4 +1,4 @@
-import { argv, execPath, stderr } from "node:process";
+import { argv, execPath, stdout } from "node:process";
 import {
   copyFileSync,
   existsSync,
@@ -9,21 +9,26 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { findExecutable, findLavapipeIcd } from "./window-golden.ts";
+import { runUnderCompositor, withSessionBus } from "./headless-compositor.ts";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { hasPresentedFirstFrame } from "./e2e/window-readiness.ts";
+import { once } from "node:events";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { runUnderCompositor } from "./headless-compositor.ts";
 import { tmpdir } from "node:os";
+import { waitUntil } from "./e2e/wait-until.ts";
 
 const COMMUNITY_CLI = "@react-native-community/cli@20.2.0";
 const APPLICATION_NAME = "FreshApp";
+const OTHER_APPLICATION_NAME = "OtherApp";
 const SUCCESSFUL_EXIT_STATUS = 0;
 const FRAME_COUNT = "120";
 const RENDER_TIMEOUT_MS = 120_000;
 const UPDATE_FLAG = "--update";
 const COMMAND_ARGUMENTS_START = 2;
-const MODULE_FLAG_PATTERN = /--module (?<key>\S+)/u;
+const ACTIVATION_URL = "fresh://open";
+const LAUNCH_SCRIPT = "launch:linux";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const buildArgument = argv.slice(COMMAND_ARGUMENTS_START).find((argument) => argument !== UPDATE_FLAG);
@@ -37,7 +42,6 @@ const run = (command: string, commandArguments: readonly string[], cwd: string):
   execFileSync(command, commandArguments, { cwd, stdio: "inherit" });
 };
 
-/** The headless rig, or a loud failure: this smoke test never skips. */
 const requireRig = (): { readonly compositorPath: string; readonly lavapipeIcdPath: string } => {
   const compositorPath = findExecutable("weston");
   const lavapipeIcdPath = findLavapipeIcd();
@@ -51,88 +55,19 @@ const requireRig = (): { readonly compositorPath: string; readonly lavapipeIcdPa
   return { compositorPath, lavapipeIcdPath };
 };
 
-const readLinuxScript = (applicationDirectory: string): string => {
-  const manifest: unknown = JSON.parse(readFileSync(path.join(applicationDirectory, "package.json"), "utf8"));
-
-  if (typeof manifest !== "object" || manifest === null || !("scripts" in manifest)) {
-    return "";
-  }
-
-  const { scripts } = manifest;
-
-  return typeof scripts === "object" && scripts !== null && "linux" in scripts && typeof scripts.linux === "string"
-    ? scripts.linux
-    : "";
-};
-
-/**
- * The `AppRegistry` key the scaffolded `linux` script hands rnl_window (#777), which init must have renamed from the
- * template's `HelloWorld` to the project's name, exactly as it renames the key `index.tsx` registers.
- */
-const readModuleKey = (applicationDirectory: string): string => {
-  const linuxScript = readLinuxScript(applicationDirectory);
-  const moduleKey = MODULE_FLAG_PATTERN.exec(linuxScript)?.groups?.["key"];
-
-  if (moduleKey !== APPLICATION_NAME) {
-    throw new Error(`the scaffolded linux script "${linuxScript}" does not run --module ${APPLICATION_NAME}`);
-  }
-
-  return moduleKey;
-};
-
-/** The scaffolded app's own rnl_window, from the packed core, rendering its own bundle under the headless rig. */
-const renderApplication = async (applicationDirectory: string, bundleDirectory: string): Promise<void> => {
-  const moduleKey = readModuleKey(applicationDirectory);
-  const { compositorPath, lavapipeIcdPath } = requireRig();
-
-  await runUnderCompositor(compositorPath, lavapipeIcdPath, (clientEnvironment) => {
-    const render = spawnSync(
-      path.join(applicationDirectory, "node_modules", ".bin", "rnl_window"),
-      [
-        "--fabric",
-        path.join(bundleDirectory, "index.linux.bundle.js"),
-        "--module",
-        moduleKey,
-        "--screenshot",
-        renderedPath,
-        "--frames",
-        FRAME_COUNT,
-        "--no-decorations",
-      ],
-      { encoding: "utf8", env: clientEnvironment, stdio: ["ignore", "inherit", "pipe"], timeout: RENDER_TIMEOUT_MS },
-    );
-
-    if (render.error instanceof Error) {
-      throw render.error;
-    }
-    stderr.write(render.stderr);
-    if (render.status !== SUCCESSFUL_EXIT_STATUS || render.stderr.includes("[image] could not read")) {
-      throw new Error("rnl_window failed to render the bundled image");
-    }
-
-    if (!existsSync(renderedPath)) {
-      throw new Error(`rnl_window exited without writing ${renderedPath}`);
-    }
-  });
-};
-
 const scratchDirectory = mkdtempSync(path.join(tmpdir(), "rnl-fresh-app-"));
-const applicationDirectory = path.join(scratchDirectory, APPLICATION_NAME);
 
-rmSync(outputDirectory, { force: true, recursive: true });
-mkdirSync(outputDirectory, { recursive: true });
-
-try {
-  run(execPath, [path.join(repositoryRoot, "scripts", "pack-local.ts"), buildDirectory], repositoryRoot);
+const scaffold = (name: string): string => {
+  const directory = path.join(scratchDirectory, name);
   run(
     "npx",
     [
       "--yes",
       COMMUNITY_CLI,
       "init",
-      APPLICATION_NAME,
+      name,
       "--template",
-      pathToFileURL(path.join(repositoryRoot, "packages", "template")).href,
+      new URL("../packages/template", import.meta.url).href,
       "--skip-install",
       "--skip-git-init",
     ],
@@ -146,31 +81,179 @@ try {
       path.join(packDirectory, "react-native-linux-cli-0.0.0.tgz"),
       path.join(packDirectory, "react-native-linux-core-0.0.0.tgz"),
     ],
-    applicationDirectory,
+    directory,
   );
-  const image = path.join(repositoryRoot, "packages", "core", "assets", "rnl-test-image.png");
-  copyFileSync(image, path.join(applicationDirectory, "logo.png"));
-  renameSync(path.join(applicationDirectory, "app.tsx"), path.join(applicationDirectory, "welcome.tsx"));
+  return directory;
+};
+
+const image = path.join(repositoryRoot, "packages", "core", "assets", "rnl-test-image.png");
+
+const prepareApplication = (name: string): void => {
+  const directory = scaffold(name);
+  copyFileSync(image, path.join(directory, "logo.png"));
+  renameSync(path.join(directory, "app.tsx"), path.join(directory, "welcome.tsx"));
   writeFileSync(
-    path.join(applicationDirectory, "app.tsx"),
-    `import { Image } from "react-native";
+    path.join(directory, "app.tsx"),
+    `import { Image, Linking, TurboModuleRegistry } from "react-native";
 import { App as Welcome } from "./welcome.tsx";
+Linking.addEventListener("url", ({ url }) => console.log("forwarded " + url));
+const storage = TurboModuleRegistry.getEnforcing("RNAsyncStorage");
+storage.getValues("settings", ["owner"]).then(async ([entry]) => {
+  if (entry.value == null) {
+    await storage.setValues("settings", [{ key: "owner", value: "${name}" }]);
+    console.log("identity: stored ${name}");
+  } else {
+    console.log("identity: restored " + entry.value);
+  }
+});
 export const App = () => <>
   <Welcome />
   <Image source={require("./logo.png")} style={{ position: "absolute", top: 140, alignSelf: "center", width: 128, height: 96 }} />
 </>;`,
   );
+  run("pnpm", ["bundle:linux"], directory);
+};
 
-  run("pnpm", ["bundle:linux"], applicationDirectory);
-  const archive = path.join(scratchDirectory, "app.tgz");
-  run("pnpm", ["pack", "--out", archive], applicationDirectory);
-  run("tar", ["-xzf", archive], scratchDirectory);
-  const bundleDirectory = path.join(scratchDirectory, "package", "build");
-  if (!readFileSync(path.join(bundleDirectory, "assets", "logo.png")).equals(readFileSync(image))) {
+const unpackBundle = (name: string): void => {
+  const directory = path.join(scratchDirectory, name);
+  const archive = path.join(scratchDirectory, `${name}.tgz`);
+  run("pnpm", ["pack", "--out", archive], directory);
+  run("tar", ["-xzf", archive], directory);
+  if (!readFileSync(path.join(directory, "package", "build", "assets", "logo.png")).equals(readFileSync(image))) {
     throw new Error("the packed app did not preserve logo.png");
   }
+};
 
-  await renderApplication(applicationDirectory, bundleDirectory);
+type ClientEnvironment = Record<string, string | undefined>;
+
+interface AppWindow {
+  readonly child: ChildProcessWithoutNullStreams;
+  readonly closed: Promise<unknown[]>;
+  readonly name: string;
+  readonly screenshot: string;
+  readonly trace: () => string;
+}
+
+const launchOptions = (
+  name: string,
+  environment: ClientEnvironment,
+): { cwd: string; env: ClientEnvironment; timeout: number } => {
+  const directory = path.join(scratchDirectory, name);
+  const binaries = path.join(directory, "node_modules", ".bin");
+
+  return {
+    cwd: path.join(directory, "package"),
+    env: { ...environment, PATH: `${binaries}:${environment["PATH"] ?? ""}`, WAYLAND_DEBUG: "client" },
+    timeout: RENDER_TIMEOUT_MS,
+  };
+};
+
+const startWindow = (name: string, environment: ClientEnvironment): AppWindow => {
+  const screenshot = name === APPLICATION_NAME ? renderedPath : path.join(outputDirectory, "other.png");
+  rmSync(screenshot, { force: true });
+  const child = spawn(
+    "pnpm",
+    [
+      LAUNCH_SCRIPT,
+      "--screenshot",
+      screenshot,
+      "--frames",
+      FRAME_COUNT,
+      "--no-decorations",
+      "--hold-until-stdin-closes",
+    ],
+    launchOptions(name, environment),
+  );
+  let trace = "";
+  const record = (chunk: Buffer): void => {
+    trace += chunk.toString();
+  };
+  child.stdout.on("data", record);
+  child.stderr.on("data", record);
+  const closed = once(child, "close");
+
+  return { child, closed, name, screenshot, trace: (): string => trace };
+};
+
+const waitForTrace = async (application: AppWindow, line: string): Promise<void> => {
+  const ready = (): boolean => hasPresentedFirstFrame(application.trace()) && application.trace().includes(line);
+
+  await waitUntil(() => ready() || application.child.exitCode !== null, RENDER_TIMEOUT_MS);
+  if (!ready() || application.child.exitCode !== null) {
+    throw new Error(`${application.name} did not reach "${line}":\n${application.trace()}`);
+  }
+  stdout.write(`${application.name} presented a frame, ${line}\n`);
+};
+
+const finishWindow = async (application: AppWindow): Promise<void> => {
+  application.child.stdin.end();
+  const [status] = await application.closed;
+  const trace = application.trace();
+  if (
+    status !== SUCCESSFUL_EXIT_STATUS ||
+    !existsSync(application.screenshot) ||
+    trace.includes("[image] could not read") ||
+    !trace.includes(`.set_app_id("org.example.${application.name}")`)
+  ) {
+    throw new Error(`${application.name} failed:\n${trace}`);
+  }
+};
+
+const forwardUrl = async (environment: ClientEnvironment, first: AppWindow): Promise<void> => {
+  const unexpected = path.join(outputDirectory, "unexpected.png");
+  execFileSync(
+    "pnpm",
+    [LAUNCH_SCRIPT, ACTIVATION_URL, "--frames", "1", "--screenshot", unexpected],
+    launchOptions(APPLICATION_NAME, environment),
+  );
+  if (existsSync(unexpected)) {
+    throw new Error("the second launch created another window");
+  }
+  await waitForTrace(first, `forwarded ${ACTIVATION_URL}`);
+};
+
+const runSecond = async (environment: ClientEnvironment, first: AppWindow, action: string): Promise<void> => {
+  const second = startWindow(OTHER_APPLICATION_NAME, environment);
+  try {
+    await waitForTrace(second, `identity: ${action} ${OTHER_APPLICATION_NAME}`);
+    if (action === "restored") {
+      await forwardUrl(environment, first);
+    }
+  } finally {
+    await finishWindow(second);
+  }
+  if (second.trace().includes(ACTIVATION_URL)) {
+    throw new Error("the other app received FreshApp's URL");
+  }
+};
+
+const runPair = async (environment: ClientEnvironment, action: "stored" | "restored"): Promise<void> => {
+  const first = startWindow(APPLICATION_NAME, environment);
+  try {
+    await waitForTrace(first, `identity: ${action} ${APPLICATION_NAME}`);
+    await runSecond(environment, first, action);
+  } finally {
+    await finishWindow(first);
+  }
+};
+
+try {
+  rmSync(outputDirectory, { force: true, recursive: true });
+  mkdirSync(outputDirectory, { recursive: true });
+  run(execPath, [path.join(repositoryRoot, "scripts", "pack-local.ts"), buildDirectory], repositoryRoot);
+  for (const name of [APPLICATION_NAME, OTHER_APPLICATION_NAME]) {
+    prepareApplication(name);
+    unpackBundle(name);
+  }
+
+  const { compositorPath, lavapipeIcdPath } = requireRig();
+  await runUnderCompositor(compositorPath, lavapipeIcdPath, (environment) =>
+    withSessionBus(scratchDirectory, async (socketPath) => {
+      const isolated = { ...environment, DBUS_SESSION_BUS_ADDRESS: `unix:path=${socketPath}`, HOME: scratchDirectory };
+      await runPair(isolated, "stored");
+      await runPair(isolated, "restored");
+    }),
+  );
 } finally {
   rmSync(scratchDirectory, { force: true, recursive: true });
 }

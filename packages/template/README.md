@@ -26,6 +26,21 @@ Edit `app.tsx` to change the welcome screen, then rerun `pnpm linux`.
 Metro bundles `index.tsx` for Linux and `rnl_window --module` selects the `AppRegistry` key renamed during init.
 Without `--module` the binary runs `main`, the key Expo's `registerRootComponent` registers.
 
+### Application identity
+
+The `launch:linux` script in `package.json` passes a development `--app-id` based on the project name, such as
+`org.example.MyApp`. The ID identifies the Wayland surface, routes repeat launches and selects the data directory.
+Before shipping, replace it with a permanent reverse-DNS ID you control, such as `com.yourcompany.MyApp`.
+Use the same ID in the package manifest. Keep `--module` aligned with the registration key in `index.tsx`.
+Choose distinct IDs for projects with the same name or names like `App$One` and `App_One` that share a D-Bus name.
+
+Older templates used `react-native-linux` for every app. To retain access to that data, keep the old launch
+command or pass `--app-id 'react-native-linux'` in the one app that should keep using it.
+Changing the ID selects a new directory under `$XDG_DATA_HOME` (default `~/.local/share`) and a new keyring
+identity. No shared data is copied automatically.
+
+### Bundling
+
 `pnpm bundle:linux` writes `build/index.linux.bundle.js` and the images referenced by `require()` under
 `build/assets`. It then runs [`rnl-expo-assets`](../cli/README.md#an-expo-apps-config-and-fonts-696) for Expo
 config and fonts. Keep `build/assets/app.config` and `build/assets/fonts/` free for that step.
@@ -36,7 +51,8 @@ runtime from, and its Babel plugin runs last in `.babelrc`, as worklets requires
 directive runs on the UI runtime through `scheduleOnUI`; the harness's `worklets-round-trip` e2e scenario proves it
 with this same Babel configuration.
 
-From the repository root, `bun run test:fresh-project` packs the release build, adds a test image to a fresh app,
-and renders its [packed bundle](../core/goldens/fresh-project.png) under Weston with lavapipe. CI uses
+From the repository root, `bun run test:fresh-project` runs two scaffolded apps under Weston with lavapipe
+on a private session bus. It requires `dbus-daemon` and a window built with libsystemd. It checks both surface
+IDs, AsyncStorage after restart, URL forwarding and a [packed image](../core/goldens/fresh-project.png). CI uses
 `bun run test:fresh-project build/dev` and runs the [golden comparison](../core/goldens/fresh-project.spec.ts) separately.
 The `--update` flag replaces the golden. Review the image before committing it.

@@ -34,7 +34,9 @@ describe("the init template", () => {
   it("starts the key index.tsx registers through rnl_window, without running it by hand", () => {
     expect(readJson(path.join(appDirectory, "package.json"))).toMatchObject({
       scripts: {
-        linux: expect.stringContaining("rnl_window --fabric build/index.linux.bundle.js --module HelloWorld"),
+        "launch:linux":
+          "rnl_window --fabric build/index.linux.bundle.js --module 'HelloWorld' --app-id 'org.example.HelloWorld'",
+        linux: "pnpm bundle:linux && pnpm launch:linux",
       },
     });
     expect(readFileSync(path.join(appDirectory, "index.tsx"), "utf8")).not.toContain("runApplication");
