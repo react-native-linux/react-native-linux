@@ -346,6 +346,10 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
     }
 
     for (auto& [tag, provider] : safeAreaProviders_) {
+        if (scene_.nodes().at(tag).layoutMetrics.frame.size == facebook::react::Size{}) {
+            continue;
+        }
+
         const auto frame = scene_.frameInRoot(tag, mountingTransaction.getSurfaceId());
 
         if (frame && provider.lastFrame != frame) {
