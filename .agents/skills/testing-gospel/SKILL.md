@@ -5,14 +5,14 @@ description: The react-native-linux test harness architecture and the coverage c
 
 # Testing gospel
 
-Coverage is a merge gate, not a metric: 100% line+branch on `packages/core` C++ (llvm-cov) and 100% on all TypeScript (Vitest V8 provider). Exclusions exist only as annotated, reviewed markers with reasons.
+Require 100% line and branch coverage for core C++ and 100% lines, branches, statements and functions for TypeScript. Check the measured scope in [cpp-coverage.ts](../../../scripts/cpp-coverage.ts) and [Vitest](../../../vitest.config.ts). Exclusions need documented reasons and review.
 
 ## The four layers
 
 1. **Unit (C++/GoogleTest via CTest):** pure logic — render-tree diffing, damage-region math, prop parsing, layout adapters, animation curves. Deterministic, no GPU, no compositor. Sanitizer jobs (ASan+UBSan, TSan) run this suite on every PR.
 2. **Unit (TypeScript/Vitest):** CLI, Metro platform resolution, codegen wrappers, JS-side module implementations. Colocated `*.spec.ts`.
-3. **Golden-image (renderer correctness):** fixtures rendered via **lavapipe** (Mesa software Vulkan, `VK_ICD_FILENAMES` pinned) under a **headless Wayland compositor** (wlroots headless backend or `weston --backend=headless`), compared to checked-in PNGs with a perceptual diff (SSIM/ΔE threshold, not byte equality — font rasterization varies). Goldens regenerate only through the dedicated command; regenerated goldens appear in the PR diff and get reviewed like code.
-4. **E2E (test-harness app):** boots a real Hermes bundle in the real platform under the headless compositor; injects input via virtual Wayland protocols (`zwlr_virtual_pointer_v1`, `virtual-keyboard-v1`); asserts on screenshots, serialized event traces, and `wp_presentation` frame-timing feedback. Perf scenarios assert p95 frame time against the 8.33 ms budget with a stated regression threshold; results are uploaded as CI artifacts for trend tracking.
+3. **Golden images:** [Raster fixtures](../../../packages/core/goldens/golden.spec.ts) compare pixels exactly unless a fixture specifies tolerance. Window fixtures run under headless Weston with lavapipe. The [window comparator](../../../packages/core/goldens/perceptual-diff.ts) limits the fraction of pixels exceeding its channel tolerance. Regenerate explicitly and review changed PNGs in the PR.
+4. **E2E:** Run Hermes bundles under headless Cage with virtual Wayland pointer and keyboard input. Assert on screenshots, event traces and `wp_presentation` feedback. Each [scenario](../../../packages/core/e2e/animated-views-120hz.json) sets its own timing thresholds. Keep the 8.33 ms hardware target separate from headless measurements. CI uploads the E2E results.
 
 ## Rules
 
@@ -20,4 +20,4 @@ Coverage is a merge gate, not a metric: 100% line+branch on `packages/core` C++ 
 - Flaky tests are bugs: quarantine requires an issue link and a 7-day expiry.
 - Frame-timing assertions never use wall-clock sleeps; they consume `wp_presentation` feedback events.
 - The harness itself is covered: diff algorithm, input injector, and trace serializer have their own unit tests.
-- CI must stay runnable locally: one command per layer, documented in the harness README, containerized deps (Mesa/lavapipe, weston) pinned by digest.
+- Keep CI runnable locally. Document one command per layer in the [check table](../../../CONTRIBUTING.md#checks). Match the distro packages used by the [workflow](../../../.github/workflows/ci.yml). Pin container images by digest when using containers.

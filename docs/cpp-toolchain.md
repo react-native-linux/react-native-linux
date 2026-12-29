@@ -1,13 +1,17 @@
 # C++ toolchain
 
+[Prerequisites](#prerequisites) · [Commands](#commands) · [Window](#building-and-running-rnl_window) ·
+[Autolinking](#autolinking-146-147-149) · [Goldens](#golden-images) · [E2E](#e2e-driver-7) ·
+[Coverage](#unit-tests-and-coverage) · [Known hazards](#known-hazards)
+
 `packages/core` builds `hello_react`: a bridgeless `ReactInstance` running a JavaScript bundle on Hermes, linked
 against the React Native renderer core and Yoga. It is the toolchain proof for issue #3, the engine-embedding proof
-for issue #9, and the headless half of the Fabric bootstrap for issue #10. It is not a renderer: nothing here draws.
+for issue #9, and the headless half of the Fabric bootstrap for issue #10.
 
 `packages/core` also builds `rnl_window`: an xdg-shell window on Wayland, a FIFO Vulkan swapchain, and a Skia Ganesh
 `GrDirectContext` on that device, driven by `wl_surface` frame callbacks. That is issue #8. With
 `--fabric <bundle>` it boots the same `ReactInstance` and `FabricHost` inside the window process and draws the
-retained scene every frame — issue #32, the first React-driven pixels. Without the flag it draws the static
+retained scene when a frame is needed — issue #32, the first React-driven pixels. Without the flag it draws the static
 placeholder card and runs no JavaScript.
 
 `rnl_window --screenshot <output.png> [--frames N]` is the same window, run for `N` frames (presented frames and
@@ -49,8 +53,7 @@ executable takes an optional bundle path and falls back to an inline smoke line 
 
 `react/runtime/hermes` (`bridgelesshermes`) is deliberately not used: it needs `hermes_executor_common` and
 `hermes_inspector_modern`, and the debugger is off in this build. The consequence is that `JSRuntime` falls back to
-`FallbackRuntimeTargetDelegate`, so no CDP-backed console or sampling profiler. TurboModules, the nativemodule tree,
-and the remaining ten `ReactCxxPlatform` subdirectories are still out.
+`FallbackRuntimeTargetDelegate`, so no CDP-backed console or sampling profiler.
 
 ## Fabric bootstrap
 
@@ -583,18 +586,13 @@ touches it, so proving the compositor's own output is not uniformly transparent 
 
 ### Pacing
 
-ADR-0001 decision 3 is implemented literally. `wl_surface.frame` is what throttles: `requestFrameCallback` runs
+`wl_surface.frame` throttles drawing. `requestFrameCallback` runs
 immediately before `vkQueuePresentKHR`, because present is what commits the surface and `wl_surface.frame` applies
-to the next commit on the connection. The run loop then blocks in `poll` on the Wayland file descriptor until the
-callback arrives.
+to the next commit on the connection. The run loop then waits in `poll` on the Wayland file descriptor.
 
-The poll timeout is the mandatory fallback, not a second frame source. Hyprland sends frame callbacks only for the
-active and active-special workspaces, so a window on another workspace receives none at all and would otherwise
-stop dispatching entirely — including the close event. The fallback is 50 ms, which is slow enough not to compete
-with a 60 or 120 Hz callback stream and fast enough that a hidden window still notices it was closed.
-
-Issue #8's acceptance criteria say "no timer-based render loop exists anywhere in the frame path", which predates
-the ADR amendment that made the fallback mandatory. The ADR wins; the issue text needs the correction.
+A poll timeout keeps the loop responsive when a compositor withholds callbacks, for example on an inactive
+workspace. `FrameClock` decides whether a timeout needs a redraw. Scheduling with `wp_fifo_v1` and
+`wp_commit_timer_v1` remains [planned](https://github.com/react-native-linux/react-native-linux/issues/20).
 
 ### Frame clock (#59)
 
@@ -1472,9 +1470,8 @@ trace and frame-timing budget, run against the vendored pin. A bump is:
    to regenerate: regenerating one because it failed deletes the test.
 4. Only then adapt, each change citing the difference it answers.
 
-`.github/workflows/next-minor.yml` does steps 1 and 2 weekly against the minor after the pinned one (its newest
-release, or newest release candidate), building `hello_react` and comparing the goldens. It is a signal, not a
-gate: a red run is the list the next bump will have to explain, known before anyone starts on it.
+The weekly [next-minor workflow](../.github/workflows/next-minor.yml) changes the vendor tag, builds
+`hello_react` and `rnl_reanimated` and runs the golden suite. Codegen and E2E still need the full bump procedure.
 
 ### 0.87.1 to 0.88.1 (#636)
 
@@ -1654,9 +1651,6 @@ What it took, all of it upstream's code except the resolver table:
   callbacks, DOM, the observers, web performance — as soon as `InitializeCore` runs, so `TurboModuleRegistry` falls
   back to upstream's `DefaultTurboModules`, and `ExceptionsManager` is upstream's `NativeExceptionsManager` reporting
   through the host's own error handler.
-
-Not yet: the `init` template and a fresh-project build (#57), the Metro dev server (#79), and a `PlatformColor`
-overlay over `__rnlPlatformColor` (#52).
 
 ## AsyncStorage (#23)
 
@@ -3035,14 +3029,20 @@ Writing those tests is upstream work; the entry cost is `AnimationTestsBase`, wh
 
 ## Prerequisites
 
-Boost and glog are looked up with `find_package` first and fetched from source only when the lookup fails, so a
-machine without root can build without them. `double-conversion`, `fmt` and ICU have no fallback and must be present.
+Use CMake 3.28 or newer, Ninja and a C++20 compiler. See [workspace setup](../README.md#build-prerequisites)
+for Bun, Node and vendoring. [Core](../packages/core/CMakeLists.txt) requires double-conversion, fmt, CURL,
+SQLite3, OpenSSL 3 Crypto and ICU 74 or newer (uc and i18n). CMake looks for system Boost and glog first
+and fetches their sources if needed.
+
+The [test builds](../packages/core/tests/CMakeLists.txt) also require pkg-config, xkbcommon and libsystemd.
+The window uses libsystemd for portals, activation, the keyring, notifications and sharing. For the full E2E
+suite, install it before configuring so CMake builds `rnl_fake_notifications`.
 
 ### Arch Linux
 
 ```bash
 sudo pacman -S --needed base-devel git cmake ninja ccache python \
-  boost boost-libs double-conversion fmt google-glog icu
+  boost boost-libs double-conversion fmt google-glog icu curl sqlite openssl pkgconf
 ```
 
 `rnl_window` needs, on top of that:
@@ -3052,10 +3052,8 @@ sudo pacman -S --needed wayland wayland-protocols libxkbcommon vulkan-headers vu
   freetype2 fontconfig
 ```
 
-`libxkbcommon` is what turns the keymap the compositor sends into keysyms; `RNL_ENABLE_WINDOW` probes for it and
-disables `rnl_window` without it. See *Input*. `wayland-protocols` carries two XML files this build generates
-from — `stable/xdg-shell/xdg-shell.xml` and `unstable/text-input/text-input-unstable-v3.xml` — and both are probed
-for by path; see *IME*.
+For tests and desktop integration add `systemd-libs` and `libxkbcommon`. See the [window checks](../packages/core/CMakeLists.txt)
+for the required protocol XML files. A missing file disables `rnl_window` at configure time.
 
 Typing CJK into the window needs an input method, which is a developer-machine dependency rather than a build one
 and is never installed in CI: `sudo pacman -S --needed fcitx5 fcitx5-configtool fcitx5-chinese-addons`. See the
@@ -3065,10 +3063,12 @@ checklist in *IME*.
 for anything with text in it, the vendored fonts. It never opens a Wayland connection and never loads a Vulkan
 driver.
 
-The window golden rig needs two more, and only for that rig:
+For headless tests, use Weston for window goldens and Cage for E2E. Both use lavapipe.
 
 ```bash
 sudo pacman -S --needed weston vulkan-swrast
+# E2E also needs
+sudo pacman -S --needed cage dbus wlr-randr wl-clipboard
 ```
 
 `weston` is the headless compositor and `vulkan-swrast` is lavapipe, whose ICD manifest the rig finds at
@@ -3093,14 +3093,25 @@ directory, so installing system Boost is still the faster path when it is availa
 
 ### Ubuntu (CI)
 
-This is the list `.github/workflows/ci.yml` installs, and the only Ubuntu configuration this project claims to
-support:
+Install the groups needed for your [CI jobs](../.github/workflows/ci.yml) on Ubuntu 24.04.
 
 ```bash
+# Core and raster rendering
 sudo apt-get install -y build-essential git cmake ninja-build ccache python3 pkg-config \
-  clang-18 clang-tools-18 libclang-rt-18-dev llvm-18 \
-  libboost-dev libdouble-conversion-dev libfmt-dev libgoogle-glog-dev libicu-dev \
-  libfreetype-dev libfontconfig-dev libssl-dev
+  clang-18 clang-tools-18 libboost-dev libdouble-conversion-dev libfmt-dev libgoogle-glog-dev \
+  libcurl4-openssl-dev libsqlite3-dev libssl-dev libicu-dev libfreetype-dev libfontconfig-dev
+export CC=clang-18 CXX=clang++-18
+
+# Unit tests, coverage and sanitizers
+sudo apt-get install -y libclang-rt-18-dev llvm-18 libsystemd-dev libxkbcommon-dev
+export LLVM_COV=llvm-cov-18 LLVM_PROFDATA=llvm-profdata-18
+
+# Window and desktop integration
+sudo apt-get install -y libwayland-dev wayland-protocols libxkbcommon-dev libvulkan-dev libsystemd-dev
+
+# Window goldens and E2E
+sudo apt-get install -y weston mesa-vulkan-drivers
+sudo apt-get install -y cage dbus-daemon wlr-randr wl-clipboard
 ```
 
 `pkg-config`, `libfreetype-dev` and `libfontconfig-dev` are what `RNL_ENABLE_SKIA` probes for; without them
@@ -3249,19 +3260,12 @@ Two options gate the drawing targets, both defaulting to `ON`:
 - `RNL_ENABLE_SKIA` covers everything that draws. When Skia, freetype, fontconfig or `pkg-config` is absent,
   configure prints `Skia is unavailable, missing: ...` and skips `rnl_scene_painter`, `rnl_window` and
   `hello_react --golden`. `hello_react` itself still builds and still runs bundles.
-- `RNL_ENABLE_WINDOW` covers only the Wayland half. When Skia is present but `wayland-scanner`, `wayland-client`,
-  the xdg-shell protocol or the Vulkan loader is not, configure prints `rnl_window is disabled, missing: ...` and
-  skips the target rather than failing.
+- `RNL_ENABLE_WINDOW` covers the Wayland host. [Core CMake](../packages/core/CMakeLists.txt) checks the Wayland
+  client and scanner, xkbcommon, protocol XMLs, Vulkan loader and headers and the scene painter. Missing
+  dependencies produce `rnl_window is disabled, missing: ...` and skip the target. The scanner generates
+  bindings in `build/<preset>/packages/core/wayland-protocols`.
 
-Both skip rather than fail, so the headless build survives on a machine that has none of it.
-`cmake --preset dev -DRNL_ENABLE_WINDOW=OFF` skips the window deliberately and silently, and
-`-DRNL_ENABLE_SKIA=OFF` skips everything that draws.
-
-The xdg-shell client header and private code are generated at build time by `wayland-scanner` into
-`build/<preset>/packages/core/wayland-protocols` and compiled into `rnl_xdg_shell`. The same happens for
-`text-input-unstable-v3` into `rnl_text_input`; that one comes from `unstable/` rather than `stable/`, and
-`RNL_ENABLE_WINDOW` probes for both XML files separately so a missing one names itself. Nothing generated is
-checked in. See *IME*.
+Use `-DRNL_ENABLE_WINDOW=OFF` to skip the window or `-DRNL_ENABLE_SKIA=OFF` to skip all drawing.
 
 ### Window test checklist
 
@@ -8197,8 +8201,8 @@ come from autolinking it, as an application's build does (*Autolinking*), so the
 
 ```sh
 node scripts/autolink-harness.ts build/autolinking-harness
-cmake --preset dev -DRNL_AUTOLINKING_CMAKE=$PWD/build/autolinking-harness/rnl_autolinking.cmake
-cmake --build build/dev --target rnl_window rnl_inject
+cmake --preset dev -DRNL_AUTOLINKING_CMAKE="$PWD/build/autolinking-harness/rnl_autolinking.cmake"
+cmake --build --preset dev --target rnl_window rnl_inject rnl_fake_notifications
 bun run e2e
 ```
 
@@ -8261,7 +8265,7 @@ flight at a probe depends on frame timing, not on what the unload left. The head
 ### Frame timing
 
 ADR-0001 decision 3 names three mechanisms and this is the one that **measures**. `wl_surface.frame` throttles and
-its timestamp has an undefined base; `wp_fifo_v1` and `wp_commit_timer_v1` schedule; `wp_presentation_feedback` is
+its timestamp has an undefined base. `wp_presentation_feedback` is
 purely retrospective and reports when a content update actually turned into light. A frame time is therefore the
 delta between two consecutive `presented` timestamps, and nothing in this rig reads a wall clock.
 
@@ -8622,22 +8626,15 @@ someone would otherwise have to crop by hand before committing it.
 
 ### Running it
 
-```bash
-cmake --build build/dev --target rnl_window
-cmake --build build/dev --target rnl_inject
-bun run e2e                        # every scenario
-bun run e2e --scenario pressable-click
-bun run e2e --scenario animated-frames
-```
+Install the [E2E dependencies](#prerequisites) and [build the harness window and helpers](#third-party-components-in-the-e2e-window-806).
+To select one scenario, run `bun run e2e --scenario pressable-click` or `bun run e2e --scenario animated-frames`.
 
 A trailing `--scenario` with no name after it is an argument error rather than "every scenario": running the
 whole suite is the most expensive thing a mistyped targeted invocation could do. So is a name no scenario has, which
 would otherwise run nothing and read as a pass (#731).
 
-Like the window rig, the driver exits **2** with the reason on stderr when `cage`, the lavapipe ICD or either
-binary is missing, so a checkout without a graphics stack stays green. In CI that exit is a failure, which is what
-stops an incomplete apt list from passing as a silent skip. The `window` job installs `cage`, builds `rnl_inject`
-after the window goldens step, runs `bun run e2e`, and always uploads `build/e2e` as the `e2e` artifact.
+The driver exits **2** if a required binary, compositor or lavapipe is missing. CI treats that as a failure
+and uploads `build/e2e` as an artifact.
 
 ### The error gate (#233)
 
@@ -8854,15 +8851,11 @@ the channel counts — grading happens after the timer has had time to fire.
 
 ### What is still outstanding
 
-Named here so they are not mistaken for oversights, all of them still #7:
-
 - **A structured event trace.** Today the trace is the fixture's `console.log` output, which means a scenario can
   only assert on what its bundle happens to print. A `--trace` flag on `rnl_window` emitting typed lines is what
   would let a scenario assert on events no fixture was written to report.
 - **Deterministic capture.** The window captures at a fixed frame number, so a scenario sizes `frames` to cover
   its own injection. Capturing on demand — a signal, or a step in the script — would remove the budget entirely.
-- **Screenshot goldens beyond the first.** `pressable-click.png` is blessed and asserting; the other scenarios
-  declare no screenshot, so an unexpected picture in them is still only caught by their event traces.
 - **One comparator, not two.** `scripts/e2e/screenshot.ts` and `packages/core/goldens/perceptual-diff.ts` now
   carry the same per-channel tolerance for the same reason, because oxlint forbids the root script importing the
   package one. Moving the shared half into a package both can depend on is the fix, and it is not worth a package
@@ -8873,24 +8866,9 @@ Named here so they are not mistaken for oversights, all of them still #7:
 
 ## Unit tests and coverage
 
-`packages/core/tests` is a second, Hermes-free CMake configure of the same source tree, reached only through the
-`test` preset. `RNL_BUILD_TESTS` makes `packages/core/CMakeLists.txt` build ReactCommon's `jsi` directly instead of
-taking the Hermes branch, add `packages/core/tests`, and `return()` before any Hermes-linked target — see hazard 3
-above for why Hermes and GoogleTest cannot share a configure. The configure still needs the vendored React Native
-tree (`ReactCommon` and `ReactCxxPlatform`) and the same folly/boost/glog/double-conversion/fmt prerequisites as
-every other preset, because `RetainedScene` and `LinuxMountingManager` are ordinary renderer-core consumers; it
-needs neither Hermes nor Skia, so it skips both the multi-hour Hermes build and the freetype/fontconfig/Wayland/
-Vulkan prerequisites `RNL_ENABLE_SKIA` and `RNL_ENABLE_WINDOW` probe for.
-
-`packages/core/tests/CMakeLists.txt` fetches googletest at a pinned commit, builds `rnl_core_tests` from
-`SceneTest.cpp`, `InputTest.cpp`, `FocusTest.cpp`, `ImeTest.cpp`, `ImageTest.cpp`, `ScrollTest.cpp` and
-`EditorTest.cpp` plus the nine sources they exercise — `RetainedScene.cpp`, `LinuxMountingManager.cpp`,
-`InputPipeline.cpp`, `FocusModel.cpp`, `ImageContent.cpp`, `ScrollPhysics.cpp`, `TextInputV3State.cpp`,
-`EditorModel.cpp` and `Clipboard.cpp`, compiled
-directly into the test binary rather than linked from a Hermes-linked library, plus `TextInputComponent.cpp` and
-the `rnl_textinput` target, which the scene needs to read a field's props — and registers them with
-`gtest_discover_tests` so `ctest` finds every `TEST` individually. Under Clang, `rnl_core_tests` also gets
-`-fprofile-instr-generate -fcoverage-mapping`, LLVM's source-based coverage instrumentation.
+The `test`, `asan-tests` and `tsan-tests` presets configure [GoogleTest](../packages/core/tests/CMakeLists.txt)
+without Hermes or Skia. They need vendored React Native and the [test prerequisites](#prerequisites).
+The `test` preset builds `rnl_core_tests` and the separate allocation-cost binary. Use Clang for LLVM coverage.
 
 **This tier cannot see text size (#457).** Without Skia there is no `TextPipeline.cpp`, so the `TextLayoutManager`
 linked here is upstream's `platform/cxx` stub, which measures every paragraph to its layout constraints' minimum —
@@ -8902,13 +8880,8 @@ a `Paragraph` builds, never on its size.
 
 `scripts/cpp-coverage.ts` is the gate: it runs `rnl_core_tests` with `LLVM_PROFILE_FILE` pointed at
 `build/test/coverage`, merges the raw profile with `llvm-profdata merge -sparse`, exports it as lcov with
-`llvm-cov export --format=lcov`, and grades line and branch coverage per file against an explicit list
-(`scopedSourcePaths` in the script — today `RetainedScene.cpp`, `LinuxMountingManager.cpp`, `InputPipeline.cpp`,
-`FocusModel.cpp`, `ImageContent.cpp`, `ScrollPhysics.cpp`, `TextInputV3State.cpp`, `EditorModel.cpp` and
-`Clipboard.cpp`, the nine sources the test
-binary actually exercises). A source with no tests behind it is
-deliberately not in that list: adding a file there without coverage behind it is what turns the gate red, rather
-than a silent average across the whole of `packages/core`.
+`llvm-cov export --format=lcov`, and grades line and branch coverage per file against `scopedSourcePaths` in [the coverage script](../scripts/cpp-coverage.ts).
+Every file in that list must reach 100% for both measures.
 
 `InputDispatcher.cpp`, `WaylandSeat.cpp`, `TextInputClient.cpp` and `TextInputController.cpp` are the input
 sources deliberately left outside that scope, and the split between them and `InputPipeline.cpp`,
@@ -9316,22 +9289,9 @@ ITERATIONS=500 ./bin/rnl_core_tests_tsan --gtest_filter='Seeded*'
 `permissions: contents: read` and a `cancel-in-progress` concurrency group. Every action is pinned by commit SHA
 with the version in a trailing comment; Renovate keeps those SHAs fresh through `helpers:pinGitHubActionDigests`.
 
-| Job | Runner | Timeout | What it proves |
-| --- | --- | --- | --- |
-| `validate` | `ubuntu-24.04` | 15 min | `bun run validate`: format, types, lint, deadcode, duplication, Vitest with its 100% coverage thresholds, meta files. |
-| `meta` | `ubuntu-24.04` | 10 min | actionlint, typos, shellcheck, shfmt, gitleaks. |
-| `unit` | `ubuntu-24.04` | 30 min | `rnl_core_tests`, the Hermes-free GoogleTest suite for `RetainedScene` and `LinuxMountingManager`, run under `ctest` and gated at 100% line and branch coverage by `scripts/cpp-coverage.ts`. Needs neither Hermes nor Skia. |
-| `native (dev)` | `ubuntu-24.04` | 120 min | The whole C++ toolchain: vendor, configure, build, `rnl_core_hermes_tests` under `ctest`, including one shuffled single-process entry (#643), the four `hello_react` acceptance paths, and the golden-image comparison. |
-| `native (asan)` | `ubuntu-24.04` | 120 min | The same build, the same suite and the same four paths under ASan + UBSan, plus `rnl_core_tests` under the `asan-tests` preset (#407). |
-| `native (tsan)` | `ubuntu-24.04` | 120 min | The same build, the same suite and the same four paths under TSan, plus `rnl_core_tests` under the `tsan-tests` preset (#407). |
-| `window` | `ubuntu-24.04` | 120 min | `rnl_window` built and run under `weston --backend=headless` with lavapipe, and the window goldens compared. The only job that reaches the Vulkan swapchain. See *Window goldens*. |
-
-The three `native` entries are one matrix job with `fail-fast: false`, so a sanitizer failure never hides the
-headless result. They are ordinary pull-request jobs rather than a push-to-main or label-gated workflow: they run
-on separate runners, so the matrix costs wall clock equal to its slowest entry rather than the sum, and issue #4
-requires the sanitizers to be merge-blocking. If the wall clock ever stops being tolerable, the exit is to move
-the two sanitizer entries into their own workflow on `push: main` plus a `pull_request` label opt-in, and to say
-so here.
+See the [workflow](../.github/workflows/ci.yml) for the job matrix and [Contributing](../CONTRIBUTING.md#checks)
+for local checks. The native matrix runs with `fail-fast: false` so a sanitizer failure cannot hide the
+headless result. Sanitizer failures block merge.
 
 ### What the native job actually does
 
@@ -9431,12 +9391,6 @@ the runner's unused Android, GHC and CodeQL toolchains — about 25 GB — and r
 `df -h /` plus `du -sh build/<preset>` after it, so a slow slide toward exhaustion shows up in the log before it
 shows up as a mystery failure.
 
-### Not wired up yet
-
-Issue #4's `llvm-cov` C++ coverage gate is wired now; see *Unit tests and coverage* below. The lavapipe window
-golden is wired now too; see *Window goldens*. The gcc column of the matrix is the remaining deferred piece, along
-with the e2e driver's virtual Wayland input, which will run on the same compositor rig this job starts.
-
 ## Dependencies, and how they differ from Meta's
 
 `private/react-native-fantom/tester/CMakeLists.txt` is the canonical template for a C++ React Native host. It pulls
@@ -9452,7 +9406,8 @@ because it stops at the `ReactInstance` rather than the full fantom host:
 | fast_float | FetchContent at RN's pin | No Ubuntu package. |
 | folly | FetchContent at RN's pin, RN's subset source list | ReactCommon compiles every TU with `-DFOLLY_NO_CONFIG=1`, which is ABI-incompatible with a distribution folly built against `folly-config.h`. |
 | gflags | not used | Only fantom's own CLI needs it. |
-| nlohmann_json, OpenSSL | not used | Only `ReactCxxPlatform`'s HTTP client needs them; this build's HTTP and WebSocket clients are `CurlHttpClient` and `BeastWebSocketClient`. |
+| nlohmann_json | not used | The host uses `CurlHttpClient` and `BeastWebSocketClient`. |
+| OpenSSL 3 | system | `OpenSSL::Crypto` supplies digests and random bytes. |
 
 Two flags fantom sets are deliberately dropped, because fantom targets the NDK and libc++ while this targets glibc
 and libstdc++: `FOLLY_USE_LIBCPP` (folly would include libc++'s `<__config>`) and `FOLLY_HAVE_XSI_STRERROR_R`

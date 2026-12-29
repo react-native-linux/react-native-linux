@@ -10,7 +10,7 @@ This rule outranks every other rule in this file. Solve every task with the **mi
 - Reuse what upstream already ships before writing anything: `ReactCxxPlatform`, the generic `cxx` renderer platforms, RN's own JSI conformance suite, Skia's modules. The best code for this project is code we did not write.
 - The quality bar (tests, sanitizers, coverage) is not overengineering — it is how minimal code stays minimal. Everything else is guilty until proven necessary.
 
-react-native-linux is a GPU-first out-of-tree React Native platform for desktop Linux: Fabric rendered through Skia (Graphite/Vulkan) into a Wayland surface, Hermes for JavaScript, New Architecture only. The founding decision record is `docs/adr/0001-gpu-first-out-of-tree-react-native-platform-for-linux.md`; read it before proposing architectural changes. Amendments to it require a new ADR in `docs/adr/`.
+react-native-linux is a GPU-first out-of-tree React Native platform for desktop Linux: Fabric rendered through Skia (Ganesh/Vulkan) into a Wayland surface, Hermes for JavaScript, New Architecture only. The founding decision record is `docs/adr/0001-gpu-first-out-of-tree-react-native-platform-for-linux.md`; read it before proposing architectural changes. Amendments to it require a new ADR in `docs/adr/`.
 
 ## Canonical Agent Surfaces
 
@@ -18,18 +18,13 @@ react-native-linux is a GPU-first out-of-tree React Native platform for desktop 
 - Project skills live in `.agents/skills`; `.claude/skills` entries are symlinks to them.
 - Keep instruction text provider-neutral.
 
-## Planned Structure
+## Packages
 
-```text
-packages/
-├── core/           # @react-native-linux/core — C++ platform: Fabric host, renderer, modules
-├── cli/            # @react-native-linux/cli — init template, Metro platform registration
-├── test-harness/   # @react-native-linux/test-harness — e2e driver, golden-image rig, perf gates
-└── virtual-modules/# JS-side platform module implementations
-docs/
-├── adr/            # Architecture decision records
-└── research/       # Prior-art surveys and calibration reports
-```
+- [Core](packages/core) hosts Hermes, Fabric, the renderer and native modules.
+- [CLI](packages/cli/README.md) handles Metro, autolinking and packaging. [Template](packages/template/README.md) initializes apps.
+- [Test harness](packages/test-harness) supplies the app and fixtures for the [test layers](CONTRIBUTING.md#checks).
+- Library support lives in [Expo](packages/expo/README.md), [Gesture Handler](packages/gesture-handler/README.md),
+  [Reanimated](packages/reanimated/README.md) and [Enriched Markdown](packages/enriched-markdown/README.md).
 
 ## Reference Implementations
 
@@ -43,7 +38,7 @@ Use the `rn-reference` skill for how to mine these efficiently.
 
 ## Engineering Rules
 
-1. C++20 for `core`; enforced by `clang-format` and `clang-tidy` configs at the root. No raw owning pointers; RAII everywhere.
+1. Use C++20 for `core`. Follow the root `.clang-format` and `.clang-tidy` configurations. No raw owning pointers; RAII everywhere.
 2. TypeScript strict mode everywhere. Do not use `any`; model unknown data as `unknown`, validate, then narrow. No `as` type assertions (`as const` is allowed), no `@ts-ignore`/`@ts-expect-error`.
 3. No explanatory comments; prefer clearer names and smaller functions. Comments only for constraints the code cannot express (protocol quirks, upstream bug workarounds — with links).
 4. Full descriptive names. No abbreviations like `cfg`, `idx`, `ctx`, `mgr`.
@@ -52,35 +47,33 @@ Use the `rn-reference` skill for how to mine these efficiently.
 
 ## Testing Gospel (non-negotiable, day one)
 
-- **Unit, C++:** GoogleTest via CTest. Coverage with `llvm-cov`; the CI gate is 100% line and branch coverage for `packages/core` source, with exclusions allowed only via `// COV_EXCL` markers that name a reason and are reviewed like API changes.
-- **Unit, TypeScript:** Vitest with V8 coverage, 100% thresholds in `vitest.config.ts` — statements, branches, functions, lines. Run it as `bun run test`: bare `bun test` is another runner, and it measures no branch coverage.
-- **Sanitizers:** ASan+UBSan and TSan jobs run the full C++ suite on every PR. A sanitizer failure blocks merge; no suppression files without an issue link.
-- **Golden-image tests:** every visual capability renders fixtures headlessly (lavapipe software Vulkan + headless Wayland compositor) and compares against checked-in goldens with a perceptual diff threshold. Goldens update only via an explicit regeneration command reviewed in the PR diff.
-- **E2E:** the test-harness drives a real app bundle under a headless compositor with virtual Wayland input (pointer, keyboard, IME later), asserting on screenshots, event traces, and `wp_presentation` frame timings.
-- **Performance gates:** frame-time budget tests (8.33 ms target scenarios) run in CI and fail on regression beyond threshold; numbers are tracked, not vibed.
+- **Unit, C++:** GoogleTest via CTest. Require 100% line and branch coverage for core source. The LLVM gate measures `scopedSourcePaths` in [cpp-coverage.ts](scripts/cpp-coverage.ts). Exclusions require a `// COV_EXCL` marker with a reason and API-level review.
+- **Unit, TypeScript:** Require 100% statements, branches, functions and lines. [Vitest](vitest.config.ts) defines the measured files and V8 thresholds. Use `bun run test`. Bare `bun test` uses a different runner without branch coverage.
+- **Sanitizers:** ASan+UBSan and TSan must pass on every PR. [CI](.github/workflows/ci.yml) runs the Hermes and core suites separately from the window job. A sanitizer failure blocks merge. No suppression files without an issue link.
+- **Golden images:** Every visual capability needs a checked-in fixture. Compare raster images exactly by default and window images with per-channel tolerance under headless Weston and lavapipe. Regenerate explicitly and review the images in the PR diff.
+- **E2E:** Run real bundles under headless Cage with virtual Wayland pointer and keyboard input. Assert on screenshots, event traces and `wp_presentation` timings.
+- **Performance:** Gate regressions in CI against each scenario's stated frame budget. Track measured results. The 120 Hz hardware target is 8.33 ms per frame (#20).
+
 - New components and renderer features land with all applicable layers in the same PR: unit + golden + e2e. A PR that adds behavior without tests is incomplete by definition.
 
 See the `testing-gospel` skill for the harness architecture and commands.
 
 ## Toolchain
 
-Package manager is **Bun**, pinned by the `packageManager` field (workspaces and `catalog:` version pinning in the root `package.json`, `bun.lock`). The isolated (symlinked) install layout makes phantom dependencies impossible — do not weaken it with the hoisted linker; if Metro ever chokes on symlinks in the test-harness app, solve it for that package only. Node stays: Metro, Vitest and CMake's code generation run on it. Everything JS-side is **TypeScript** — CLI, codegen driver, harness, and all repo scripts; no plain JavaScript files. Scripts run on `bun`, except those that start Metro or the headless rig, which run on `node`; `bunfig.toml` turns `.env` loading off. The one exception is the init template (`packages/template`): `template.config.js` and the scaffolded app's `metro.config.js`, which `@react-native-community/cli` and Metro load as plain JavaScript (#22).
+Use the [pinned Bun workspace](package.json), `catalog:` versions, `bun.lock` and isolated installs. Never switch to the hoisted linker. Fix any symlink resolution issue in the affected package. [bunfig.toml](bunfig.toml) disables automatic environment file loading. Node runs Metro, Vitest and code generation.
 
-One entry point mirrors CI exactly: `bun run validate` (format check, typecheck, lint, deadcode, duplication, tests, meta-file checks). Agents run it before finishing any change; if it passes locally it passes in CI. Individual commands:
+Write the CLI, harness and scripts in strict TypeScript. JavaScript is limited to runtime inputs such as [test bundles](packages/core/test-bundles) and files required by loaders, including the template configs and [commitlint config](commitlint.config.mjs).
 
-- `bun run format` / `bun run format:check` — **`bun fmt`** (Oxc formatter, `.oxfmtrc.json`). `bun run lint` — **`bun lint --type-aware`** (Oxlint built into Bun, `.oxlintrc.json`) at max config: every rule category enabled (`correctness`, `suspicious`, `pedantic`, `perf`, `style`, `restriction` — deviations are per-rule opt-outs with reasons, not category opt-outs) plus the full plugin set (`eslint`, `typescript`, `react` — which contains the hooks rules, `unicorn`, `import`, `promise`, `jsx-a11y`, `node`, `oxc`; listing `plugins` overwrites oxlint's defaults, so `eslint` must be explicit). Anti-slop custom rules (comment bans, wrapper bans, naming rules from this file) are added as oxlint JS plugins as they prove enforceable. No ESLint, no Prettier, no Biome. Type-aware rules switched off: `consistent-return` (`noImplicitReturns` covers it), `no-confusing-void-expression`, `no-misused-promises`, `no-misused-spread`, `no-unsafe-*` (untyped Metro and JSI values), `prefer-readonly-parameter-types`, `promise-function-async`, `strict-void-return` — each needs a sweep of its own before it can turn on. `perf` opt-outs: `no-map-spread` (its fix mutates the mapped values), `no-await-in-loop` in scripts (they run steps in order) and `no-array-index-key` in `enriched-markdown` (parsed blocks have no id).
-- `bun run ts` — **`bun check`** (`tsc` is kept only to emit the published CLI), maximum strictness: `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `isolatedModules`.
-- `bun run deadcode` — **knip**: unused files, exports, and dependencies across the workspace.
-- `bun run cpd` — **jscpd** duplication check.
-- C++: `bun run format:cpp` / `bun run format:cpp:check` run **clang-format 18** (the CI-pinned version; the check refuses to run under any other version) over `packages/core/src` and `packages/core/tests`, and `format:cpp:check` is part of `bun run validate`. **clang-tidy** (curated set: `bugprone-*`, `performance-*`, `modernize-*`, selected `cppcoreguidelines-*`) runs through the CMake presets. `CMAKE_EXPORT_COMPILE_COMMANDS=ON` is always set so clangd works from a fresh checkout. A `NOLINT` needs a stated reason and is reviewed like an API change.
-- Meta-files: **actionlint** (workflows), **shellcheck** + **shfmt** (scripts), **typos** (spelling), **gitleaks** (secrets); **lychee** link-checks docs weekly in CI.
-- **Renovate** keeps pinned dependencies fresh; PR titles are gated on Conventional Commits.
+Run `bun run validate` before finishing every change and check the output for skipped tools. Follow the [check table](CONTRIBUTING.md#checks) for additional layers. [CI](.github/workflows/ci.yml) separately checks commits, codegen, upstream trees, props and native jobs.
+
+- Use Bun's formatter and type-aware linter. Keep [formatting](.oxfmtrc.json), [lint rules](.oxlintrc.json) and [strict compiler settings](tsconfig.json) in their configs. Enable every lint category and justify exceptions per rule. No ESLint, Prettier or Biome.
+- Use clang-format 18 for C++. The [CMake presets](CMakePresets.json) export compile commands but do not run clang-tidy. A `NOLINT` needs a stated reason and API-level review.
 
 Deliberately excluded until proven necessary (Prime Directive): cppcheck, include-what-you-use, pre-commit hook frameworks, markdownlint.
 
 ## Git Commits And Pull Requests
 
-Conventional Commits for commit messages and PR titles: `type(scope): short description`. The scope is the lane the change belongs to — `core`, `renderer`, `text`, `input`, `a11y`, `animation`, `cli`, `harness`, `modules`, `packaging`, `testing`, `infra`, `tooling` — or `research`/`adr` for a document; omit it for repo-wide docs and tooling. Types: `feat`, `fix`, `refactor`, `chore`, `docs`, `ci`, `test`, `perf`, `build`. The gate is `commitlint` in CI's `meta` job, applied to the PR title and to every commit the PR carries; the squash-merge flow makes the PR title the landed commit, so one rule set governs both.
+Conventional Commits for commit messages and PR titles: `type(scope): short description`. The scope is the lane the change belongs to — `core`, `renderer`, `text`, `input`, `a11y`, `animation`, `cli`, `harness`, `modules`, `packaging`, `testing`, `infra`, `tooling` — or `research`/`adr` for a document; only repo-wide `docs`, `chore` and `ci` may omit the scope. Types: `feat`, `fix`, `refactor`, `chore`, `docs`, `ci`, `test`, `perf`, `build`. The gate is [commitlint](commitlint.config.mjs) in CI's `meta` job, applied to the PR title and to every commit the PR carries; the squash-merge flow makes the PR title the landed commit, so one rule set governs both.
 
 Never mention AI tools, bots, generated output, co-authors, or automation services in commits, PR titles, or PR descriptions.
 
@@ -92,7 +85,7 @@ Fix every vital improvement to correctness, simplicity, repository consistency a
 
 ## Issue Tracking
 
-Work is tracked as GitHub issues under milestone labels `M0`–`M5` (roadmap in ADR-0001), linked as sub-issues of the founding epic. New work gets an issue before a branch. Issues state acceptance criteria including the required test layers.
+File an issue before branching. Include acceptance criteria and the commands for the required test layers. [M0–M5](https://github.com/react-native-linux/react-native-linux/milestones) are milestones. Link new work as a sub-issue of the relevant epic under [#1](https://github.com/react-native-linux/react-native-linux/issues/1).
 
 ## Bot Reviews
 
@@ -103,98 +96,49 @@ Automated reviewers (CodeRabbit today, any review bot after it) review every pul
 
 Neither ignored nor blanket-dismissed findings count as addressed. A PR is not ready to merge while a bot finding is open without a fix or a written answer. Fixing a finding inside another lane's file still goes through the lane's owner, exactly like any other edit.
 
-## Multi-Agent Protocol
+## Multi-agent protocol
 
-Several agents work this repository at once, with different models. Two agents on one issue is worse than one
-agent idle, and a silent collision costs more than both. This section is the whole coordination system; it is
-GitHub issues and labels and nothing else, because a second store would drift. **There are no handoff files.**
-What a session learned goes on the issue it concerns — a `CLAIM`, `RELEASE` or `BLOCKED` comment, an amended
-acceptance criterion, a new sub-issue under the epic — and the epics (#1 and its children) are the only
-source of truth for what is done, what is next and why.
+Maintainers' agents follow `~/.agent-config/agent-protocol.md`. Everyone else follows [CONTRIBUTING.md](CONTRIBUTING.md).
+Use `agent-issue` for the shared claim format, ownership check and issue lifecycle. Only the verified holder may change claim labels.
+Use `agent:<model-slug>` with the resolved model ID normalized by the protocol, including dots written as hyphens.
 
-### The state of an issue is a label
+- Base branch is `main`. The session that owns the PR squash-merges it.
+- Open one PR per session.
+- Each issue must name `bun run validate` and the additional layers it requires.
+- `priority:P0` means a milestone or a flagship app ([#24](https://github.com/react-native-linux/react-native-linux/issues/24) or [#634](https://github.com/react-native-linux/react-native-linux/issues/634)) cannot ship without the change.
 
-| Label | Means |
-| --- | --- |
-| *(none)* | Untriaged. **Not eligible to pick up.** |
-| `status:ready` | Groomed, unblocked, free to take. |
-| `status:in-progress` | Claimed by the agent named in the `agent:*` label beside it. |
-| `status:blocked` | Waiting on another issue or on a decision, named in a comment. |
-| `status:review` | A pull request is open; the issue closes when it merges. |
+### Lanes
 
-Exactly one status label at a time. An issue with `status:in-progress` also carries exactly one `agent:*` label —
-`agent:claude-opus-5`, `agent:glm-5.3-flash`, one per model, created as new models join.
+The most specific matching path takes precedence. The claim's `Files:` line records exact ownership, including any agreed cross-lane edits.
 
-### What to work on
-
-Lanes first, priority second. **Lanes are how collisions are prevented structurally**, rather than by two agents
-being lucky:
-
-| Lane | Areas | Files |
+| Lane | Labels | Files |
 | --- | --- | --- |
-| Renderer and text | `area:renderer`, `area:text`, `area:animation` | `packages/core/src/{RetainedScene,ScenePainter,Text*,Scroll*,Image*,Golden*,BundleRunner}.*`, `goldens/`, `test-bundles/` |
-| Layout and conformance tests | `area:testing`, layout issues | `packages/core/tests/*Test.cpp` only |
-| Input and windowing | `area:input`, `area:infra` | `packages/core/src/{Input*,Wayland*,Window*}.*` |
-| CLI, modules, ecosystem | `area:cli`, `area:modules`, `area:packaging` | `packages/cli`, `packages/*/`, `scripts/` |
+| Host and window | `area:core` | `packages/core/src/{ReactHost,FabricHost,Hermes*,LinuxMountingManager,Window*,WaylandWindow}.*`, `packages/core/CMakeLists.txt` |
+| Rendering and text | `area:renderer`, `area:text` | `packages/core/src/{RetainedScene,ScenePainter,Skia*,Scroll*,Image*,Text*,Paragraph*,Golden*,BundleRunner}.*`, `packages/core/{goldens,test-bundles}/**` |
+| Animation | `area:animation` | `packages/core/src/{Animation*,LinuxAnimation*,LinuxUIScheduler,Reanimated*,Worklets*}.*`, `packages/reanimated/**` |
+| Input | `area:input` | `packages/core/src/{Input*,WaylandSeat,WaylandSerialLedger,FocusModel,EditorModel}.*`, `packages/gesture-handler/**` |
+| Accessibility and IME | `area:a11y` | `packages/core/src/{Automation*,TextInputV3State,TextInputClient}.*`, `packages/core/e2e/accessibility*.json`, `packages/core/test-bundles/accessibility*.js` |
+| Testing | `area:testing` | `packages/core/tests/**` (including `hermes/`), `packages/*/e2e/**`, `packages/test-harness/**`, `scripts/e2e*.ts`, `scripts/e2e/**` |
+| CLI and app setup | `area:cli` | `packages/cli/**`, `packages/template/**`, `scripts/{autolink*,codegen*}.ts`, `scripts/codegen-core/**` |
+| Modules | `area:modules` | `packages/core/src/{TurboModuleRegistry,Expo*,Clipboard*,AsyncStorage}.*`, `packages/core/src-linux/**`, `packages/{expo,enriched-markdown}/**` |
+| Packaging | `area:packaging` | `packages/cli/src/{linux-package*,linux-install*,linux-bundle*,desktop-entry*,hicolor*}.ts`, `scripts/pack-local.ts`, `scripts/pack-local/**` |
+| Infrastructure | `area:infra` | `.github/**`, `docs/**`, `*.md`, `CMakePresets.json`, `scripts/{vendor*,validate*,format*}.ts` |
 
-Within your lane, take the **first** issue by: `priority:P0` before P1 before P2 before P3, then lowest issue
-number. That rule is deterministic, so two agents in one lane reading the same board pick the same next issue and
-the claim protocol below decides it in one round rather than in a merge conflict.
+### [Labels](https://github.com/react-native-linux/react-native-linux/labels)
 
-```bash
-# The board: what is free in a lane, in the order it should be taken
-gh issue list --state open --label status:ready --label area:renderer --limit 50 \
-  --json number,title,labels \
-  --jq 'sort_by(([.labels[].name | select(startswith("priority:"))] + ["priority:P9"])[0], .number)
-        | .[] | "#\(.number) \(.title)"'
+| Family | Set by | Meaning |
+| --- | --- | --- |
+| `kind:` | Filer or triager | Type of change |
+| `area:` | Filer or triager | Owning lane |
+| `priority:` | Filer proposes, maintainer confirms | P0 through P3 in scheduling order |
+| `status:` | Maintainer or owning session | One of ready, in-progress, blocked or review. No status means untriaged. |
+| `origin:` | Filer or triager | Where the evidence came from |
+| `platform-parity:` | Filer or triager | Platform whose behavior Linux should match |
+| `needs:` | Anyone during triage | Missing triage, reproduction or decision |
+| `epic` | Maintainer | Parent tracking related sub-issues |
 
-# What is already being worked, by whom
-gh issue list --state open --label status:in-progress \
-  --json number,title,labels,updatedAt \
-  --jq '.[] | "#\(.number) \(.updatedAt) [\([.labels[].name | select(startswith("agent:"))] | join(","))] \(.title)"'
-```
-
-### Claiming, and the race
-
-Claiming is optimistic and then **verified**, because two agents can label the same issue in the same second:
-
-```bash
-gh issue edit <N> --add-label status:in-progress --add-label agent:<model> --remove-label status:ready
-gh issue comment <N> --body "CLAIM $(date -u +%Y-%m-%dT%H:%MZ) — model: <full model name> — session: <id>
-Scope: <what of this issue you are doing>
-Files: <every path you will edit>
-Expires: $(date -u -d '+4 hours' +%Y-%m-%dT%H:%MZ)"
-
-sleep 10 && gh issue view <N> --json labels,comments \
-  --jq '[.labels[].name | select(startswith("agent:"))], (.comments | map(select(.body | startswith("CLAIM"))) | last | .body)'
-```
-
-If that read shows another agent's `agent:*` label or a `CLAIM` comment newer than yours, **you lost the race**:
-remove your label, say so in a comment, and take the next issue. The agent whose claim comment is *oldest* wins.
-
-The first line of the comment is fixed so it can be grepped, and the model name is the full one —
-`claude-opus-5`, `glm-5.3-flash` — never "the agent" or "Claude". When two agents disagree about an approach it
-matters which model wrote what.
-
-### Holding, releasing, finishing
-
-- **A claim expires after four hours.** Agents are killed by rate limits mid-task, so an abandoned claim is
-  normal rather than a conflict. If the newest `CLAIM` has expired and no commit since names the issue, take it
-  over with a comment saying so, then re-claim. If you are still working, post a new `CLAIM` line to extend it.
-- **Release whenever you stop**, finished or not:
-
-  ```bash
-  gh issue edit <N> --remove-label status:in-progress --remove-label agent:<model>
-  gh issue comment <N> --body "RELEASE $(date -u +%Y-%m-%dT%H:%MZ) — model: <full model name>
-  Landed: <commits>. Left: <what is not done, and why>."
-  ```
-- **Opening a PR** swaps `status:in-progress` for `status:review` and the PR body says `Closes #N`. Merging
-  closes the issue; the closing comment states what landed and what was deferred, with the issue that now owns
-  each deferral.
-- **Partial delivery is normal and is not a close.** Report what is proved, name what is not, and release.
-
-### File ownership
-
-The lane table is the default split; the `Files:` line of a claim is the exact one. Two agents may hold issues
-that touch one file only if both claim comments say so and agree the split. When in doubt the rule is: the agent
-whose lane owns the file owns the edit, and the other one asks in the issue.
+Use the milestone epic for M1–M5 respectively (#173–#177), or the specific epic for
+[ecosystem compatibility](https://github.com/react-native-linux/react-native-linux/issues/96),
+[test parity](https://github.com/react-native-linux/react-native-linux/issues/209) or
+[T3 Code](https://github.com/react-native-linux/react-native-linux/issues/634).
+If the intended parent is full, attach the issue to #1 and link the intended parent in its body.

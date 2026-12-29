@@ -1,15 +1,7 @@
 # @react-native-linux/gesture-handler
 
-The Linux overlay of https://github.com/software-mansion/react-native-gesture-handler, vendored at `v3.5.0`, the
-version T3 Code pins (#634).
-
-## Layout
-
-- `upstream/`: the vendored tree at the locked tag, with the patch queue applied. It is checked in and generated:
-  change it through `bun run upstream:*`, never by hand.
-- `patches/`: our deviations from upstream, applied in numeric order.
-- `test-bundles/`, `e2e/`: the conformance scenarios `bun run e2e` discovers. A `.tsx` bundle is a React application
-  entry, which the e2e driver builds with Metro through the harness app's config before it runs.
+The [upstream lock](upstream.lock.json) pins the vendored Gesture Handler sources.
+Use the [overlay workflow](../../docs/ecosystem/upstream-streaming.md#commands) to update them.
 
 ## How Linux runs gestures
 
@@ -57,69 +49,20 @@ because the engine reuses an activation's state-change event for the update afte
 where Android and iOS answer with a JSI host function; `NativeProxy.linux.ts` sends that update back to the React
 Native runtime, where the Linux module lives.
 
-The `gesture-hook-api` e2e drives `usePanGesture` through began, active and end, and moves its view with the
-translation. A `useExclusiveGestures` double/single tap pair arbitrates as the builder pair does, and
-`useNativeGesture` over a `ScrollView` begins on a click while the wheel keeps scrolling. An
-`InterceptingGestureDetector`'s worklet pan ends on the UI runtime, and a builder tap on a zero-size view rejects a
-click on the child it overflows into. In `gesture-reanimated-swipeable`, a `ReanimatedSwipeable` row (the subpath T3
-Code imports) sits in a `ScrollView` under a `useNativeGesture` detector, as in T3 Code's thread list, and a drag
-springs it open on its right actions. Beside it, a toast-like worklet pan with `activeOffsetX` and `failOffsetY`
-fails on a vertical drag and ends on a horizontal one. It does both again when the two drags reach the app in one
-batch, as a busy JavaScript thread receives them: the web orchestrator resets finished handlers in a microtask, which a
-browser runs between two events and React Native only after the whole batch, so `LinuxPointerRouter` resets them
-before it routes each event.
+## Verification
 
-The `gesture-pan-over-pressable` e2e verifies mouse drags report upstream `PointerType.MOUSE`. Wheel input before
-and between pointer presses must not begin Pan recognition or create another press. Touchpad and touchscreen
-runtime source distinctions remain acceptance work on #168.
-
-The `gesture-long-press` e2e exercises the upstream LongPress recognizer through the Linux pointer delegate:
-a short primary-button click and movement beyond `maxDistance` fail, while a hold beyond `minDuration` activates
-and ends successfully. Recognition uses the existing JavaScript engine and its timers.
-
-The `gesture-native-view` e2e covers the upstream Native recognizer's default pointer lifecycle around a Linux
-Pressable. A click without movement fails recognition and delivers one press. Movement inside the Pressable
-activates Native, cancels the press through responder capture and releasing ends the gesture without another press.
-Leaving the view cancels an active Native gesture without another press; a subsequent click proves pointer ownership
-is released. The trace distinguishes failed, ended and cancelled final states. Linux skips browser style and attribute
-access. A Native recognizer attached directly to TextInput preserves click focus and typing, completes a mouse drag,
-and leaves keyboard editing functional afterwards. With `disallowInterruption(true)`, its activation cancels an
-enclosing Pan before that contender reaches its movement threshold; the Native drag still ends successfully.
-A Native recognizer attached to ScrollView preserves wheel scrolling before and after a click; wheel events never begin or activate the recognizer. The same scenario sends
-continuous touchpad-style axis deltas, then changes axis after a stop. Horizontal movement after vertical scrolling
-requires the axis lock to reset, while neither continuous gesture starts another pointer recognizer.
-This is virtual Wayland protocol coverage; physical touchpad and touchscreen source verification remain on #168.
-A Native recognizer attached directly to a controlled public Switch preserves click toggling and focused keyboard
-Space toggling; keyboard input never begins or activates another pointer recognizer.
-Other native controls, Android's `shouldActivateOnStart` option and the flagship board remain acceptance work on #168.
-
-The `gesture-compositions` e2e proves two upstream Pan recognizers activate and end successfully on the same
-mouse drag under `Simultaneous`. An `Exclusive` double/single Tap pair allows a single tap after the double tap
-fails, and recognizes a double tap without also delivering the lower-priority single tap. No Linux-specific
-composition algorithm is added; this exercises upstream orchestration through the Linux pointer delegate.
-The same scenario covers `requireExternalGestureToFail` between nested views: the outer tap remains pending
-before the inner double tap's failure deadline, succeeds after that deadline, and stays suppressed when the
-inner double tap succeeds.
-
-## Upstream
-
-| Field | Value |
-| --- | --- |
-| Repository | https://github.com/software-mansion/react-native-gesture-handler |
-| Tag | `v3.5.0` |
-| Sparse paths | `packages/react-native-gesture-handler/src` |
-
-```bash
-bun run upstream:bump gesture-handler <tag>       # re-vendor at a new tag and replay the patch queue
-bun run upstream:patch gesture-handler <name>     # capture the current edits to upstream/ as the next patch
-bun run upstream:check gesture-handler            # prove the vendored tree still matches tag plus queue
-```
+The [E2E scenarios](e2e) cover [hook gestures](e2e/hook-gestures.json),
+[swipeable rows](e2e/reanimated-swipeable.json), [pointer ownership](e2e/pan-over-pressable.json),
+[long presses](e2e/long-press.json), [native controls](e2e/native-view.json) and
+[gesture composition](e2e/compositions.json). They use virtual Wayland input.
+Physical touchpad and touchscreen verification, other controls, `shouldActivateOnStart` and the
+flagship board remain tracked in [#168](https://github.com/react-native-linux/react-native-linux/issues/168).
 
 ## Patches
 
 | Patch | What it changes | Deletion trigger |
 | --- | --- | --- |
-| `0001-linux-platform` | Adds the five Linux files above, takes the web branch of `attachHandlers` on Linux, and asks `hasDisplayContents` for a computed style only where a DOM exists | Upstream accepting a `linux` platform: the files are already in the shape of that contribution |
+| `0001-linux-platform` | Adds the Linux gesture module, delegate and pointer routing, takes the web branch of `attachHandlers` on Linux, and asks `hasDisplayContents` for a computed style only where a DOM exists | Upstream accepting a `linux` platform: the files are already in the shape of that contribution |
 | `0002-linux-pointer-ownership` | Tracks which gestures are active, and makes the Linux root view claim the responder while any is | The same as `0001` |
 | `0003-linux-native-view` | Skips the `rnghtext` attribute and the DOM lifecycle events for a Native recognizer on a Linux view | The same as `0001` |
 | `0004-linux-shared-value-config` | Adds `NativeProxy.linux.ts`: the web proxy, with SharedValue config updates scheduled back onto the React Native runtime | The same as `0001` |

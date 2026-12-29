@@ -1,7 +1,8 @@
 # T3 Code's Electron build in the software-rendering rig, with a GPU rung: exploratory runs and the method
 
-- Part of #642 (epic #634). This is the Electron half of the comparison and the method both halves share. The
-  rnl_window half waits on #641: T3 Code does not render on this platform yet.
+- See [the Linux fixture](https://github.com/react-native-linux/react-native-linux/issues/641) and
+  [the comparison](https://github.com/react-native-linux/react-native-linux/issues/642) for current status.
+  The workspace command is now `bun run perf:electron --t3code <checkout> --renderer <rung>`.
 - **The runs checked in here are exploratory.** They show that the method works and what it can see. They are not
   the bar rnl_window has to beat. The bar comes from the comparison protocol below, run once #641 lands, with both
   apps in one session.
@@ -48,7 +49,7 @@ run below.
 | Rung | Electron | Cage | rnl_window pair | Chromium reported |
 | --- | --- | --- | --- | --- |
 | `software` | `--disable-gpu` | pixman | `--renderer raster` (`SharedMemoryRasterRenderer`, CPU Skia into `wl_shm`) | software compositing and raster, `wl_shm` buffers |
-| `llvmpipe` | `--ignore-gpu-blocklist`, with no render node in reach | pixman | `--renderer software-vulkan` (Skia Graphite on lavapipe) | GL renderer llvmpipe through ANGLE, GPU raster, software compositing, `wl_shm` buffers |
+| `llvmpipe` | `--ignore-gpu-blocklist`, with no render node in reach | pixman | `--renderer software-vulkan` (Skia Ganesh on lavapipe) | GL renderer llvmpipe through ANGLE, GPU raster, software compositing, `wl_shm` buffers |
 | `gpu` | no switches | gles2 on the render node | `--renderer preferred-vulkan` | GL renderer AMD Radeon 890M (radeonsi) through ANGLE, GPU compositing and raster, `linux-dmabuf` buffers |
 
 `software` is the path Chromium takes on its own wherever it blocklists the GPU, llvmpipe included: in the container
@@ -288,5 +289,4 @@ at a load of 7.8 to 12.4.
   first frame after observed readiness 1.4 to 2.3 s after it. Client memory is 880 to 1060 MiB RSS (510 to 660 MiB
   PSS) once the feed has content, beside 370 to 450 MiB for the backend. The GPU rung's client is about 60 MiB larger.
 
-These runs show the method end to end. The numbers rnl_window is held to come from the protocol above, after #641
-and #700.
+These exploratory Electron runs establish the method. A comparison requires both apps in the same session.

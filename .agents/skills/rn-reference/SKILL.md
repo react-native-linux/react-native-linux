@@ -1,6 +1,6 @@
 ---
 name: rn-reference
-description: How to mine react-native-windows, react-native-macos, react-native-harmony, and microsoft/react-native-skia for platform plumbing before designing anything from scratch. Use before implementing Fabric hosting, codegen, TurboModules, CLI/Metro registration, threading, or any component's prop surface.
+description: How to mine react-native-windows, react-native-macos, react-native-harmony, and react-native-skia/react-native-skia for platform plumbing before designing anything from scratch. Use before implementing Fabric hosting, codegen, TurboModules, CLI/Metro registration, threading, or any component's prop surface.
 ---
 
 # Mining the reference platforms
@@ -14,7 +14,7 @@ Never clone the full repos into this workspace; they are huge. Use `gh api` cont
 - **Desktop interaction semantics:** `microsoft/react-native-macos` for pointer hover, keyboard focus/tab order, text selection, and menu conventions — desktop behaviors mobile RN never defined.
 - **Skia-on-RN precedent:** `react-native-skia/react-native-skia` (Kudo Chien / NAGRA, dormant since 2023, RN 0.71-era) for RN-core-to-Skia rendering shape and its limitations; treat as prior art, not gospel.
 - **Portable C++ host:** `react/react-native` `packages/react-native/ReactCxxPlatform/` — Meta's platform-neutral ReactHost (Metro connection, Fast Refresh, inspector, timers, threading, core modules) and the `IMountingManager` seam (`executeMount`, `dispatchCommand`); plus `private/react-native-fantom/tester/CMakeLists.txt`, Meta's own desktop-Linux CMake build of the whole core. Start here before writing any host plumbing.
-- **Upstream contracts:** `facebook/react-native` `packages/react-native/ReactCommon/react/renderer/` — ShadowNode, LayoutMetrics, mounting; and `packages/react-native/ReactCommon/react/renderer/animations/` for native-driven animation plumbing.
+- **Upstream contracts:** `react/react-native` `packages/react-native/ReactCommon/react/renderer/` — ShadowNode, LayoutMetrics, mounting; and `packages/react-native/ReactCommon/react/renderer/animations/` for native-driven animation plumbing.
 
 ## Method
 

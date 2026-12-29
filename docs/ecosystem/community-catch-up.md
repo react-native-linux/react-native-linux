@@ -1,28 +1,16 @@
 # Community catch-up
 
-This project is in its validation phase. No library maintainer has asked for Linux support, and none
-owes us any. So every integration starts as ours: an overlay package under `packages/`, carried by
-[the streaming pipeline](upstream-streaming.md). The ask comes later, and it comes with evidence.
-
-This is the playbook for that ask — when to open it, what goes in it, and what happens to the package
-afterwards. It is [issue #182](https://github.com/react-native-linux/react-native-linux/issues/182);
-the model it serves is [issue #96](https://github.com/react-native-linux/react-native-linux/issues/96).
+Use this playbook when proposing a change from a [vendored overlay](upstream-streaming.md)
+to its upstream maintainers. We maintain Linux integration here until they agree to take a change.
 
 ## When a package is ready to be offered
 
-Not when it compiles. All four of these hold first:
-
 1. **It runs.** The library's own public API works on Linux in an app, not only in a unit test. For a
    renderer-touching library that means a golden or an e2e scenario under `packages/<lib>/e2e/`.
-2. **The patch queue is small and each patch has a reason.** A queue of thirty patches says the
-   integration is still being discovered. A queue of three, each with a one-line rationale in the
-   package README, is a proposal.
-3. **`bun run upstream:check` is green against the library's current release**, not a tag from six
-   months ago. Asking a maintainer to adopt work against a stale base wastes their afternoon.
-4. **The conformance kit passes** — see [package-template.md](package-template.md). It is the
-   evidence that replaces "trust us".
-
-Until then the package is ours and the ask does not exist.
+2. **The queue is small.** Explain why each patch exists and when to remove it in the package README.
+3. **The queue replays on the current release.** Bump to that tag and run `bun run upstream:check <lib>`.
+4. **The in-tree checks pass.** Link the [scenario](package-template.md#conformance) and its evidence.
+   A [standalone conformance kit](https://github.com/react-native-linux/react-native-linux/issues/157) is pending.
 
 ## What the ask contains
 
@@ -34,9 +22,7 @@ One issue or pull request upstream, in this order:
   transfers as a pull request without translation. Link the patch files.
 - **The evidence.** The conformance run and the scenario that proves the behaviour, with the command
   a maintainer can run.
-- **What we will carry.** Explicitly: the native sources under `packages/<lib>/linux/`, the CI for
-  them, and the answer to "who fixes this when it breaks". A maintainer's first question is who is on
-  the hook, and the honest answer is us.
+- **What we will carry.** Name the Linux sources, their tests and who fixes regressions.
 - **What we are asking them to own.** Usually far less than the whole port — most often a seam:
   a platform-agnostic branch instead of a hard-coded platform name, an extension point, or a
   published type. Ask for the seam, not for adoption.
@@ -51,11 +37,10 @@ fallback on "this platform has no native Worklets module" rather than on `Platfo
 A package shrinks as upstream adopts pieces. Three outcomes, in order of preference:
 
 - **Upstream takes the seam.** The corresponding patch is deleted from the queue on the next
-  `bun run upstream:bump`, and the package README records which release absorbed it. This is the goal:
-  the package tends towards a thin `linux/` directory plus a lock file.
-- **Upstream takes nothing, and the library keeps moving.** The package stays, the queue is
-  rebased on every release by the pipeline, and the drift gate tells us the day a rebase stops being
-  free.
+  `bun run upstream:bump <lib> <tag>`, and the package README records which release absorbed it. This is the goal:
+  the package carries less Linux-specific code.
+- **Upstream takes nothing.** Maintain the overlay and bump the tag explicitly. The drift gate
+  replays the pinned version only.
 - **Upstream takes the whole thing.** The package becomes an alias and is deleted; the alias entry in
   `packages/cli/src/package-aliases.ts` goes with it.
 
@@ -88,7 +73,7 @@ request to support Linux — it is a request for one seam so the overlay can shr
 
 ## Who carries what
 
-We carry <linux/ sources, CI, breakage>. You would carry <the seam only>.
+We carry <Linux sources, CI, breakage>. You would carry <the seam only>.
 ```
 
 ## What we do not do
