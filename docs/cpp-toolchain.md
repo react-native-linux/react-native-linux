@@ -6347,9 +6347,8 @@ carries is discarded outright (#371 — applying it would type the abandonment i
 now, which is the state-not-transferred-between-fields corruption zed#52952 and #59882 describe), and the
 surrounding text and the cursor rectangle we sent are treated as never having landed, going out again on the
 first `done` whose serial matches. `enable` clears the gate, because the `commit` that carries an `enable`
-cannot wait for a serial that only another `commit` would produce. A compositor that never sends a matching
-`done` therefore sends no more state and stops composing into the field — the composition it was answering
-belonged to a state that is gone.
+cannot wait for a serial that only another `commit` would produce. A stale `done` leaves the applied pre-edit
+in place. A matching `done` without a pre-edit or a session reset clears it.
 
 ### Focus, and what enabling costs
 
@@ -7070,7 +7069,7 @@ itself, `{Left}` `{Right}` `{Home}` `{End}` `{Backspace}` `{Delete}` `{Enter}` `
 `{Shift+Left}` and `{Ctrl+A}` add modifiers. `{DeleteSurrounding}` deletes one byte before the caret.
 `{Preedit:nih}` and `{Commit:你好}` inject the composition events an input method would have sent — which is
 what lets a headless run exercise the IME path with no compositor and no input method installed. Every event
-is delivered on its own frame.
+is delivered on its own frame. Cage has no input method, so `{Preedit:}` explicitly ends an injected composition.
 
 Two goldens are registered in `goldens/fixtures.ts`, both from that one fixture:
 

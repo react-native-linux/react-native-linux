@@ -1,8 +1,11 @@
 #include "InputDispatcher.h"
 
+#include "Clipboard.h"
 #include "InputPipeline.h"
 #include "ShadowTreeTestSupport.h"
+#include "TextInputSession.h"
 
+#include <algorithm>
 #include <folly/dynamic.h>
 #include <functional>
 #include <gtest/gtest.h>
@@ -21,6 +24,8 @@ using react_native_linux::InputEventKind;
 using react_native_linux::TextInputContentPurpose;
 using react_native_linux::TextInputFieldFixture;
 using react_native_linux::TextInputFocusSink;
+using react_native_linux::TextInputSession;
+using react_native_linux::TextInputSessionBatch;
 
 constexpr Tag kFieldAlphaTag = 20;
 constexpr Tag kFieldBetaTag = 21;
@@ -266,6 +271,123 @@ TEST_F(InputDispatcherTest, MakingTheFieldReadOnlyDuringDispatchBlursImeBeforePu
     expectFocusFieldCall(sink_.calls.front(), kFieldAlphaTag);
     EXPECT_FALSE(sink_.calls.back().isFocus);
     EXPECT_EQ(sink_.stateCalls, (std::vector<std::string>{"focus", "blur", "flush"}));
+}
+
+class SessionTextInputFocusSink final : public TextInputFocusSink {
+public:
+    void focusField(int32_t fieldIdentifier, TextInputContentPurpose contentPurpose) override {
+        session.focusField(fieldIdentifier, contentPurpose);
+    }
+
+    void blurField() override { session.blurField(); }
+
+    void setSurroundingText(std::string text, int32_t cursor, int32_t anchor) override {
+        session.setSurroundingText(std::move(text), cursor, anchor);
+    }
+
+    void setCursorRectangle(int32_t x, int32_t y, int32_t width, int32_t height) override {
+        session.setCursorRectangle({.x = x, .y = y, .width = width, .height = height});
+    }
+
+    void flushTextInput() override { batch = session.takeBatch(); }
+
+    TextInputSession session;
+    TextInputSessionBatch batch;
+};
+
+class InputDispatcherImeTest : public TextInputFieldFixture {
+protected:
+    static constexpr int kPreeditEventCount = 1;
+
+    void SetUp() override {
+        TextInputFieldFixture::SetUp();
+
+        react_native_linux::commitChildren(
+            *shadowTree_,
+            std::make_shared<const ChildList>(ChildList{
+                makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("text", "sample")),
+                makeField(kFieldBetaTag, folly::dynamic::object("accessible", true))}));
+
+        dispatcher_ = std::make_unique<InputDispatcher>(uiManager_, mountingManager_, kSurfaceId);
+        dispatcher_->setTextInputFocusSink(&sink_);
+        dispatcher_->dispatchCommands(
+            {{.tag = kFieldAlphaTag, .name = kFocusCommandName, .args = folly::dynamic::object()}});
+        sink_.session.enter();
+        dispatcher_->dispatch({});
+        ASSERT_TRUE(sink_.batch.enable);
+        ASSERT_TRUE(sink_.batch.commit);
+
+        recordedEventTypes_->clear();
+        sink_.session.recordPreeditString("draft", 5, 5);
+        dispatcher_->dispatch(sink_.session.applyDone());
+        ASSERT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topChange"), kPreeditEventCount);
+    }
+
+    void TearDown() override {
+        react_native_linux::beginClipboardReceive();
+        TextInputFieldFixture::TearDown();
+    }
+
+    void makeReadOnly(folly::dynamic props = folly::dynamic::object()) {
+        props["editable"] = false;
+        ChildList fields = shadowTree_->getCurrentRevision().rootShadowNode->getChildren();
+        const auto updatedProps = fieldDescriptor_.cloneProps(
+            PropsParserContext{kSurfaceId, *contextContainer_}, fields.front()->getProps(), RawProps{std::move(props)});
+        fields.front() = fields.front()->clone({.props = updatedProps});
+        react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(fields)));
+
+        dispatcher_->dispatch({});
+        EXPECT_TRUE(sink_.batch.disable);
+        ASSERT_EQ(sink_.batch.events.size(), 1U);
+        EXPECT_EQ(sink_.batch.events.front().kind, InputEventKind::ImePreedit);
+        EXPECT_TRUE(sink_.batch.events.front().text.empty());
+    }
+
+    void deliverTeardownAndExpectText(const std::string& expectedText) {
+        const auto teardownEvents = std::move(sink_.batch.events);
+        dispatcher_->dispatch(teardownEvents);
+
+        react_native_linux::setClipboardText("sentinel");
+        dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "a", .modifiers = {.control = true}},
+                               InputEvent{.kind = InputEventKind::KeyPress, .key = "c", .modifiers = {.control = true}}});
+        EXPECT_EQ(react_native_linux::clipboardText(), expectedText.empty() ? "sentinel" : expectedText);
+
+        dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab"}});
+        EXPECT_TRUE(sink_.batch.enable);
+    }
+
+    SessionTextInputFocusSink sink_;
+    std::unique_ptr<InputDispatcher> dispatcher_;
+};
+
+TEST_F(InputDispatcherImeTest, MakingAComposingFieldReadOnlyDisablesImeAndCancelsPreedit) {
+    makeReadOnly();
+    deliverTeardownAndExpectText("sample");
+}
+
+TEST_F(InputDispatcherImeTest, AQueuedClearSurvivesImeTeardown) {
+    makeReadOnly();
+    dispatcher_->dispatchCommands({{.tag = kFieldAlphaTag,
+                                    .name = "setTextAndSelection",
+                                    .args = folly::dynamic::array(kPreeditEventCount, "", 0, 0)}});
+    deliverTeardownAndExpectText("");
+}
+
+TEST_F(InputDispatcherImeTest, AControlledValueSurvivesImeTeardown) {
+    makeReadOnly(folly::dynamic::object("text", "locked")("mostRecentEventCount", kPreeditEventCount));
+    deliverTeardownAndExpectText("locked");
+}
+
+TEST_F(InputDispatcherImeTest, AStaleDoneLeavesAppliedPreeditAvailableForImeTeardown) {
+    recordedEventTypes_->clear();
+    sink_.session.recordCommitString("stale");
+    const auto staleEvents = sink_.session.applyDone(0);
+    EXPECT_TRUE(staleEvents.empty());
+    dispatcher_->dispatch(staleEvents);
+    EXPECT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topChange"), 0);
+
+    makeReadOnly();
+    deliverTeardownAndExpectText("sample");
 }
 
 TEST_F(InputDispatcherTest, BlurCommandOnlyClearsTheFieldThatOwnsFocus) {

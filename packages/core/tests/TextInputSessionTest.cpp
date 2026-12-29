@@ -322,6 +322,39 @@ TEST(TextInputSessionTest, AStaleSerialDiscardsThePendingCompositionAndHoldsTheS
     EXPECT_TRUE(isEmpty(session.takeBatch()));
 }
 
+TEST(TextInputSessionTest, AStaleDonePreservesTheAppliedPreeditUntilTeardownOrAMatchingDone) {
+    for (const bool blur : {false, true}) {
+        SCOPED_TRACE(blur);
+        TextInputSession session = makeEnabledSession();
+
+        session.recordPreeditString(kPreeditText, 2, 2);
+        ASSERT_EQ(session.applyDone(kFirstCommit).size(), 1U);
+
+        session.recordPreeditString("stale", 5, 5);
+        session.recordCommitString("stale");
+        session.recordDeleteSurroundingText(1, 1);
+        EXPECT_TRUE(session.applyDone(kStaleSerial).empty());
+
+        std::vector<InputEvent> events;
+        if (blur) {
+            session.blurField();
+            const TextInputSessionBatch batch = session.takeBatch();
+            EXPECT_TRUE(batch.disable);
+            events = batch.events;
+        } else {
+            events = session.applyDone(kFirstCommit);
+        }
+
+        ASSERT_EQ(events.size(), 1U);
+        EXPECT_EQ(events[0].kind, InputEventKind::ImePreedit);
+        EXPECT_TRUE(events[0].text.empty());
+        EXPECT_TRUE(session.applyDone(kFirstCommit).empty());
+        session.blurField();
+        EXPECT_TRUE(session.takeBatch().events.empty());
+        EXPECT_TRUE(isEmpty(session.takeBatch()));
+    }
+}
+
 TEST(TextInputSessionTest, AVirtualInputMethodsDoneIsAMatchingSerial) {
     TextInputSession session = makeEnabledSession();
 

@@ -330,28 +330,51 @@ TEST_F(TextInputControllerTest, EnablingSecureEntryWhileFocusedImmediatelyBlocks
     expectCopyAfterDisablingSecureEntry();
 }
 
-TEST_F(TextInputControllerTest, TogglingSecureEntryWithoutEditingRefreshesThePublishedTextOnce) {
-    std::vector<facebook::react::StateUpdate> stateWrites;
-    const auto stateDispatcher = react_native_linux::makeListeningEventDispatcher(
-        [](const facebook::react::RawEvent& /*event*/) { return true; },
-        [&stateWrites](const facebook::react::StateUpdate& update) {
-            if (update.family != nullptr) {
-                stateWrites.push_back(update);
-            }
-        });
-    const auto takeStateWrites = [&] {
-        stateDispatcher->dispatchStateUpdate({}, facebook::react::EventQueue::UpdateMode::unstable_Immediate);
-        return std::exchange(stateWrites, {});
-    };
-    react_native_linux::TextInputComponentDescriptor stateFieldDescriptor{ComponentDescriptorParameters{
-        .eventDispatcher = stateDispatcher, .contextContainer = contextContainer_, .flavor = nullptr}};
-    react_native_linux::commitChildren(
-        *shadowTree_, std::make_shared<const ChildList>(ChildList{react_native_linux::makeConfiguredShadowNode(
-                          stateFieldDescriptor, kFieldTag, kSurfaceId, contextContainer_,
-                          folly::dynamic::object("width", 200)("height", 40), std::make_shared<const ChildList>())}));
-    controller_ = std::make_unique<TextInputController>(uiManager_, mountingManager_, kSurfaceId);
-    controller_->setMountedFields({newestFieldNode()});
-    controller_->setFocusedNode(newestFieldNode());
+class StateRecordingTextInputControllerTest : public TextInputControllerTest {
+protected:
+    void mountRecordedField(folly::dynamic props = folly::dynamic::object()) {
+        props["width"] = 200;
+        props["height"] = 40;
+        react_native_linux::commitChildren(
+            *shadowTree_, std::make_shared<const ChildList>(ChildList{react_native_linux::makeConfiguredShadowNode(
+                              stateFieldDescriptor_, kFieldTag, kSurfaceId, contextContainer_, std::move(props),
+                              std::make_shared<const ChildList>())}));
+        mountedField_ = newestFieldNode();
+        controller_ = std::make_unique<TextInputController>(uiManager_, mountingManager_, kSurfaceId);
+        controller_->setMountedFields({mountedField_});
+        controller_->setFocusedNode(mountedField_);
+    }
+
+    void commitRecordedProps(folly::dynamic rawProps) {
+        const auto node = newestFieldNode();
+        const auto props =
+            stateFieldDescriptor_.cloneProps(facebook::react::PropsParserContext{kSurfaceId, *contextContainer_},
+                                             node->getProps(), facebook::react::RawProps{std::move(rawProps)});
+        react_native_linux::commitChildren(
+            *shadowTree_, std::make_shared<const ChildList>(ChildList{node->clone({.props = props})}));
+    }
+
+    std::vector<facebook::react::StateUpdate> takeStateWrites() {
+        stateDispatcher_->dispatchStateUpdate({}, facebook::react::EventQueue::UpdateMode::unstable_Immediate);
+        return std::exchange(stateWrites_, {});
+    }
+
+private:
+    std::vector<facebook::react::StateUpdate> stateWrites_;
+    const std::shared_ptr<const facebook::react::EventDispatcher> stateDispatcher_ =
+        react_native_linux::makeListeningEventDispatcher(
+            [](const facebook::react::RawEvent& /*event*/) { return true; },
+            [this](const facebook::react::StateUpdate& update) {
+                if (update.family != nullptr) {
+                    stateWrites_.push_back(update);
+                }
+            });
+    react_native_linux::TextInputComponentDescriptor stateFieldDescriptor_{facebook::react::ComponentDescriptorParameters{
+        .eventDispatcher = stateDispatcher_, .contextContainer = contextContainer_, .flavor = nullptr}};
+};
+
+TEST_F(StateRecordingTextInputControllerTest, TogglingSecureEntryWithoutEditingRefreshesThePublishedTextOnce) {
+    mountRecordedField();
     type("sample");
     synchronize();
 
@@ -363,11 +386,7 @@ TEST_F(TextInputControllerTest, TogglingSecureEntryWithoutEditingRefreshesThePub
     controller_->setFocusedNode(nullptr);
 
     const auto setSecureEntry = [&](bool secure) {
-        const auto props = stateFieldDescriptor.cloneProps(PropsParserContext{kSurfaceId, *contextContainer_},
-                                                           newestFieldNode()->getProps(),
-                                                           RawProps{folly::dynamic::object("secureTextEntry", secure)});
-        react_native_linux::commitChildren(
-            *shadowTree_, std::make_shared<const ChildList>(ChildList{newestFieldNode()->clone({.props = props})}));
+        commitRecordedProps(folly::dynamic::object("secureTextEntry", secure));
         synchronize();
     };
 
@@ -424,6 +443,30 @@ TEST_F(TextInputControllerTest, TogglingSecureEntryWithoutEditingRefreshesThePub
     EXPECT_EQ(newestFieldNode()->getStateData().attributedStringBox.getValue().getString(), "a");
     synchronize();
     EXPECT_TRUE(takeStateWrites().empty());
+}
+
+TEST_F(StateRecordingTextInputControllerTest, DisablingSecureEntryWithNewTextUsesThatTextForTheNextKey) {
+    mountRecordedField(folly::dynamic::object("secureTextEntry", true));
+    type("secret");
+    synchronize();
+    const auto maskedWrites = takeStateWrites();
+    ASSERT_EQ(maskedWrites.size(), 1U);
+    uiManager_->updateState(maskedWrites.front());
+    ASSERT_EQ(newestFieldNode()->getStateData().attributedStringBox.getValue().getString(), "••••••");
+    const auto eventCount = newestFieldNode()->getStateData().mostRecentEventCount;
+
+    commitRecordedProps(
+        folly::dynamic::object("secureTextEntry", false)("text", "public")("mostRecentEventCount", eventCount));
+    controller_->setMountedFields({newestFieldNode()});
+    controller_->publishPendingChange();
+    EXPECT_TRUE(takeStateWrites().empty());
+
+    EXPECT_EQ(controller_->handleKey(key("!")), TextInputKeyResult::Consumed);
+    synchronize();
+    const auto publicWrites = takeStateWrites();
+    ASSERT_EQ(publicWrites.size(), 1U);
+    uiManager_->updateState(publicWrites.front());
+    EXPECT_EQ(newestFieldNode()->getStateData().attributedStringBox.getValue().getString(), "public!");
 }
 
 TEST_F(TextInputControllerTest, SecurePasteReplacesTheSelectionAndOrdinaryCopyAndCutStillWork) {
@@ -753,7 +796,6 @@ TEST_F(TextInputControllerTest, ControlledTextWinsWhenMakingAComposingFieldReadO
     ASSERT_TRUE(controller_->isComposing());
 
     updateTextInput(folly::dynamic::object("text", "locked")("mostRecentEventCount", 1)("editable", false));
-    synchronize();
     EXPECT_FALSE(controller_->isComposing());
     expectCopiedFieldText("locked");
 
@@ -762,45 +804,14 @@ TEST_F(TextInputControllerTest, ControlledTextWinsWhenMakingAComposingFieldReadO
     expectCopiedFieldText("locked");
 }
 
-TEST_F(TextInputControllerTest, SessionTeardownCancelsReadOnlyCompositionAndPreservesAQueuedClear) {
-    for (const bool clearBeforeTeardown : {false, true}) {
-        SCOPED_TRACE(clearBeforeTeardown);
-        commitTextInput(folly::dynamic::object());
-        setTextAndSelection(folly::dynamic::array(0, "sample", 6, 6));
+TEST_F(TextInputControllerTest, AStaleControlledMountDoesNotReplaceNewerNativeText) {
+    commitTextInput(folly::dynamic::object());
+    type("a");
 
-        react_native_linux::TextInputSession session;
-        session.enter();
-        session.focusField(kFieldTag, react_native_linux::TextInputContentPurpose::Normal);
-        ASSERT_TRUE(session.takeBatch().enable);
-        session.recordPreeditString("draft", 5, 5);
-        for (const auto& event : session.applyDone()) {
-            react_native_linux::deliverImeEvent(event, *controller_);
-        }
-        controller_->publishPendingChange();
-        ASSERT_TRUE(controller_->isComposing());
-
-        updateTextInput(folly::dynamic::object("editable", false));
-        synchronize();
-        ASSERT_TRUE(controller_->isComposing());
-        ASSERT_FALSE(controller_->focusedContentPurpose().has_value());
-
-        session.blurField();
-        const auto batch = session.takeBatch();
-        ASSERT_TRUE(batch.disable);
-        ASSERT_EQ(batch.events.size(), 1U);
-        EXPECT_EQ(batch.events.front().kind, InputEventKind::ImePreedit);
-        EXPECT_TRUE(batch.events.front().text.empty());
-
-        if (clearBeforeTeardown) {
-            setTextAndSelection(folly::dynamic::array(1, "", 0, 0));
-            ASSERT_FALSE(controller_->isComposing());
-            expectCopiedFieldText("");
-        }
-
-        react_native_linux::deliverImeEvent(batch.events.front(), *controller_);
-        EXPECT_FALSE(controller_->isComposing());
-        expectCopiedFieldText(clearBeforeTeardown ? "" : "sample");
-    }
+    updateTextInput(folly::dynamic::object("text", "stale")("mostRecentEventCount", 0));
+    ASSERT_EQ(mountedField_->getStateData().reactTreeAttributedString.getString(), "stale");
+    EXPECT_EQ(controller_->handleKey(key("b")), TextInputKeyResult::Consumed);
+    expectCopiedFieldText("ab");
 }
 
 } // namespace

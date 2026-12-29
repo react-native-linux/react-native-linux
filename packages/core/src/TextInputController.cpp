@@ -107,6 +107,7 @@ void TextInputController::setMountedFields(const std::vector<std::shared_ptr<con
 
         if (existing != fields_.end()) {
             existing->second.adoptShadowNode(shadowNode);
+            reconcile(existing->second);
             mounted.emplace(shadowNode->getTag(), std::move(existing->second));
 
             continue;
