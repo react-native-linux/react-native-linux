@@ -1,9 +1,9 @@
 [
   {
     "kind": "linked",
+    "message": "@op-engineering/op-sqlite: Linux C++ core root set to /flagship/node_modules/@op-engineering/op-sqlite",
     "moduleHeaderName": null,
     "moduleName": null,
-    "message": "@op-engineering/op-sqlite: Linux C++ core root set to /flagship/node_modules/@op-engineering/op-sqlite",
     "packageName": "@op-engineering/op-sqlite",
     "root": "/flagship/node_modules/@op-engineering/op-sqlite",
     "rule": "op-sqlite"
