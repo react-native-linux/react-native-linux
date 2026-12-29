@@ -175,6 +175,11 @@ target_compile_definitions(rnl_core_hermes_tests
     PRIVATE "RNL_WORKLETS_PACKAGE_JSON=\"${RNL_WORKLETS_DIR}/package.json\""
             "RNL_CORE_PACKAGE_DIR=\"${CMAKE_SOURCE_DIR}/packages/core\"")
 
+if(RNL_OP_SQLITE_ROOT)
+    target_sources(rnl_core_hermes_tests PRIVATE OpSQLiteModuleTest.cpp)
+    set_source_files_properties(OpSQLiteModuleTest.cpp PROPERTIES COMPILE_OPTIONS "-iquote${RNL_OP_SQLITE_CPP}")
+endif()
+
 # Two things exist only where rnl_react_core links Skia, and the sanitizer presets build without it: the decoder
 # behind CrossThreadMountingStressTest's image-decode leg and RemoteImageTest, and the text pipeline
 # ResizeTextCostTest shapes through and ApplicationFontsTest and ExpoFontLoaderModuleTest register into.
