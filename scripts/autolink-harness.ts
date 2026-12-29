@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { androidDependencyConfig } from "@react-native-linux/cli/android-dependency-config.ts";
 import { execPath } from "node:process";
 import path from "node:path";
@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
  * is how CI's fabric job autolinks the registry tarballs it unpacks.
  */
 
-type DependencyConfig = ReturnType<typeof androidDependencyConfig>;
+type DependencyConfig = ReturnType<typeof androidDependencyConfig> | { platforms: Record<string, never>; root: string };
 
 const COMMAND_ARGUMENTS_START = 2;
 const JSON_INDENTATION = 2;
@@ -27,8 +27,11 @@ const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const harnessRoot = path.join(repositoryRoot, "packages", "test-harness");
 
 const dependencyConfigOf = async (libraryRoot: string): Promise<DependencyConfig> => {
-  const configUrl = pathToFileURL(path.join(libraryRoot, "react-native.config.js")).href;
-  const module: unknown = await import(configUrl);
+  const configPath = path.join(libraryRoot, "react-native.config.js");
+  if (!existsSync(configPath)) {
+    return { platforms: {}, root: libraryRoot };
+  }
+  const module: unknown = await import(pathToFileURL(configPath).href);
 
   return androidDependencyConfig(
     libraryRoot,
@@ -43,12 +46,7 @@ const autolinkHarness = async (outputDirectory: string): Promise<number> => {
       const installedPath = path.join(harnessRoot, "node_modules", name);
       const libraryRoot = realpathSync(installedPath);
 
-      return [
-        name,
-        name === "@op-engineering/op-sqlite"
-          ? { platforms: {}, root: libraryRoot }
-          : await dependencyConfigOf(libraryRoot),
-      ] as const;
+      return [name, await dependencyConfigOf(libraryRoot)] as const;
     }),
   );
   const config = { dependencies: Object.fromEntries(entries), root: harnessRoot };

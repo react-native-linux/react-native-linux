@@ -5,7 +5,6 @@
 
 #include <atomic>
 #include <filesystem>
-#include <initializer_list>
 #include <utility>
 #include <vector>
 
@@ -65,43 +64,28 @@ bool OpSQLiteModule::install(Runtime& runtime) {
     if (hasActiveRuntime.exchange(true)) {
         throw facebook::jsi::JSError(runtime, "OPSQLite: another runtime already owns the native SQLite binding");
     }
-    try {
-        state->generation = opsqlite::install(runtime, jsInvoker_, directory.c_str(), "");
-        auto proxy = runtime.global().getPropertyAsObject(runtime, "__OPSQLiteProxy");
-        auto open = proxy.getPropertyAsFunction(runtime, "open").getHostFunction(runtime);
-        proxy.setProperty(
-            runtime, "open",
-            facebook::jsi::Function::createFromHostFunction(
-                runtime, facebook::jsi::PropNameID::forAscii(runtime, "open"), 1,
-                [open = std::move(open), state](Runtime& runtime, const Value& thisValue, const Value* arguments,
-                                                size_t count) {
-                    if (!state->generation->load() || count == 0 || !arguments[0].isObject()) {
-                        throw facebook::jsi::JSError(runtime,
-                                                    "OPSQLite: open requires a live runtime and an options object");
-                    }
-                    auto options = arguments[0].asObject(runtime);
-                    if (!options.getProperty(runtime, "encryptionKey").isUndefined()) {
-                        throw facebook::jsi::JSError(runtime, "OPSQLite: encryptionKey requires the SQLCipher backend");
-                    }
-                    facebook::jsi::Object nativeOptions(runtime);
-                    for (const char* name : {"name", "location", "readOnly", "failOnCreate"}) {
-                        auto value = options.getProperty(runtime, name);
-                        if (!value.isUndefined()) {
-                            nativeOptions.setProperty(runtime, name, std::move(value));
-                        }
-                    }
-                    const Value argument(std::move(nativeOptions));
-                    auto database = open(runtime, thisValue, &argument, 1).asObject(runtime);
-                    std::erase_if(state->databases, [](const auto& entry) { return entry.expired(); });
-                    state->databases.emplace_back(database.getNativeState<opsqlite::OPDatabase>(runtime));
-                    return Value(std::move(database));
-                }));
-    } catch (...) {
-        opsqlite::invalidate(state->generation);
-        hasActiveRuntime.store(false);
-        throw;
-    }
-    state_ = std::move(state);
+    state_ = state;
+    state->generation = opsqlite::install(runtime, jsInvoker_, directory.c_str(), "");
+    auto proxy = runtime.global().getPropertyAsObject(runtime, "__OPSQLiteProxy");
+    auto open = proxy.getPropertyAsFunction(runtime, "open").getHostFunction(runtime);
+    proxy.setProperty(
+        runtime, "open",
+        facebook::jsi::Function::createFromHostFunction(
+            runtime, facebook::jsi::PropNameID::forAscii(runtime, "open"), 1,
+            [open = std::move(open), state](Runtime& runtime, const Value& thisValue, const Value* arguments,
+                                            size_t count) {
+                if (!state->generation->load() || count == 0 || !arguments[0].isObject()) {
+                    throw facebook::jsi::JSError(runtime,
+                                                "OPSQLite: open requires a live runtime and an options object");
+                }
+                if (arguments[0].asObject(runtime).hasProperty(runtime, "encryptionKey")) {
+                    throw facebook::jsi::JSError(runtime, "OPSQLite: encryptionKey requires the SQLCipher backend");
+                }
+                auto database = open(runtime, thisValue, arguments, count).asObject(runtime);
+                std::erase_if(state->databases, [](const auto& entry) { return entry.expired(); });
+                state->databases.emplace_back(database.getNativeState<opsqlite::OPDatabase>(runtime));
+                return Value(std::move(database));
+            }));
     return true;
 }
 

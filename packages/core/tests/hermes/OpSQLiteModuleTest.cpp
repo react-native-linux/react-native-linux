@@ -1,10 +1,8 @@
 #include "ExpoFileSystem.h"
 #include "OnJavaScriptThread.h"
-#include "OPTypes.hpp"
 #include "OpSQLiteModule.h"
 #include "ReactHost.h"
 
-#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cxxreact/JSBigString.h>
@@ -69,39 +67,27 @@ globalThis.trace = [
                       "OPSQLite: the host has no application data directory | undefined");
 }
 
-TEST_F(OpSQLiteModuleTest, RecoversFromFailedInstallAndRejectsInvalidOrEncryptedOpens) {
+TEST_F(OpSQLiteModuleTest, InstallsOnceAndRejectsInvalidOrEncryptedOpens) {
     ReactHost host;
 
     host.fileSystem().applicationDirectory = directory_;
     const auto result = probe(host, R"JAVASCRIPT(
-Object.defineProperty(globalThis, '__OPSQLiteProxy', {
-  configurable: true, set() { throw new Error('blocked'); },
-});
-const failure = attempt(() => module.install());
-Object.defineProperty(globalThis, '__OPSQLiteProxy', {
-  configurable: true, set() {}, get() { throw new Error('unreadable'); },
-});
-const readFailure = attempt(() => module.install());
-delete globalThis.__OPSQLiteProxy;
 const installed = module.install();
 const proxy = globalThis.__OPSQLiteProxy;
-const options = Object.freeze({ name: 'allowed.db', location: ':memory:', encryptionKey: undefined,
-  readOnly: undefined, failOnCreate: false });
-const database = proxy.open(options);
+const database = proxy.open({ name: 'allowed.db', location: ':memory:' });
 const path = database.getDbPath();
 database.close();
 globalThis.trace = [
-  failure, readFailure, installed, module.install(), proxy === globalThis.__OPSQLiteProxy, proxy.isSQLCipher(),
-  path, Object.prototype.hasOwnProperty.call(options, 'encryptionKey'),
+  installed, module.install(), proxy === globalThis.__OPSQLiteProxy, proxy.isSQLCipher(), path,
   attempt(() => proxy.open()),
   attempt(() => proxy.open(null)),
-  ['', null, false, 'test'].every(encryptionKey =>
+  [undefined, '', null, false, 'test'].every(encryptionKey =>
     attempt(() => proxy.open({ name: 'encrypted.db', encryptionKey })) ===
       'OPSQLite: encryptionKey requires the SQLCipher backend'),
 ].join(' | ');
 )JAVASCRIPT");
 
-    EXPECT_EQ(result, "blocked | unreadable | true | true | true | false | :memory: | true | "
+    EXPECT_EQ(result, "true | true | true | false | :memory: | "
                       "OPSQLite: open requires a live runtime and an options object | "
                       "OPSQLite: open requires a live runtime and an options object | "
                       "true");
@@ -143,7 +129,14 @@ TEST_F(OpSQLiteModuleTest, OnlyTheLiveOwnerCanInstallAndOpen) {
     collectDatabase();
     collectDatabase();
 
+    auto database = open.call(*runtime, options).asObject(*runtime);
     owner->invalidate();
+    try {
+        database.getPropertyAsFunction(*runtime, "executeSync").call(*runtime, "SELECT 1");
+        FAIL() << "The invalidated database accepted a query";
+    } catch (const jsi::JSError& error) {
+        EXPECT_NE(error.getMessage().find("database is closed"), std::string::npos) << error.getMessage();
+    }
     EXPECT_THROW(install(*runtime, *owner), jsi::JSError);
     EXPECT_THROW(open.call(*runtime, options), jsi::JSError);
     ASSERT_TRUE(install(*otherRuntime, *other).getBool());
@@ -183,9 +176,7 @@ database.execute(query, values).then(result =>
     EXPECT_TRUE(host.hasMarkedTestPassed());
 }
 
-TEST_F(OpSQLiteModuleTest, TeardownInterruptsAnActiveWriteBeforeAnotherRuntimeReopensTheFile) {
-    std::shared_ptr<std::atomic<bool>> generation;
-
+TEST_F(OpSQLiteModuleTest, TeardownInterruptsAnActivePreparedWriteBeforeAnotherRuntimeReopensTheFile) {
     {
         ReactHost host;
 
@@ -202,18 +193,15 @@ database.executeSync(`
     ) SELECT value FROM counter);
   END`);
 database.updateHook(event => { globalThis.trace = [event.table, event.operation, event.rowId].join(' | '); });
-database.execute("INSERT INTO entries VALUES ('pending')").then(
-  globalThis.__rnlMarkTestPassed, globalThis.__rnlMarkTestPassed);
+globalThis.statement = database.prepareStatement("INSERT INTO entries VALUES (?)");
+statement.bindSync(['pending']);
+statement.execute().then(globalThis.__rnlMarkTestPassed, globalThis.__rnlMarkTestPassed);
 )JAVASCRIPT");
 
         ASSERT_EQ(result, "entries | INSERT | 2");
-        generation = opsqlite::generation_alive;
-        ASSERT_NE(generation, nullptr);
-        EXPECT_TRUE(generation->load());
         EXPECT_FALSE(host.hasMarkedTestPassed());
     }
 
-    EXPECT_FALSE(generation->load());
     ReactHost reloaded;
 
     reloaded.fileSystem().applicationDirectory = directory_;
@@ -231,7 +219,6 @@ database.executeRaw('SELECT label FROM entries').then(result => {
 
     EXPECT_EQ(result, R"([["label"],[["saved"]]])");
     EXPECT_TRUE(reloaded.hasMarkedTestPassed());
-    EXPECT_FALSE(generation->load());
 }
 
 } // namespace

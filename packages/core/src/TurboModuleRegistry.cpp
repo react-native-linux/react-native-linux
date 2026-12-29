@@ -1374,7 +1374,11 @@ TurboModuleRegistry::TurboModuleRegistry(
     }
 }
 
-TurboModuleRegistry::~TurboModuleRegistry() noexcept = default;
+TurboModuleRegistry::~TurboModuleRegistry() noexcept {
+#ifdef RNL_ENABLE_OP_SQLITE
+    opSQLiteModule_->invalidate();
+#endif
+}
 
 const std::shared_ptr<DimensionsSource>& TurboModuleRegistry::dimensions() noexcept { return dimensionsSource_; }
 
@@ -1411,12 +1415,6 @@ I18nModel& TurboModuleRegistry::i18n() noexcept { return *i18nModel_; }
 LinuxWorkletsModule& TurboModuleRegistry::worklets() noexcept { return *workletsModule_; }
 
 LinuxReanimatedModule& TurboModuleRegistry::reanimated() noexcept { return *reanimatedModule_; }
-
-void TurboModuleRegistry::invalidateOpSQLite() noexcept {
-#ifdef RNL_ENABLE_OP_SQLITE
-    opSQLiteModule_->invalidate();
-#endif
-}
 
 void TurboModuleRegistry::install(facebook::jsi::Runtime& runtime) {
     installPlatformColorBinding(runtime, appearanceModel_);

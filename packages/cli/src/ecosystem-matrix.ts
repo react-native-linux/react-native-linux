@@ -288,7 +288,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
     test: "packages/test-harness/e2e/op-sqlite-reload.json",
   },
   {
-    flagshipVersion: "4.2.1",
+    flagshipVersion: "4.0.0",
     packageName: "@effect/sql-sqlite-react-native",
     state: "works",
     test: "packages/test-harness/e2e/op-sqlite-reload.json",

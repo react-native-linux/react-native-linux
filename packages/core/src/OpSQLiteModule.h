@@ -6,7 +6,7 @@
 
 namespace react_native_linux {
 
-/** JavaScript installs and invalidates the binding on its runtime thread. */
+/** Installs on the JavaScript thread. The host invalidates after that thread stops and before destroying the runtime. */
 class OpSQLiteModule final : public facebook::react::TurboModule {
 public:
     OpSQLiteModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker,

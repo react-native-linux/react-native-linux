@@ -172,7 +172,6 @@ public:
     LinuxReanimatedModule& reanimated() noexcept;
 
     void install(facebook::jsi::Runtime& runtime);
-    void invalidateOpSQLite() noexcept;
 
     /**
      * Emits at most one `didUpdateDimensions` for everything that has configured the dimensions since the last

@@ -15,19 +15,17 @@ interface SavedInstanceRow {
 const database = "op-sqlite-reload.db";
 const report = (line: string): void => console.log(`op-sqlite: ${line}`);
 
-const provePersistence = Effect.scoped(
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`CREATE TABLE IF NOT EXISTS instances (instance INTEGER PRIMARY KEY NOT NULL)`;
-    const savedRows = yield* sql<SavedInstanceRow>`SELECT instance FROM instances ORDER BY instance`;
+const provePersistence = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE TABLE IF NOT EXISTS instances (instance INTEGER PRIMARY KEY NOT NULL)`;
+  const savedRows = yield* sql<SavedInstanceRow>`SELECT instance FROM instances ORDER BY instance`;
 
-    if (savedRows.length === 0) {
-      yield* sql`INSERT INTO instances (instance) VALUES (1)`;
-    }
+  if (savedRows.length === 0) {
+    yield* sql`INSERT INTO instances (instance) VALUES (1)`;
+  }
 
-    return savedRows.map(({ instance }) => instance);
-  }).pipe(Effect.provide(SqliteClient.layer({ filename: database }))),
-);
+  return savedRows.map(({ instance }) => instance);
+}).pipe(Effect.provide(SqliteClient.layer({ filename: database })));
 
 const runPersistenceProof = async (): Promise<void> => {
   try {
