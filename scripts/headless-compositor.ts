@@ -107,7 +107,7 @@ const stopCompositor = async (compositor: Compositor, runtimeDirectory: string):
 const runUnderCompositor = async (
   compositorPath: string,
   lavapipeIcdPath: string,
-  render: (clientEnvironment: Record<string, string | undefined>) => void,
+  render: (clientEnvironment: Record<string, string | undefined>) => void | Promise<void>,
 ): Promise<void> => {
   const runtimeDirectory = mkdtempSync(path.join(tmpdir(), "rnl-headless-compositor-"));
   const socketName = `rnl-headless-compositor-${String(pid)}`;
@@ -115,7 +115,7 @@ const runUnderCompositor = async (
 
   try {
     await waitForCompositorSocket(compositor, path.join(runtimeDirectory, socketName));
-    render(
+    await render(
       buildEnvironment({
         VK_ICD_FILENAMES: lavapipeIcdPath,
         WAYLAND_DISPLAY: socketName,
@@ -194,29 +194,23 @@ const spawnFakeNotificationDaemon = (socketPath: string, output: { text: string 
   return daemon;
 };
 
-/** Starts the bus, then the daemon on it, adding each to `children` as it spawns so the caller stops it. */
-const startNotificationProcesses = async (
-  socketPath: string,
-  daemonOutput: { text: string },
-  children: ReturnType<typeof spawn>[],
-): Promise<void> => {
+const withSessionBus = async <Result>(
+  runtimeDirectory: string,
+  body: (socketPath: string) => Promise<Result>,
+): Promise<Result> => {
+  const socketPath = path.join(runtimeDirectory, "bus");
   const bus = spawnSessionBus(socketPath);
 
-  children.push(bus);
-  await awaitReady(
-    bus,
-    () => existsSync(socketPath),
-    () => `dbus-daemon never created ${socketPath}`,
-  );
-
-  const daemon = spawnFakeNotificationDaemon(socketPath, daemonOutput);
-
-  children.push(daemon);
-  await awaitReady(
-    daemon,
-    () => daemonOutput.text.includes(NOTIFICATION_DAEMON_READY),
-    () => `rnl_fake_notifications never printed "${NOTIFICATION_DAEMON_READY}"; it printed: ${daemonOutput.text}`,
-  );
+  try {
+    await awaitReady(
+      bus,
+      () => existsSync(socketPath),
+      () => `dbus-daemon never created ${socketPath}`,
+    );
+    return await body(socketPath);
+  } finally {
+    bus.kill();
+  }
 };
 
 /**
@@ -226,26 +220,25 @@ const startNotificationProcesses = async (
  * lines join `trace` after `body`, as one block: two processes' pipes have no order between them, so a scenario
  * expects the daemon's lines after the window's. Both processes are stopped after `body`.
  */
-const withNotificationDaemon = async <Result>(
+const withNotificationDaemon = <Result>(
   runtimeDirectory: string,
   trace: { text: string },
   body: () => Promise<Result>,
-): Promise<Result> => {
-  const socketPath = path.join(runtimeDirectory, "bus");
-  const daemonOutput = { text: "" };
-  const children: ReturnType<typeof spawn>[] = [];
-
-  try {
-    await startNotificationProcesses(socketPath, daemonOutput, children);
-
-    return await body();
-  } finally {
-    for (const child of children) {
-      child.kill();
+): Promise<Result> =>
+  withSessionBus(runtimeDirectory, async (socketPath) => {
+    const daemonOutput = { text: "" };
+    const daemon = spawnFakeNotificationDaemon(socketPath, daemonOutput);
+    try {
+      await awaitReady(
+        daemon,
+        () => daemonOutput.text.includes(NOTIFICATION_DAEMON_READY),
+        () => `rnl_fake_notifications never printed "${NOTIFICATION_DAEMON_READY}"; it printed: ${daemonOutput.text}`,
+      );
+      return await body();
+    } finally {
+      daemon.kill();
+      trace.text += daemonOutput.text;
     }
+  });
 
-    trace.text += daemonOutput.text;
-  }
-};
-
-export { buildEnvironment, fakeNotificationsBinaryPath, runUnderCompositor, withNotificationDaemon };
+export { buildEnvironment, fakeNotificationsBinaryPath, runUnderCompositor, withNotificationDaemon, withSessionBus };

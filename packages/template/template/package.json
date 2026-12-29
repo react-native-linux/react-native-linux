@@ -3,11 +3,12 @@
   "version": "0.0.1",
   "private": true,
   "files": [
-    "build"
+    "build",
+    "launch-linux.mts"
   ],
   "scripts": {
     "bundle:linux": "node bundle-linux.mts && rnl-expo-assets",
-    "linux": "pnpm bundle:linux && rnl_window --fabric build/index.linux.bundle.js --module HelloWorld"
+    "linux": "pnpm bundle:linux && node launch-linux.mts"
   },
   "dependencies": {
     "@babel/runtime": "7.29.20",
