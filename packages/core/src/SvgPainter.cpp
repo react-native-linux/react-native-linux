@@ -80,7 +80,8 @@ void paintShape(SkCanvas& canvas, const SvgNode& node, const SvgStyle& style, Vi
     paint.setStrokeWidth(width);
     paint.setStrokeCap(static_cast<SkPaint::Cap>(std::clamp(style.strokeLinecap, 0, 2)));
     paint.setStrokeJoin(static_cast<SkPaint::Join>(std::clamp(style.strokeLinejoin, 0, 2)));
-    paint.setStrokeMiter(style.strokeMiterlimit);
+    if (std::isfinite(style.strokeMiterlimit) && style.strokeMiterlimit >= 1)
+        paint.setStrokeMiter(style.strokeMiterlimit);
     if (style.strokeDasharray && !style.strokeDasharray->empty()) {
         std::vector<float> intervals;
         intervals.reserve(style.strokeDasharray->size());
@@ -103,7 +104,7 @@ void paintNode(SkCanvas& canvas, const SvgNode& node, const SvgStyle& parent, Vi
         const float width = outermost ? viewport.width : svgLength(node.bbWidth, viewport.width);
         const float height = outermost ? viewport.height : svgLength(node.bbHeight, viewport.height);
         const auto transform = svgViewport(node, width, height);
-        if (width <= 0 || height <= 0 || transform.scaleX <= 0) {
+        if (transform.scaleX <= 0) {
             return;
         }
         canvas.clipRect(SkRect::MakeWH(width, height));

@@ -109,6 +109,9 @@ SvgStyle svgStyle(const SvgNode& node, SvgStyle inherited) {
 }
 
 SvgViewport svgViewport(const SvgNode& root, float width, float height) {
+    if (width <= 0 || height <= 0 || !std::isfinite(width) || !std::isfinite(height)) {
+        return {};
+    }
     if (root.align.empty()) {
         return {1, 1, 0, 0};
     }

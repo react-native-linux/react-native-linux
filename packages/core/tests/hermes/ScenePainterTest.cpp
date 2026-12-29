@@ -293,6 +293,16 @@ TEST(ScenePainterTest, SvgRejectsMalformedPathsAndClipsTransformedGroupsAtTheVie
     EXPECT_EQ(pixels.getColor(16, 15), SK_ColorWHITE);
     EXPECT_EQ(pixels.getColor(15, 16), SK_ColorWHITE);
     EXPECT_EQ(canvas.getSaveCount(), 1);
+
+    canvas.clear(SK_ColorWHITE);
+    root.children = {path};
+    path->path = "M4 10 V4 H10";
+    path->propList = {"stroke", "strokeWidth", "strokeMiterlimit"};
+    path->style.stroke = SK_ColorBLACK;
+    path->style.strokeWidth = 6;
+    path->style.strokeMiterlimit = 0.5F;
+    paintSvg(canvas, root, frame);
+    EXPECT_EQ(pixels.getColor(5, 5), SK_ColorBLACK);
 }
 
 } // namespace

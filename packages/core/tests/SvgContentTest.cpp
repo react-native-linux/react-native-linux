@@ -110,6 +110,7 @@ TEST(SvgContentTest, AlignsMeetSliceAndStretchedViewBoxes) {
     EXPECT_EQ(meet.translateY, -1);
     root.align = "xMaxYMax";
     root.meetOrSlice = 1;
+    EXPECT_EQ(svgViewport(root, 0, 40).scaleY, 0);
     const auto slice = svgViewport(root, 30, 40);
     EXPECT_EQ(slice.scaleX, 4);
     EXPECT_EQ(slice.translateX, -6);
@@ -127,12 +128,19 @@ TEST(SvgContentTest, AlignsMeetSliceAndStretchedViewBoxes) {
 
 TEST(SvgContentTest, RejectsNonPositiveScalesAndOverflowInEitherPartOfTheTransform) {
     SvgNode root;
+    EXPECT_EQ(svgViewport(root, std::numeric_limits<float>::quiet_NaN(), 10).scaleY, 0);
+    EXPECT_EQ(svgViewport(root, 10, std::numeric_limits<float>::infinity()).scaleX, 0);
     root.align = "none";
     root.vbWidth = 1;
     root.vbHeight = 1;
     EXPECT_EQ(svgViewport(root, -1, 10).scaleY, 0);
     EXPECT_EQ(svgViewport(root, 10, 0).scaleX, 0);
     const float largest = std::numeric_limits<float>::max();
+    const float smallest = std::numeric_limits<float>::min();
+    root.vbWidth = root.vbHeight = largest;
+    EXPECT_EQ(svgViewport(root, smallest, largest).scaleY, 0);
+    EXPECT_EQ(svgViewport(root, largest, smallest).scaleX, 0);
+    root.vbHeight = 1;
     root.vbWidth = 0.5F;
     EXPECT_EQ(svgViewport(root, largest, 10).scaleX, 0);
     root.vbWidth = 1;

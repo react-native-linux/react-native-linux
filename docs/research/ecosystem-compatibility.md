@@ -668,7 +668,7 @@ when configuring the `dev` preset and build both `hello_react` and `rnl_window`.
 | --- | --- |
 | Geometry | `Svg`, nested `G`, `Path`, `Circle`, `Ellipse`, rounded `Rect` and `Line`. JavaScript converts `Polyline` and `Polygon` to paths. Skia parses path data. |
 | Coordinates | Numeric, `px` and percentage lengths, affine matrices, viewport clipping and `viewBox` alignment with `meet`, `slice` or `none`. |
-| Nested `Svg` | Each inner viewport clips to its own width and height at the parent origin, ignores `x` and `y`, and applies its own `viewBox` and opacity. Axial percentages use the `viewBox` dimensions when present. |
+| Nested `Svg` | Each inner viewport clips to its own width and height at the parent origin, ignores `x`, `y` and `transform`, and applies its own `viewBox` and opacity. Axial percentages use the `viewBox` dimensions when present. |
 | Paint | Inherited solid colors, `none`, `currentColor`, fill rules, stroke width, caps, joins, miter limit, dashes, offset and fill, stroke and group opacity. Fabric represents both an absent `color` and transparent black as zero, so either inherits the parent color. |
 | Input and damage | Only the transformed SVG root participates in hit testing. Descendant changes invalidate the clipped root bounds. |
 | Updates | React commits update SVG elements. The native animation fast path supports the outer SVG view and rejects direct writes to nested `Svg` views, groups and shapes. |
