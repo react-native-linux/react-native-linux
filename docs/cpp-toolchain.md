@@ -1274,10 +1274,14 @@ response body, because Metro reports a build error as an HTTP 500 with the error
 per socket drives Boost.Beast. Plain `ws://` and Metro's `http://` default to port 80. Secure `wss://` and
 `https://` default to 443 and require TLS 1.2 or later. Before the WebSocket upgrade, OpenSSL verifies the
 peer against the system trust store and Asio checks the certificate against the URL's host name or IP address.
-Only DNS names go in SNI. The TCP deadline stays active through TLS negotiation. Beast times the WebSocket
-upgrade. A separate close deadline starts when the client requests a close or receives a close frame,
-whichever comes first. It covers stalled writes, TLS shutdown and TCP teardown. The I/O thread releases the
-TLS session and trust store when its work ends, even if the module retains the client.
+Only DNS names go in SNI. URLs with empty hosts or raw ASCII control characters fail before resolution.
+Percent-encoded bytes stay encoded in the upgrade request.
+
+The TCP deadline stays active through TLS negotiation. Beast's timer is disabled once the WebSocket upgrade
+completes. A single close deadline starts when the client requests a close or receives a close frame,
+whichever comes first. It covers stalled writes, TLS shutdown and TCP teardown. A terminal read closes TCP
+and cancels the deadline so a half-closed peer cannot leave a write pending. The I/O thread releases the TLS
+session and trust store when its work ends, even if the module retains the client.
 Upstream's cxx client instead defaults to port 0, can block forever on an unanswered close and only logs a
 server-initiated close.
 

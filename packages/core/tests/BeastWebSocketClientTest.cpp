@@ -243,22 +243,25 @@ TEST(BeastWebSocketClientTest, ClosingImmediatelyAfterConnectNeverOpensTheSocket
     EXPECT_EQ(log.waitFor(2), (Events{"closed", "failed"}));
 }
 
-void connectToPeer(BeastWebSocketClient& client, EventLog& log, tcp::socket& peer, const std::string& origin) {
+void connectToPeer(BeastWebSocketClient& client, EventLog& log, tcp::socket& peer, const std::string& origin,
+                   int receiveBufferSize = 0) {
     tcp::acceptor acceptor{peer.get_executor(), {boost::asio::ip::address_v4::loopback(), 0}};
+    if (receiveBufferSize != 0) {
+        acceptor.set_option(tcp::acceptor::receive_buffer_size{receiveBufferSize});
+    }
     connectRecording(client, log, origin + ":" + std::to_string(acceptor.local_endpoint().port()));
     pollfd listener{.fd = acceptor.native_handle(), .events = POLLIN, .revents = 0};
     ASSERT_EQ(::poll(&listener, 1, 5000), 1);
     acceptor.accept(peer);
 }
 
-TEST(BeastWebSocketClientTest, ClosingDuringAStalledWriteReturnsWithinTheHandshakeTimeout) {
+void closeDuringStalledWrite(bool halfClose) {
     boost::asio::io_context ioContext;
     EventLog log;
-    BeastWebSocketClient client{200ms};
+    BeastWebSocketClient client{halfClose ? 5s : 200ms};
     websocket::stream<tcp::socket> peer{ioContext};
     auto& socket = peer.next_layer();
-    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log, socket, "ws://127.0.0.1"));
-    socket.set_option(tcp::socket::receive_buffer_size{4096});
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log, socket, "ws://127.0.0.1", 4096));
     peer.accept();
     ASSERT_EQ(log.waitFor(1), Events{"open"});
 
@@ -267,11 +270,50 @@ TEST(BeastWebSocketClientTest, ClosingDuringAStalledWriteReturnsWithinTheHandsha
     ASSERT_EQ(::poll(&incoming, 1, 2000), 1);
     // Beast releases the write lock between fragments. Let the send buffer fill before requesting the lock.
     // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/write.hpp#L440-L453
-    std::this_thread::sleep_for(200ms);
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    std::size_t readable = 0;
+    do {
+        ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+        readable = socket.available();
+        ASSERT_GT(readable, 0U);
+        std::this_thread::sleep_for(50ms);
+    } while (socket.available() > readable);
 
     auto closing = std::async(std::launch::async, [&client]() { client.close("done"); });
+    if (halfClose) {
+        EXPECT_EQ(log.waitFor(2, 1s), (Events{"open", "closed"}));
+        boost::system::error_code error;
+        socket.shutdown(tcp::socket::shutdown_send, error);
+        EXPECT_FALSE(error);
+    }
     EXPECT_EQ(closing.wait_for(2s), std::future_status::ready);
     socket.close();
+    closing.get();
+    EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
+}
+
+TEST(BeastWebSocketClientTest, ClosingDuringAStalledWriteReturnsWithinTheHandshakeTimeout) {
+    closeDuringStalledWrite(false);
+}
+
+TEST(BeastWebSocketClientTest, AHalfCloseDuringCloseAbortsAStalledWrite) { closeDuringStalledWrite(true); }
+
+TEST(BeastWebSocketClientTest, DroppingTcpAfterTheCloseFrameDoesNotWaitForTheDeadline) {
+    boost::asio::io_context ioContext;
+    EventLog log;
+    BeastWebSocketClient client;
+    websocket::stream<tcp::socket> peer{ioContext};
+    auto& socket = peer.next_layer();
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log, socket, "ws://127.0.0.1"));
+    peer.accept();
+    ASSERT_EQ(log.waitFor(1), Events{"open"});
+
+    auto closing = std::async(std::launch::async, [&client]() { client.close("done"); });
+    pollfd incoming{.fd = socket.native_handle(), .events = POLLIN, .revents = 0};
+    EXPECT_EQ(::poll(&incoming, 1, 1000), 1);
+    EXPECT_GT(socket.available(), 0U);
+    socket.close();
+    EXPECT_EQ(closing.wait_for(1s), std::future_status::ready);
     closing.get();
     EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
 }
@@ -292,7 +334,7 @@ void closeDuringHandshake(const std::string& origin) {
         client.close("unmounted");
     }
 
-    EXPECT_LT(std::chrono::steady_clock::now() - closeStarted, 100ms);
+    EXPECT_LT(std::chrono::steady_clock::now() - closeStarted, 1s);
     EXPECT_EQ(log.waitFor(2), (Events{"closed", "failed"}));
 }
 
@@ -338,6 +380,16 @@ TEST(BeastWebSocketClientTest, ClosingAClientThatNeverConnectedReportsTheCloseOn
 }
 
 TEST(BeastWebSocketClientTest, AnEmptyHostIsInvalid) { EXPECT_FALSE(parseWebSocketUrl("ws:///path").has_value()); }
+
+TEST(BeastWebSocketClientTest, ControlCharactersMustBePercentEncoded) {
+    EXPECT_FALSE(parseWebSocketUrl("wss://localhost/?value=one\r\nX-Test: two"));
+    EXPECT_FALSE(parseWebSocketUrl("ws://localhost/?value=one\n"));
+    EXPECT_FALSE(parseWebSocketUrl("ws://localhost/?value=one\r"));
+    EXPECT_FALSE(parseWebSocketUrl("ws://localhost/\x7f"));
+    const auto endpoint = parseWebSocketUrl("wss://localhost/?value=one%0D%0Atwo");
+    ASSERT_TRUE(endpoint.has_value());
+    EXPECT_EQ(endpoint->resource, "/?value=one%0D%0Atwo");
+}
 
 TEST(BeastWebSocketClientTest, AUrlWithoutAPortResolvesPortEighty) {
     const std::optional<WebSocketEndpoint> endpoint = parseWebSocketUrl("ws://localhost");

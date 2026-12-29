@@ -1,5 +1,6 @@
 #include "BeastWebSocketClient.h"
 
+#include <algorithm>
 #include <boost/asio/connect.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/ssl/host_name_verification.hpp>
@@ -19,6 +20,10 @@ namespace ssl = boost::asio::ssl;
 namespace websocket = boost::beast::websocket;
 
 std::optional<WebSocketEndpoint> parseWebSocketUrl(const std::string& url) {
+    if (std::ranges::any_of(url, [](unsigned char byte) { return byte < 0x20 || byte == 0x7f; })) {
+        return std::nullopt;
+    }
+
     const auto uri = folly::Uri::tryFromString(url);
     if (!uri.hasValue() || uri->hostname().empty()) {
         return std::nullopt;
@@ -111,7 +116,7 @@ void BeastWebSocketClient::prepareTls() {
     }
 }
 
-// Beast starts its timer only after acquiring the write lock and skips it on peer-initiated teardown.
+// Beast's own close timer would start only after acquiring the write lock and skip peer-initiated teardown.
 // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/close.hpp#L85-L123
 // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/read.hpp#L658-L697
 bool BeastWebSocketClient::beginClose() {
@@ -221,19 +226,19 @@ void BeastWebSocketClient::startWebSocketHandshake(const boost::system::error_co
 }
 
 void BeastWebSocketClient::onHandshake(const boost::system::error_code& error) {
+    // Beast can leave the upgrade timer running on failure and reuses the same timeout for async_close.
+    // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/stream_impl.hpp#L465-L481
+    std::visit(
+        [](auto& stream) {
+            stream.set_option(websocket::stream_base::timeout{
+                .handshake_timeout = websocket::stream_base::none(),
+                .idle_timeout = websocket::stream_base::none(),
+                .keep_alive_pings = false,
+            });
+        },
+        stream_);
+
     if (hasReportedClose_ || error) {
-        // A failed handshake completes without cancelling the timer Beast armed for it, which then holds the I/O
-        // thread until `handshakeTimeout`; turning both timeouts off is Beast's way to cancel it.
-        // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/handshake.hpp#L172-L182
-        std::visit(
-            [](auto& stream) {
-                stream.set_option(websocket::stream_base::timeout{
-                    .handshake_timeout = websocket::stream_base::none(),
-                    .idle_timeout = websocket::stream_base::none(),
-                    .keep_alive_pings = false,
-                });
-            },
-            stream_);
         onConnect_(false, hasReportedClose_ ? "WebSocket closed" : error.message());
         return;
     }
@@ -248,6 +253,7 @@ void BeastWebSocketClient::readNext() {
     auto onRead = [this](const boost::system::error_code& error, std::size_t) {
         if (error) {
             closeTimer_.cancel();
+            tcp_.close();
             isOpen_ = false;
             reportClosed(error.message());
             return;
