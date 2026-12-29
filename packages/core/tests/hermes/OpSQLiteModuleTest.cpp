@@ -127,9 +127,8 @@ TEST_F(OpSQLiteModuleTest, OnlyTheLiveOwnerCanInstallAndOpen) {
     };
 
     collectDatabase();
-    collectDatabase();
-
     auto database = open.call(*runtime, options).asObject(*runtime);
+    collectDatabase();
     owner->invalidate();
     try {
         database.getPropertyAsFunction(*runtime, "executeSync").call(*runtime, "SELECT 1");
