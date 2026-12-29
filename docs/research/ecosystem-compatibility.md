@@ -656,3 +656,28 @@ This is the native-config subset, not the complete Expo application graph: Expo 
 separately (#155). Packaged Nitro libraries without `nitro.json` still need the detection owned by #153.
 The conformance-kit cross-check remains on #157; it must reuse this classifier rather than duplicate its rules.
 Issue #146 remains open for these outstanding integration criteria.
+
+## Linux SVG support ([#167](https://github.com/react-native-linux/react-native-linux/issues/167))
+
+The harness uses `react-native-svg` 15.16.1. Support for it, `lucide-react-native` and
+`@tabler/icons-react-native` remains in progress. The fixtures cover individual scenes and icons.
+
+| Surface | Linux behavior |
+| --- | --- |
+| Geometry | `Svg`, nested `G`, `Path`, `Circle`, `Ellipse`, rounded `Rect` and `Line`. JavaScript converts `Polyline` and `Polygon` to paths. Skia parses path data. |
+| Coordinates | Numeric, `px` and percentage lengths, affine matrices, viewport clipping and `viewBox` alignment with `meet`, `slice` or `none`. |
+| Paint | Inherited solid colors, `none`, `currentColor`, fill rules, stroke width, caps, joins, miter limit, dashes, offset and fill, stroke and group opacity. Fabric represents both an absent `color` and transparent black as zero, so either inherits the parent color. |
+| Input and damage | Only the transformed SVG root participates in hit testing. Descendant changes invalidate the clipped root bounds. |
+| Skipped subtrees | `Defs`, `Use`, `Symbol`, `ClipPath`, `Mask`, `Marker`, `Pattern`, `LinearGradient`, `RadialGradient`, `Image`, `ForeignObject`, `Text`, `TextPath`, `TSpan`, `Filter`, `FeBlend`, `FeColorMatrix`, `FeComposite`, `FeFlood`, `FeGaussianBlur`, `FeMerge`, `FeOffset`. |
+| Unsupported properties | `clipPath`, `clipRule`, `mask`, `filter`, `markerStart`, `markerMid`, `markerEnd`, `vectorEffect`, group `font`, `fontSize`, `fontWeight`, descendant `pointerEvents` and `responsible`. Paint references, `context-fill` and `context-stroke` yield no paint. |
+
+Linux warns once per unsupported native component or detected property. JavaScript folds `Stop` into
+gradients and `FeMergeNode` into `FeMerge`, and expands `FeDropShadow` into filter primitives.
+The package also returns null for `FeComponentTransfer`, `FeFuncR`, `FeFuncG`, `FeFuncB`, `FeFuncA`,
+`FeConvolveMatrix`, `FeDiffuseLighting`, `FeDisplacementMap`, `FeDistantLight`, `FeImage`, `FeMorphology`,
+`FePointLight`, `FeSpecularLighting`, `FeSpotLight`, `FeTile` and `FeTurbulence`. Linux receives no
+separate native nodes for these elements.
+
+Coverage includes `SvgContentTest`, `SvgSceneTest`, `ScenePainterTest`, the
+[`svg-shapes` golden](../../packages/core/test-bundles/svg-shapes.js) and
+[SVG shape and Lucide grid scenarios](../../packages/test-harness/e2e).
