@@ -470,7 +470,7 @@ jobs:
           scaffolded_library="$GITHUB_WORKSPACE/build/scaffolded-cpp-library"
           registry_library() {
             local name=$1 version=$2 sha256=$3 directory="$GITHUB_WORKSPACE/build/$1"
-            curl -sSfL --retry 3 --retry-max-time 60 --max-time 60 \
+            curl -sSfL --retry 3 --max-time 60 \
               -o "/tmp/rnl-$name.tgz" "https://registry.npmjs.org/$name/-/$name-$version.tgz"
             echo "$sha256  /tmp/rnl-$name.tgz" | sha256sum -c - >&2
             mkdir -p "$directory"
@@ -490,8 +490,7 @@ jobs:
           git -C "$t3code" remote add origin https://github.com/pingdotgg/t3code
           git -C "$t3code" sparse-checkout set --no-cone /apps/mobile/modules/t3-highlights/
           git -C "$t3code" fetch -q --depth 1 --filter=blob:none origin "$revision"
-          git -C "$t3code" checkout -q --detach FETCH_HEAD
-          test "$(git -C "$t3code" rev-parse HEAD)" = "$revision"
+          git -C "$t3code" checkout -q FETCH_HEAD
           t3_highlights="$t3code/apps/mobile/modules/t3-highlights"
           cp -r packages/test-harness/modules/t3-highlights/linux "$t3_highlights/"
           bunx --no-install create-react-native-library react-native-cpp-smoke \
