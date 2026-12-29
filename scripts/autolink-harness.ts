@@ -21,7 +21,7 @@ type DependencyConfig = ReturnType<typeof androidDependencyConfig>;
 const COMMAND_ARGUMENTS_START = 2;
 const JSON_INDENTATION = 2;
 const FAILURE_EXIT_STATUS = 1;
-const HARNESS_LIBRARIES = ["react-native-safe-area-context"];
+const HARNESS_LIBRARIES = ["react-native-safe-area-context", "react-native-svg"];
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const harnessRoot = path.join(repositoryRoot, "packages", "test-harness");

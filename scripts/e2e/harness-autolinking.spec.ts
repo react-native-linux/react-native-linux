@@ -4,11 +4,11 @@ import { createHash } from "node:crypto";
 import { describeMissingHarnessAutolinking } from "./harness-autolinking.ts";
 import path from "node:path";
 
-it("autolinks the unmodified react-native-safe-area-context 5.11.1 npm tree", () => {
-  const root = path.resolve(
-    import.meta.dirname,
-    "../../packages/test-harness/node_modules/react-native-safe-area-context",
-  );
+it.each([
+  ["react-native-safe-area-context", "5.11.1", "d334b34fb9c997d850bc6d3d93e8936d49cd4bc68a01615ae3c743eba22525c2"],
+  ["react-native-svg", "15.16.1", "ad967bb48b912579d676006ffcd7138bce1820b634e7642d7fc05576ad7777c4"],
+])("autolinks the unmodified %s %s npm tree", (name, _version, expectedDigest) => {
+  const root = path.resolve(import.meta.dirname, "../../packages/test-harness/node_modules", name);
   const digest = createHash("sha256");
 
   for (const file of readdirSync(root, { encoding: "utf8", recursive: true }).toSorted()) {
@@ -19,7 +19,7 @@ it("autolinks the unmodified react-native-safe-area-context 5.11.1 npm tree", ()
   }
 
   const guidance = "Upgrades change this hash. Update it only after verifying the install against the new npm archive.";
-  expect(digest.digest("hex"), guidance).toBe("d334b34fb9c997d850bc6d3d93e8936d49cd4bc68a01615ae3c743eba22525c2");
+  expect(digest.digest("hex"), guidance).toBe(expectedDigest);
 });
 
 const cacheWith = (autolinkingCMake: string): string =>

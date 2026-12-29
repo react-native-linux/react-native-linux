@@ -43,6 +43,7 @@
         "pretty-format",
         "react-native-keyboard-controller",
         "react-native-safe-area-context",
+        "react-native-svg",
         "tinybench"
       ]
     },

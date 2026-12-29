@@ -21,7 +21,7 @@ the [Linux prerequisites and vendoring steps](README.md#build-prerequisites).
 | --- | --- |
 | Every change | `bun run validate` with clang-format 18. Check the output for skipped tools and suites. [CI](.github/workflows/ci.yml) also installs `desktop-file-utils` and runs additional jobs. |
 | C++ | `bun run test:native` with the [Clang and LLVM setup](docs/cpp-toolchain.md#unit-tests-and-coverage). Follow the [sanitizer jobs](.github/workflows/ci.yml) for `asan`, `tsan` and their `-tests` presets. |
-| Rendering | Build `hello_react` with the `dev` preset for `bun run test:golden`. Build `rnl_window` and install Weston and lavapipe for `bun run test:golden:window`. Missing binaries can skip tests. Review any [explicit golden updates](docs/cpp-toolchain.md#golden-images). |
+| Rendering | Configure `dev` with [harness autolinking](docs/cpp-toolchain.md#third-party-components-in-the-e2e-window-806) for the SVG golden, then build `hello_react` for `bun run test:golden`. Build `rnl_window` and install Weston and lavapipe for `bun run test:golden:window`. Missing binaries can skip tests. Review any [explicit golden updates](docs/cpp-toolchain.md#golden-images). |
 | End-to-end | Follow the [harness setup](docs/cpp-toolchain.md#third-party-components-in-the-e2e-window-806), then run `bun run e2e --scenario pressable-click` or `bun run e2e`. Check the affected events, screenshots and frame timings. |
 | Library overlays or props | `bun run upstream:check <lib>` for an overlay, `bun run prop-coverage:check` after vendoring React Native for props. |
 

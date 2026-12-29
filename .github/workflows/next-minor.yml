@@ -112,9 +112,13 @@ jobs:
         if: steps.next.outputs.tag != ''
         run: node scripts/vendor-fonts.ts
 
+      - name: Autolink the test harness's libraries
+        if: steps.next.outputs.tag != ''
+        run: node scripts/autolink-harness.ts build/autolinking-harness
+
       - name: Configure
         if: steps.next.outputs.tag != ''
-        run: cmake --preset dev -DRNL_ENABLE_SKIA=ON
+        run: cmake --preset dev -DRNL_ENABLE_SKIA=ON -DRNL_AUTOLINKING_CMAKE="$GITHUB_WORKSPACE/build/autolinking-harness/rnl_autolinking.cmake"
 
       - name: Build hello_react
         if: steps.next.outputs.tag != ''

@@ -32,6 +32,8 @@
 
 namespace react_native_linux {
 
+struct SvgNode;
+
 /**
  * A 2D affine transform in surface coordinates: `x' = scaleX * x + skewX * y + translateX` and
  * `y' = skewY * x + scaleY * y + translateY`.
@@ -361,6 +363,7 @@ struct ScenePrimitive {
     float backgroundImageOpacity{1.0F};
     std::optional<SceneTextContent> text;
     std::optional<SceneImageContent> image;
+    std::shared_ptr<const SvgNode> svg;
     std::optional<SceneEditorContent> editor;
     std::optional<SceneSwitchContent> switchControl;
     std::optional<SceneActivityIndicatorContent> activityIndicator;
@@ -553,6 +556,8 @@ struct SceneNode {
     bool clipsChildren{false};
     std::optional<SceneTextContent> text;
     std::optional<SceneImageContent> image;
+    mutable std::shared_ptr<const SvgNode> svgTree;
+    std::shared_ptr<const SvgNode> svg;
     std::optional<SceneEditorContent> editor;
 
     /**
@@ -799,10 +804,11 @@ public:
      * being correct where it was as well as where it now is. This is the fourth thing besides a mutation, a decode
      * and a focus change that decides what the next frame paints, and the only one React never commits.
      *
-     * `kAnimatableProps` is the one table that decides which of the three a key is, so the set this applies and
-     * the set the diagnostic names are the same set by construction.
+     * Nested `Svg` views, groups and shapes paint from the outer SVG's immutable content. They reject every
+     * key before damage.
+     * For views, `kAnimatableProps` determines which keys the animation driver can write.
      *
-     * Returns the props it dropped, in arrival order, each with why — outside the table, or carrying a value that
+     * Returns the props it dropped, in arrival order, each with why — unsupported, or carrying a value that
      * is not finite — for its caller to count and name. A prop the driver is allowed to send and this does not
      * apply is a silently wrong picture, which is the failure the whole missing-tag policy exists to remove. An
      * unknown tag and a payload that is not an object are both no-ops.
@@ -863,8 +869,9 @@ public:
 private:
     SceneNode& writeNode(const facebook::react::ShadowView& shadowView);
     std::vector<facebook::react::Tag> sortedRootTags() const;
+    std::shared_ptr<const SvgNode> svgSubtree(const SceneNode& node) const;
     void appendPrimitives(SceneSnapshot& primitives, facebook::react::Tag tag, const ScenePaintState& state,
-                          bool isOverlayWalk = false) const;
+                          bool isOverlayWalk = false, bool damageOnly = false) const;
     SceneHit hitTestNode(facebook::react::Tag tag, facebook::react::Point surfacePoint,
                          const ScenePaintState& state) const;
     void appendNode(std::string& output, facebook::react::Tag tag, size_t depth) const;

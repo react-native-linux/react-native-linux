@@ -32,7 +32,7 @@ type EcosystemRow = EcosystemStanding & {
 };
 
 const ecosystemMatrix: readonly EcosystemRow[] = [
-  { flagshipVersion: "^1.49.0", issue: 167, packageName: "lucide-react-native", state: "blocked" },
+  { flagshipVersion: "^1.49.0", issue: 167, packageName: "lucide-react-native", state: "in progress" },
   { flagshipVersion: "^0.37.1", issue: 152, packageName: "react-native-nitro-modules", state: "blocked" },
   { flagshipVersion: "^12.3.1", issue: 170, packageName: "react-native-share", state: "in progress" },
   { flagshipVersion: "^5.1.3", issue: 144, packageName: "reanimated-color-picker", state: "blocked" },
@@ -79,7 +79,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "0.29.0", issue: 155, packageName: "expo-modules-macros", state: "blocked" },
   { flagshipVersion: "58.0.1", issue: 155, packageName: "expo-updates-interface", state: "blocked" },
   { flagshipVersion: "0.37.2", issue: 152, packageName: "nitro-core", state: "blocked" },
-  { flagshipVersion: "^3.44.0", issue: 167, packageName: "@tabler/icons-react-native", state: "blocked" },
+  { flagshipVersion: "^3.44.0", issue: 167, packageName: "@tabler/icons-react-native", state: "in progress" },
   { flagshipVersion: "~58.0.13", issue: 269, packageName: "expo-file-system", state: "blocked" },
   {
     flagshipVersion: "~58.0.2",
@@ -286,7 +286,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "0.3.2", issue: 164, packageName: "@react-native-masked-view/masked-view", state: "blocked" },
   { flagshipVersion: "2.13.1", issue: 169, packageName: "@shopify/react-native-skia", state: "blocked" },
   { flagshipVersion: "4.7.0", issue: 144, packageName: "react-native-reanimated", state: "blocked" },
-  { flagshipVersion: "15.15.5", issue: 167, packageName: "react-native-svg", state: "blocked" },
+  { flagshipVersion: "15.15.5", issue: 167, packageName: "react-native-svg", state: "in progress" },
   { flagshipVersion: "3.3.0", issue: 162, packageName: "react-native-unistyles", state: "blocked" },
   { flagshipVersion: "0.13.0", issue: 135, packageName: "react-native-worklets", state: "blocked" },
 ];

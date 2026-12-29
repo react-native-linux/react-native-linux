@@ -1,0 +1,15 @@
+{
+  "name": "svg-shapes-initial",
+  "bundle": "svg-shapes.tsx",
+  "ready": "svg-shapes: ready",
+  "frames": 60,
+  "harnessAutolinking": true,
+  "steps": ["click 22 203"],
+  "expect": ["svg-shapes: ready"],
+  "reject": ["svg-shapes: root pressed"],
+  "screenshot": {
+    "golden": "svg-shapes-initial.png",
+    "crop": { "left": 0, "top": 0, "width": 340, "height": 300 },
+    "maxDifferentPixels": 1
+  }
+}
