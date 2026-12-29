@@ -11,7 +11,6 @@ class OpSQLiteModule final : public facebook::react::TurboModule {
 public:
     OpSQLiteModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
                    const std::filesystem::path& applicationDirectory);
-    ~OpSQLiteModule() override;
 
     void invalidate() noexcept;
 

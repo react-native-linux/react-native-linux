@@ -54,13 +54,12 @@ TEST_F(OpSQLiteModuleTest, RejectsInstallationWithoutAnApplicationDirectory) {
     ReactHost host;
     const auto result = probe(host, R"JAVASCRIPT(
 globalThis.trace = [
-  JSON.stringify(module.getConstants()),
   attempt(() => module.install()),
   typeof globalThis.__OPSQLiteProxy,
 ].join(' | ');
 )JAVASCRIPT");
 
-    EXPECT_EQ(result, "{} | OPSQLite: the host has no application data directory | undefined");
+    EXPECT_EQ(result, "OPSQLite: the host has no application data directory | undefined");
 }
 
 TEST_F(OpSQLiteModuleTest, InstallsOnceAndRejectsInvalidOrEncryptedOpens) {
@@ -166,6 +165,7 @@ TEST_F(OpSQLiteModuleTest, TeardownInterruptsAnActivePreparedWriteBeforeAnotherR
         const auto result = probe(host, R"JAVASCRIPT(
 module.install();
 globalThis.database = globalThis.__OPSQLiteProxy.open({ name: 'reload.db' });
+gc();
 database.executeSync("CREATE TABLE entries (label TEXT); INSERT INTO entries VALUES ('saved')");
 database.executeSync(`
   CREATE TEMP TRIGGER holdWrite AFTER INSERT ON entries BEGIN
