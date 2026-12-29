@@ -2,40 +2,42 @@
 
 #include <boost/asio/connect.hpp>
 #include <boost/asio/post.hpp>
+#include <boost/asio/ssl/host_name_verification.hpp>
 #include <boost/beast/core/buffers_to_string.hpp>
 #include <boost/beast/websocket.hpp>
+#include <boost/beast/websocket/ssl.hpp>
 #include <cstddef>
 #include <folly/Uri.h>
-#include <memory>
+#include <openssl/ssl.h>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
 namespace react_native_linux {
 
-namespace {
-
-constexpr char kWebSocketScheme[] = "ws";
-// React Native's own clients take an `http://` URL for a socket too, and `HMRClient` opens Metro's `/hot` with one.
-constexpr char kPlainHttpScheme[] = "http";
-constexpr char kDefaultPort[] = "80";
-
-} // namespace
+namespace ssl = boost::asio::ssl;
+namespace websocket = boost::beast::websocket;
 
 std::optional<WebSocketEndpoint> parseWebSocketUrl(const std::string& url) {
     const auto uri = folly::Uri::tryFromString(url);
+    if (!uri.hasValue()) {
+        return std::nullopt;
+    }
 
-    if (!uri.hasValue() || (uri->scheme() != kWebSocketScheme && uri->scheme() != kPlainHttpScheme)) {
+    const bool secure = uri->scheme() == "wss" || uri->scheme() == "https";
+    if (!secure && uri->scheme() != "ws" && uri->scheme() != "http") {
         return std::nullopt;
     }
 
     const bool namesPort = uri->port() != 0;
-    const std::string port = namesPort ? std::to_string(uri->port()) : kDefaultPort;
+    const std::string port = namesPort ? std::to_string(uri->port()) : (secure ? "443" : "80");
 
     return WebSocketEndpoint{
         .hostname = uri->hostname(),
         .port = port,
         .hostHeader = namesPort ? uri->host() + ":" + port : uri->host(),
         .resource = (uri->path().empty() ? "/" : uri->path()) + (uri->query().empty() ? "" : "?" + uri->query()),
+        .secure = secure,
     };
 }
 
@@ -58,19 +60,43 @@ void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& o
         onConnect_ = std::move(onConnect);
     }
 
-    std::optional<WebSocketEndpoint> endpoint = parseWebSocketUrl(url);
+    ioThread_ = std::thread([this, url]() {
+        auto endpoint = parseWebSocketUrl(url);
+        if (!endpoint) {
+            onConnect_(false, "Invalid WebSocket URL: " + url);
+            return;
+        }
+        endpoint_ = std::move(*endpoint);
+        if (endpoint_.secure) {
+            try {
+                prepareTls();
+            } catch (const std::exception& error) {
+                onConnect_(false, error.what());
+                return;
+            }
+        }
 
-    if (endpoint.has_value()) {
-        endpoint_ = std::move(endpoint.value());
         resolver_.async_resolve(
             endpoint_.hostname, endpoint_.port,
             [this](const boost::system::error_code& error,
                    const boost::asio::ip::tcp::resolver::results_type& results) { onResolved(error, results); });
-    } else {
-        boost::asio::post(ioContext_, [this, url]() { onConnect_(false, "not a ws:// URL: " + url); });
-    }
+        ioContext_.run();
+    });
+}
 
-    ioThread_ = std::thread([this]() { ioContext_.run(); });
+void BeastWebSocketClient::prepareTls() {
+    ssl::context context{ssl::context::tls_client};
+    context.set_default_verify_paths();
+    context.set_verify_mode(ssl::verify_peer);
+    auto& tls = stream_.emplace<SecureStream>(tcp_, context).next_layer();
+    tls.set_verify_callback(ssl::host_name_verification(endpoint_.hostname));
+
+    // RFC 6066 §3 excludes literal IP addresses from the server_name extension.
+    boost::system::error_code addressError;
+    boost::asio::ip::make_address(endpoint_.hostname, addressError);
+    if (addressError && SSL_set_tlsext_host_name(tls.native_handle(), endpoint_.hostname.c_str()) != 1) {
+        throw std::runtime_error("Invalid TLS server name");
+    }
 }
 
 void BeastWebSocketClient::close(const std::string& reason) {
@@ -81,9 +107,13 @@ void BeastWebSocketClient::close(const std::string& reason) {
 
         if (isOpen_) {
             isOpen_ = false;
-            stream_.async_close(boost::beast::websocket::close_code::normal, [](const boost::system::error_code&) {});
+            std::visit(
+                [](auto& stream) {
+                    stream.async_close(websocket::close_code::normal, [](const boost::system::error_code&) {});
+                },
+                stream_);
         } else {
-            boost::beast::get_lowest_layer(stream_).close();
+            tcp_.close();
         }
     });
 
@@ -103,7 +133,9 @@ void BeastWebSocketClient::send(const std::string& message) {
 }
 
 void BeastWebSocketClient::ping() {
-    boost::asio::post(ioContext_, [this]() { stream_.async_ping({}, [](const boost::system::error_code&) {}); });
+    boost::asio::post(ioContext_, [this]() {
+        std::visit([](auto& stream) { stream.async_ping({}, [](const boost::system::error_code&) {}); }, stream_);
+    });
 }
 
 void BeastWebSocketClient::onResolved(const boost::system::error_code& error,
@@ -113,11 +145,9 @@ void BeastWebSocketClient::onResolved(const boost::system::error_code& error,
         return;
     }
 
-    boost::beast::get_lowest_layer(stream_).expires_after(handshakeTimeout_);
-    boost::beast::get_lowest_layer(stream_).async_connect(
-        results, [this](const boost::system::error_code& connectError, const boost::asio::ip::tcp::endpoint&) {
-            onConnected(connectError);
-        });
+    tcp_.expires_after(handshakeTimeout_);
+    tcp_.async_connect(results, [this](const boost::system::error_code& connectError,
+                                       const boost::asio::ip::tcp::endpoint&) { onConnected(connectError); });
 }
 
 void BeastWebSocketClient::onConnected(const boost::system::error_code& error) {
@@ -126,16 +156,33 @@ void BeastWebSocketClient::onConnected(const boost::system::error_code& error) {
         return;
     }
 
-    // Beast's own timeouts take over from the TCP stream's once the socket is connected, and its handshake timeout
-    // bounds the closing handshake as well as the opening one.
-    boost::beast::get_lowest_layer(stream_).expires_never();
-    stream_.set_option(boost::beast::websocket::stream_base::timeout{
-        .handshake_timeout = handshakeTimeout_,
-        .idle_timeout = boost::beast::websocket::stream_base::none(),
-        .keep_alive_pings = false,
-    });
-    stream_.async_handshake(endpoint_.hostHeader, endpoint_.resource,
-                            [this](const boost::system::error_code& handshakeError) { onHandshake(handshakeError); });
+    if (auto* secure = std::get_if<SecureStream>(&stream_)) {
+        secure->next_layer().async_handshake(ssl::stream_base::client, [this](const boost::system::error_code& result) {
+            startWebSocketHandshake(result);
+        });
+        return;
+    }
+    startWebSocketHandshake({});
+}
+
+void BeastWebSocketClient::startWebSocketHandshake(const boost::system::error_code& error) {
+    if (error) {
+        onConnect_(false, error.message());
+        return;
+    }
+
+    tcp_.expires_never();
+    std::visit(
+        [this](auto& stream) {
+            stream.set_option(websocket::stream_base::timeout{
+                .handshake_timeout = handshakeTimeout_,
+                .idle_timeout = websocket::stream_base::none(),
+                .keep_alive_pings = false,
+            });
+            stream.async_handshake(endpoint_.hostHeader, endpoint_.resource,
+                                   [this](const boost::system::error_code& result) { onHandshake(result); });
+        },
+        stream_);
 }
 
 void BeastWebSocketClient::onHandshake(const boost::system::error_code& error) {
@@ -143,11 +190,15 @@ void BeastWebSocketClient::onHandshake(const boost::system::error_code& error) {
         // A failed handshake completes without cancelling the timer Beast armed for it, which then holds the I/O
         // thread until `handshakeTimeout`; turning both timeouts off is Beast's way to cancel it.
         // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/handshake.hpp#L172-L182
-        stream_.set_option(boost::beast::websocket::stream_base::timeout{
-            .handshake_timeout = boost::beast::websocket::stream_base::none(),
-            .idle_timeout = boost::beast::websocket::stream_base::none(),
-            .keep_alive_pings = false,
-        });
+        std::visit(
+            [](auto& stream) {
+                stream.set_option(websocket::stream_base::timeout{
+                    .handshake_timeout = websocket::stream_base::none(),
+                    .idle_timeout = websocket::stream_base::none(),
+                    .keep_alive_pings = false,
+                });
+            },
+            stream_);
         onConnect_(false, error.message());
         return;
     }
@@ -159,7 +210,7 @@ void BeastWebSocketClient::onHandshake(const boost::system::error_code& error) {
 }
 
 void BeastWebSocketClient::readNext() {
-    stream_.async_read(readBuffer_, [this](const boost::system::error_code& error, std::size_t) {
+    auto onRead = [this](const boost::system::error_code& error, std::size_t) {
         if (error) {
             isOpen_ = false;
             reportClosed(error.message());
@@ -169,7 +220,8 @@ void BeastWebSocketClient::readNext() {
         onMessage_(boost::beast::buffers_to_string(readBuffer_.data()));
         readBuffer_.consume(readBuffer_.size());
         readNext();
-    });
+    };
+    std::visit([&](auto& stream) { stream.async_read(readBuffer_, onRead); }, stream_);
 }
 
 // A failed write still dequeues its message: the read that fails beside it reports the close, and the writes
@@ -180,13 +232,17 @@ void BeastWebSocketClient::writeNext() {
     }
 
     isWriting_ = true;
-    stream_.text(true);
-    stream_.async_write(boost::asio::buffer(pendingWrites_.front()),
-                        [this](const boost::system::error_code&, std::size_t) {
-                            pendingWrites_.pop_front();
-                            isWriting_ = false;
-                            writeNext();
-                        });
+    std::visit(
+        [this](auto& stream) {
+            stream.text(true);
+            stream.async_write(boost::asio::buffer(pendingWrites_.front()),
+                               [this](const boost::system::error_code&, std::size_t) {
+                                   pendingWrites_.pop_front();
+                                   isWriting_ = false;
+                                   writeNext();
+                               });
+        },
+        stream_);
 }
 
 void BeastWebSocketClient::reportClosed(const std::string& reason) {

@@ -67,7 +67,7 @@ find_package(CURL REQUIRED)
 # #23: SQLite is the store behind AsyncStorage (src/AsyncStorage.h) and #638's expo-sqlite (src/ExpoSQLite.h).
 find_package(SQLite3 REQUIRED)
 # #276: libcrypto computes expo-crypto's digests and random bytes (src/ExpoCrypto.h); libcurl already loads it.
-find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
 # #83: Intl is built on the system ICU, the one Hermes' platform_unicode already links; see src/Intl.h.
 find_package(ICU 74 REQUIRED COMPONENTS uc i18n)
 
@@ -944,6 +944,7 @@ target_link_libraries(rnl_react_core
         CURL::libcurl
         SQLite::SQLite3
         OpenSSL::Crypto
+        OpenSSL::SSL
         ICU::uc
         ICU::i18n
         hermesvm
