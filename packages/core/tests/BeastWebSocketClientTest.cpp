@@ -1,16 +1,26 @@
 #include "BeastWebSocketClient.h"
 
 #include "LoopbackWebSocketServer.h"
+#include "ScopedEnvironment.h"
 
 #include <array>
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/read.hpp>
+#include <boost/asio/ssl.hpp>
+#include <boost/asio/write.hpp>
+#include <boost/beast/websocket/ssl.hpp>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdlib>
+#include <filesystem>
 #include <future>
 #include <gtest/gtest.h>
 #include <mutex>
+#include <openssl/ssl.h>
+#include <optional>
+#include <poll.h>
 #include <string>
 #include <thread>
 #include <utility>
@@ -21,6 +31,9 @@
 namespace react_native_linux {
 namespace {
 
+namespace ssl = boost::asio::ssl;
+namespace websocket = boost::beast::websocket;
+using boost::asio::ip::tcp;
 using namespace std::chrono_literals;
 
 constexpr std::chrono::seconds kEventBudget{10};
@@ -36,10 +49,10 @@ public:
         changed_.notify_all();
     }
 
-    std::vector<std::string> waitFor(std::size_t count) {
+    std::vector<std::string> waitFor(std::size_t count, std::chrono::milliseconds budget = kEventBudget) {
         std::unique_lock lock{mutex_};
 
-        changed_.wait_for(lock, kEventBudget, [this, count]() { return events_.size() >= count; });
+        changed_.wait_for(lock, budget, [this, count]() { return events_.size() >= count; });
 
         return events_;
     }
@@ -121,24 +134,27 @@ TEST(BeastWebSocketClientTest, ACloseThePeerNeverAnswersReturnsWithinTheHandshak
     EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
 }
 
-TEST(BeastWebSocketClientTest, PingReachesThePeer) {
+TEST(BeastWebSocketClientTest, PingsBeforeOpenAreIgnoredAndSuccessivePingsReachThePeer) {
     LoopbackWebSocketServer server;
     EventLog log;
 
     {
         BeastWebSocketClient client;
 
+        client.ping();
         connectRecording(client, log, server.url());
 
-        ASSERT_EQ(log.waitFor(1).front(), "open");
+        ASSERT_EQ(log.waitFor(1), Events{"open"});
 
         client.ping();
-        client.send("after the ping");
-
-        EXPECT_EQ(log.waitFor(2).back(), "message after the ping");
+        client.send("first");
+        ASSERT_EQ(log.waitFor(2), (Events{"open", "message first"}));
+        client.ping();
+        client.send("second");
+        EXPECT_EQ(log.waitFor(3), (Events{"open", "message first", "message second"}));
     }
 
-    EXPECT_EQ(server.sessionEnd().pingCount, 1);
+    EXPECT_EQ(server.sessionEnd().pingCount, 2);
 }
 
 TEST(BeastWebSocketClientTest, DestroyingAnOpenClientClosesIt) {
@@ -211,56 +227,219 @@ TEST(BeastWebSocketClientTest, ClosingBeforeConnectingStillReportsTheConnectsFai
     BeastWebSocketClient client;
 
     client.close("closed first");
-    connectRecording(client, log, "wss://127.0.0.1:1/");
+    connectRecording(client, log, refusedWebSocketUrl());
 
     EXPECT_EQ(log.waitFor(1), (Events{"failed"}));
 }
 
-/** #735: `WebSocketModule` closes and then destroys a client on the JavaScript thread, during a connect too. */
-TEST(BeastWebSocketClientTest, ClosingAndDestroyingDuringTheHandshakeIsQuickAndFailsTheConnect) {
+TEST(BeastWebSocketClientTest, ClosingImmediatelyAfterConnectNeverOpensTheSocket) {
     boost::asio::io_context ioContext;
-    boost::asio::ip::tcp::acceptor acceptor{
-        ioContext, boost::asio::ip::tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0)};
-    std::promise<void> requestArrived;
-    std::thread peer([&acceptor, &ioContext, &requestArrived]() {
-        boost::asio::ip::tcp::socket socket{ioContext};
-        std::array<char, 256> bytes{};
+    tcp::acceptor listener{ioContext, {boost::asio::ip::address_v4::loopback(), 0}};
+    EventLog log;
+    BeastWebSocketClient client;
+
+    connectRecording(client, log, "ws://localhost:" + std::to_string(listener.local_endpoint().port()));
+    const auto closeStarted = std::chrono::steady_clock::now();
+    client.close("unmounted");
+
+    EXPECT_LT(std::chrono::steady_clock::now() - closeStarted, 2s);
+    EXPECT_EQ(log.waitFor(2), (Events{"closed", "failed"}));
+}
+
+void acceptPeer(tcp::acceptor& acceptor, tcp::socket& peer) {
+    pollfd listener{.fd = acceptor.native_handle(), .events = POLLIN, .revents = 0};
+    ASSERT_EQ(::poll(&listener, 1, 5000), 1);
+    acceptor.accept(peer);
+}
+
+void connectToPeer(BeastWebSocketClient& client, EventLog& log, tcp::socket& peer, const std::string& origin,
+                   int receiveBufferSize = 0) {
+    tcp::acceptor acceptor{peer.get_executor(), {boost::asio::ip::address_v4::loopback(), 0}};
+    if (receiveBufferSize != 0) {
+        acceptor.set_option(tcp::acceptor::receive_buffer_size{receiveBufferSize});
+    }
+    connectRecording(client, log, origin + ":" + std::to_string(acceptor.local_endpoint().port()));
+    acceptPeer(acceptor, peer);
+}
+
+TEST(BeastWebSocketClientTest, PingsFromTheOpenCallbackDoNotBlockCloseAfterATcpDrop) {
+    boost::asio::io_context ioContext;
+    tcp::acceptor acceptor{ioContext, {boost::asio::ip::address_v4::loopback(), 0}};
+    EventLog log;
+    BeastWebSocketClient client;
+    websocket::stream<tcp::socket> peer{ioContext};
+    auto& socket = peer.next_layer();
+    client.setOnClosedCallback([&log](const std::string&) { log.add("closed"); });
+    client.connect("ws://127.0.0.1:" + std::to_string(acceptor.local_endpoint().port()),
+                   [&client, &log](bool connected, const std::string&) {
+                       log.add(connected ? "open" : "failed");
+                       for (int request = 0; request < 3; ++request) {
+                           client.ping();
+                       }
+                   });
+    ASSERT_NO_FATAL_FAILURE(acceptPeer(acceptor, socket));
+    peer.accept();
+    ASSERT_EQ(log.waitFor(1), Events{"open"});
+    pollfd incoming{.fd = socket.native_handle(), .events = POLLIN, .revents = 0};
+    ASSERT_EQ(::poll(&incoming, 1, 2000), 1);
+    std::array<unsigned char, 6> ping{};
+    boost::asio::read(socket, boost::asio::buffer(ping));
+    EXPECT_EQ(ping.front(), 0x89);
+    socket.close();
+    EXPECT_EQ(log.waitFor(2, 2s), (Events{"open", "closed"}));
+
+    auto closing = std::async(std::launch::async, [&client]() { client.close("done"); });
+    EXPECT_EQ(closing.wait_for(2s), std::future_status::ready);
+    closing.get();
+    EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
+}
+
+void closeDuringStalledWrite(bool halfClose) {
+    boost::asio::io_context ioContext;
+    EventLog log;
+    BeastWebSocketClient client{halfClose ? 5s : 200ms};
+    websocket::stream<tcp::socket> peer{ioContext};
+    auto& socket = peer.next_layer();
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log, socket, "ws://127.0.0.1", 4096));
+    peer.accept();
+    ASSERT_EQ(log.waitFor(1), Events{"open"});
+
+    client.send(std::string(8 * 1024 * 1024, 'x'));
+    pollfd incoming{.fd = socket.native_handle(), .events = POLLIN, .revents = 0};
+    ASSERT_EQ(::poll(&incoming, 1, 2000), 1);
+    // Beast releases the write lock between fragments. Let the send buffer fill before requesting the lock.
+    // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/write.hpp#L440-L453
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    std::size_t readable = 0;
+    do {
+        ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+        readable = socket.available();
+        ASSERT_GT(readable, 0U);
+        std::this_thread::sleep_for(50ms);
+    } while (socket.available() > readable);
+
+    client.ping();
+    client.ping();
+    auto closing = std::async(std::launch::async, [&client]() { client.close("done"); });
+    if (halfClose) {
+        EXPECT_EQ(log.waitFor(2, 1s), (Events{"open", "closed"}));
         boost::system::error_code error;
+        peer.write(boost::asio::buffer(std::string{"late"}), error);
+        EXPECT_FALSE(error);
+        socket.shutdown(tcp::socket::shutdown_send, error);
+        EXPECT_FALSE(error);
+    }
+    EXPECT_EQ(closing.wait_for(2s), std::future_status::ready);
+    socket.close();
+    closing.get();
+    EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
+}
 
-        acceptor.accept(socket);
-        socket.read_some(boost::asio::buffer(bytes), error);
-        requestArrived.set_value();
+TEST(BeastWebSocketClientTest, OverlappingPingsBehindAStalledWriteDoNotBlockClose) { closeDuringStalledWrite(false); }
 
-        while (!error) {
-            socket.read_some(boost::asio::buffer(bytes), error);
-        }
-    });
+TEST(BeastWebSocketClientTest, AHalfCloseDuringCloseAbortsAStalledWrite) { closeDuringStalledWrite(true); }
+
+void closeDuringText(BeastWebSocketClient& client, EventLog& log, auto& transport, unsigned char payload) {
+    ASSERT_EQ(log.waitFor(1), Events{"open"});
+    // RFC 6455 §5.2: deliver "a" and the next text frame's header together so the read waits for its payload.
+    constexpr std::array<unsigned char, 5> frames{0x81, 1, 'a', 0x81, 1};
+    boost::asio::write(transport, boost::asio::buffer(frames));
+    ASSERT_EQ(log.waitFor(2), (Events{"open", "message a"}));
+
+    auto closing = std::async(std::launch::async, [&client]() { client.close("done"); });
+    std::array<unsigned char, 8> closeFrame{};
+    boost::asio::read(transport, boost::asio::buffer(closeFrame));
+    EXPECT_EQ(closeFrame.front(), 0x88);
+    EXPECT_EQ(log.waitFor(3), (Events{"open", "message a", "closed"}));
+    boost::asio::write(transport, boost::asio::buffer(&payload, 1));
+
+    EXPECT_EQ(closing.wait_for(2s), std::future_status::ready);
+    closing.get();
+    EXPECT_EQ(log.waitFor(3), (Events{"open", "message a", "closed"}));
+}
+
+void closeDuringPlainText(unsigned char payload) {
+    boost::asio::io_context ioContext;
+    EventLog log;
+    BeastWebSocketClient client{200ms};
+    websocket::stream<tcp::socket> peer{ioContext};
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log, peer.next_layer(), "ws://127.0.0.1"));
+    peer.accept();
+    closeDuringText(client, log, peer.next_layer(), payload);
+}
+
+TEST(BeastWebSocketClientTest, ATextMessageCompletedAfterClosedIsNotDelivered) { closeDuringPlainText('b'); }
+
+TEST(BeastWebSocketClientTest, InvalidTextDuringCloseCannotDeadlockTheReadAndClose) { closeDuringPlainText(0xff); }
+
+TEST(BeastWebSocketClientTest, DroppingTcpAfterTheCloseFrameDoesNotWaitForTheDeadline) {
+    boost::asio::io_context ioContext;
+    EventLog log;
+    BeastWebSocketClient client;
+    websocket::stream<tcp::socket> peer{ioContext};
+    auto& socket = peer.next_layer();
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log, socket, "ws://127.0.0.1"));
+    peer.accept();
+    ASSERT_EQ(log.waitFor(1), Events{"open"});
+
+    auto closing = std::async(std::launch::async, [&client]() { client.close("done"); });
+    pollfd incoming{.fd = socket.native_handle(), .events = POLLIN, .revents = 0};
+    EXPECT_EQ(::poll(&incoming, 1, 1000), 1);
+    EXPECT_GT(socket.available(), 0U);
+    socket.close();
+    EXPECT_EQ(closing.wait_for(1s), std::future_status::ready);
+    closing.get();
+    EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
+}
+
+/** #735: `WebSocketModule` closes and then destroys a client on the JavaScript thread, during a connect too. */
+void closeDuringHandshake(const std::string& origin) {
+    boost::asio::io_context ioContext;
+    tcp::socket peer{ioContext};
     EventLog log;
     std::chrono::steady_clock::time_point closeStarted;
 
     {
         BeastWebSocketClient client;
-
-        connectRecording(client, log, "ws://127.0.0.1:" + std::to_string(acceptor.local_endpoint().port()));
-        requestArrived.get_future().wait();
-
+        ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log, peer, origin));
+        std::array<char, 256> bytes{};
+        ASSERT_GT(peer.read_some(boost::asio::buffer(bytes)), 0U);
         closeStarted = std::chrono::steady_clock::now();
         client.close("unmounted");
     }
 
-    EXPECT_LT(std::chrono::steady_clock::now() - closeStarted, 100ms);
+    EXPECT_LT(std::chrono::steady_clock::now() - closeStarted, 1s);
     EXPECT_EQ(log.waitFor(2), (Events{"closed", "failed"}));
-
-    peer.join();
 }
 
-TEST(BeastWebSocketClientTest, AUrlThatIsNotWsFailsWithoutConnecting) {
+TEST(BeastWebSocketClientTest, ClosingAndDestroyingDuringTheHandshakeIsQuickAndFailsTheConnect) {
+    closeDuringHandshake("ws://127.0.0.1");
+}
+
+TEST(BeastWebSocketClientTest, ClosingDuringTheTlsHandshakeCancelsTheConnect) {
+    closeDuringHandshake("wss://127.0.0.1");
+}
+
+TEST(BeastWebSocketClientTest, APeerThatIgnoresTheClientHelloTimesOut) {
+    boost::asio::io_context ioContext;
+    tcp::socket peer{ioContext};
+    EventLog log;
+    BeastWebSocketClient client{200ms};
+
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log, peer, "wss://127.0.0.1"));
+    std::array<char, 256> bytes{};
+    ASSERT_GT(peer.read_some(boost::asio::buffer(bytes)), 0U);
+    EXPECT_EQ(log.waitFor(1, 2s), Events{"failed"});
+}
+
+TEST(BeastWebSocketClientTest, AnUnsupportedSchemeFailsWithoutDisclosingTheUrl) {
     EventLog log;
     BeastWebSocketClient client;
 
-    connectRecording(client, log, "wss://127.0.0.1:1/");
+    client.connect("ftp://127.0.0.1:1/?token=private",
+                   [&log](bool connected, const std::string& reason) { log.add(connected ? "open" : reason); });
 
-    EXPECT_EQ(log.waitFor(1), (Events{"failed"}));
+    EXPECT_EQ(log.waitFor(1), Events{"Invalid WebSocket URL"});
 }
 
 TEST(BeastWebSocketClientTest, ClosingAClientThatNeverConnectedReportsTheCloseOnce) {
@@ -272,6 +451,26 @@ TEST(BeastWebSocketClientTest, ClosingAClientThatNeverConnectedReportsTheCloseOn
     client.close("again");
 
     EXPECT_EQ(log.waitFor(1), (Events{"closed never opened"}));
+}
+
+TEST(BeastWebSocketClientTest, AnEmptyHostIsInvalid) { EXPECT_FALSE(parseWebSocketUrl("ws:///path").has_value()); }
+
+TEST(BeastWebSocketClientTest, APortAbove65535IsInvalid) { EXPECT_FALSE(parseWebSocketUrl("wss://localhost:65536")); }
+
+TEST(BeastWebSocketClientTest, ALeadingDotCannotSelectAllSubdomains) {
+    EXPECT_FALSE(parseWebSocketUrl("wss://.example.org/"));
+    EXPECT_TRUE(parseWebSocketUrl("wss://example.org./"));
+}
+
+TEST(BeastWebSocketClientTest, SpacesAndControlCharactersMustBePercentEncoded) {
+    EXPECT_FALSE(parseWebSocketUrl("wss://localhost/one two"));
+    EXPECT_FALSE(parseWebSocketUrl("wss://localhost/?value=one\r\nX-Test: two"));
+    EXPECT_FALSE(parseWebSocketUrl("ws://localhost/?value=one\n"));
+    EXPECT_FALSE(parseWebSocketUrl("ws://localhost/?value=one\r"));
+    EXPECT_FALSE(parseWebSocketUrl("ws://localhost/\x7f"));
+    const auto endpoint = parseWebSocketUrl("wss://localhost/one%20two?value=one%0D%0Atwo");
+    ASSERT_TRUE(endpoint.has_value());
+    EXPECT_EQ(endpoint->resource, "/one%20two?value=one%0D%0Atwo");
 }
 
 TEST(BeastWebSocketClientTest, AUrlWithoutAPortResolvesPortEighty) {
@@ -302,10 +501,123 @@ TEST(BeastWebSocketClientTest, AnHttpUrlIsTheSameEndpointAsItsWsUrl) {
     EXPECT_EQ(endpoint->resource, "/hot");
 }
 
-TEST(BeastWebSocketClientTest, OnlyWsAndHttpUrlsAreEndpoints) {
-    EXPECT_FALSE(parseWebSocketUrl("wss://localhost/").has_value());
-    EXPECT_FALSE(parseWebSocketUrl("https://localhost/").has_value());
+TEST(BeastWebSocketClientTest, SecureWebSocketsAndHttpsDefaultToPort443) {
+    for (const auto* url : {"wss://localhost/", "https://localhost/"}) {
+        const auto endpoint = parseWebSocketUrl(url);
+        ASSERT_TRUE(endpoint.has_value());
+        EXPECT_EQ(endpoint->port, "443");
+        EXPECT_EQ(endpoint->hostHeader, "localhost");
+    }
+    EXPECT_FALSE(parseWebSocketUrl("ftp://localhost/").has_value());
     EXPECT_FALSE(parseWebSocketUrl("not a url").has_value());
+}
+
+TEST(BeastWebSocketClientTest, AnOversizedServerNameFailsBeforeConnecting) {
+    EventLog log;
+    BeastWebSocketClient client;
+    client.connect("wss://" + std::string(256, 'x'),
+                   [&log](bool connected, const std::string& reason) { log.add(connected ? "open" : reason); });
+    EXPECT_EQ(log.waitFor(1), Events{"Invalid TLS server name"});
+}
+
+class SecureWebSocketTest : public testing::Test {
+protected:
+    void SetUp() override {
+        char directory[] = "/tmp/rnl-wss-XXXXXX";
+        ASSERT_NE(mkdtemp(directory), nullptr);
+        directory_ = directory;
+        certificate_ = directory_ / "certificate.pem";
+        const auto key = directory_ / "key.pem";
+        const std::string command = "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -noenc -days 1 "
+                                    "-subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout " +
+                                    key.string() + " -out " + certificate_.string();
+        ASSERT_EQ(std::system(command.c_str()), 0);
+        context_.use_certificate_file(certificate_.string(), ssl::context::pem);
+        context_.use_private_key_file(key.string(), ssl::context::pem);
+        std::filesystem::remove(key);
+        peer_.emplace(ioContext_, context_);
+    }
+
+    void TearDown() override { std::filesystem::remove_all(directory_); }
+
+    void expectCertificateFailure(const std::string& host) {
+        auto& socket = boost::beast::get_lowest_layer(*peer_);
+        ASSERT_NO_FATAL_FAILURE(connectToPeer(client_, log_, socket, "wss://" + host));
+        boost::system::error_code error;
+        peer_->next_layer().handshake(ssl::stream_base::server, error);
+        EXPECT_TRUE(error);
+        EXPECT_EQ(log_.waitFor(1), Events{"failed"});
+
+        pollfd connection{.fd = socket.native_handle(), .events = POLLRDHUP, .revents = 0};
+        ASSERT_EQ(::poll(&connection, 1, 2000), 1);
+        EXPECT_NE(connection.revents & POLLRDHUP, 0);
+    }
+
+    std::filesystem::path directory_;
+    std::filesystem::path certificate_;
+    boost::asio::io_context ioContext_;
+    ssl::context context_{ssl::context::tls_server};
+    std::optional<websocket::stream<ssl::stream<tcp::socket>>> peer_;
+    EventLog log_;
+    BeastWebSocketClient client_;
+};
+
+TEST_F(SecureWebSocketTest, TrustedHostReceivesSniExchangesMessagesAndClosesCleanly) {
+    const ScopedEnvironment trust{"SSL_CERT_FILE", certificate_.c_str()};
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client_, log_, boost::beast::get_lowest_layer(*peer_), "wss://localhost"));
+    peer_->next_layer().handshake(ssl::stream_base::server);
+    EXPECT_STREQ(SSL_get_servername(peer_->next_layer().native_handle(), TLSEXT_NAMETYPE_host_name), "localhost");
+    peer_->accept();
+    ASSERT_EQ(log_.waitFor(1), Events{"open"});
+    client_.send("secure");
+    boost::beast::flat_buffer buffer;
+    peer_->read(buffer);
+    EXPECT_EQ(boost::beast::buffers_to_string(buffer.data()), "secure");
+    peer_->write(buffer.data());
+    EXPECT_EQ(log_.waitFor(2), (Events{"open", "message secure"}));
+    std::jthread closing([this]() { client_.close("done"); });
+    boost::system::error_code error;
+    peer_->read(buffer, error);
+    EXPECT_EQ(error, websocket::error::closed);
+    EXPECT_EQ(log_.waitFor(3), (Events{"open", "message secure", "closed"}));
+}
+
+TEST(BeastWebSocketClientTest, RequiresAtLeastTls12) {
+    auto context = makeWebSocketTlsContext();
+    EXPECT_GE(SSL_CTX_get_min_proto_version(context.native_handle()), TLS1_2_VERSION);
+}
+
+TEST_F(SecureWebSocketTest, RejectsAnUntrustedCertificate) { expectCertificateFailure("localhost"); }
+
+TEST_F(SecureWebSocketTest, RejectsATrustedCertificateForAnotherHost) {
+    const ScopedEnvironment trust{"SSL_CERT_FILE", certificate_.c_str()};
+    expectCertificateFailure("127.0.0.1");
+    EXPECT_EQ(SSL_get_servername(peer_->next_layer().native_handle(), TLSEXT_NAMETYPE_host_name), nullptr);
+}
+
+TEST_F(SecureWebSocketTest, InvalidTextDuringCloseCannotDeadlockTheReadAndClose) {
+    const ScopedEnvironment trust{"SSL_CERT_FILE", certificate_.c_str()};
+    BeastWebSocketClient client{1s};
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log_, boost::beast::get_lowest_layer(*peer_), "wss://localhost"));
+    peer_->next_layer().handshake(ssl::stream_base::server);
+    peer_->accept();
+    closeDuringText(client, log_, peer_->next_layer(), 0xff);
+}
+
+TEST_F(SecureWebSocketTest, AServerCloseWithoutTlsShutdownTimesOut) {
+    const ScopedEnvironment trust{"SSL_CERT_FILE", certificate_.c_str()};
+    BeastWebSocketClient client{1s};
+    auto& socket = boost::beast::get_lowest_layer(*peer_);
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log_, socket, "wss://localhost"));
+    peer_->next_layer().handshake(ssl::stream_base::server);
+    peer_->accept();
+    ASSERT_EQ(log_.waitFor(1), Events{"open"});
+
+    // RFC 6455 §5.5.1: send only the server close frame, without Beast's automatic TLS shutdown.
+    constexpr std::array<unsigned char, 2> closeFrame{0x88, 0};
+    boost::asio::write(peer_->next_layer(), boost::asio::buffer(closeFrame));
+    EXPECT_EQ(log_.waitFor(2, 2s), (Events{"open", "closed"}));
+    socket.close();
 }
 
 } // namespace

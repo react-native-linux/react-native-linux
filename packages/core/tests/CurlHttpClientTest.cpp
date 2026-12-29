@@ -15,7 +15,6 @@
 #include <mutex>
 #include <string>
 #include <sys/socket.h>
-#include <thread>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -347,7 +346,10 @@ TEST(CurlHttpClientTest, ReportsATimeoutAsATimeoutAndARefusedConnectionAsAnError
 }
 
 TEST(CurlHttpClientTest, ACancelledRequestAndOneInFlightAtTeardownCompleteWithNoCallback) {
-    LoopbackHttpServer server([](const std::string& /*request*/, int /*socket*/) {});
+    LoopbackHttpServer server([](const std::string& /*request*/, int socket) {
+        writeAll(socket, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nx");
+    });
+    std::promise<int64_t> downloaded;
     Recording cancelled;
     Recording inFlight;
     std::unique_ptr<http::IRequestToken> token;
@@ -355,9 +357,13 @@ TEST(CurlHttpClientTest, ACancelledRequestAndOneInFlightAtTeardownCompleteWithNo
     {
         CurlHttpClient client;
         token = client.sendRequest(cancelled.callbacks(), "GET", server.url("/hang"), {}, {}, 0, std::nullopt);
-        client.sendRequest(inFlight.callbacks(), "GET", server.url("/hang"), {}, {}, 0, std::nullopt);
+        auto callbacks = inFlight.callbacks(false, true);
+        callbacks.onBodyProgress = [&downloaded](int64_t received, int64_t) { downloaded.set_value(received); };
+        client.sendRequest(std::move(callbacks), "GET", server.url("/hang"), {}, {}, 0, std::nullopt);
         token->cancel();
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        auto progress = downloaded.get_future();
+        ASSERT_EQ(progress.wait_for(kCompletionBudget), std::future_status::ready);
+        EXPECT_EQ(progress.get(), 1);
     }
 
     token->cancel();

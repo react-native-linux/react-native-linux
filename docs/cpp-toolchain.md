@@ -1270,15 +1270,31 @@ response body, because Metro reports a build error as an HTTP 500 with the error
 (`packages/test-harness/scripts/serve.ts`) and requires the render from
 `index.bundle?platform=linux&dev=false&minify=false` to be identical to `test-harness-app.png`.
 
-`WebSocket` reaches upstream's C++ `WebSocketModule` (compiled into `rnl_react_core` on its own), and this
-platform supplies the `IWebSocketClient` it is built from: `src/BeastWebSocketClient.cpp`, `ws://` over
-Boost.Beast on one I/O thread per socket, with its URL parsed by `folly/Uri.cpp`, the one source this added to the
-folly subset. Upstream's own cxx client was the first choice and was replaced for three defects a Metro HMR socket
-hits: a URL without a port resolved port 0, an unanswered close handshake blocked the JavaScript thread forever,
-and a close the server started was logged and never reported. Here the port defaults to 80, one handshake timeout
-bounds connecting and both handshakes, and every ending reaches `websocketClosed` exactly once.
-`BeastWebSocketClientTest` proves each against a server on loopback (`tests/LoopbackWebSocketServer.h`), and
-`WebSocketModuleTest` drives the module from JavaScript against the same server.
+`WebSocket` reaches upstream's C++ `WebSocketModule` through `src/BeastWebSocketClient.cpp`. One I/O thread
+per socket drives Boost.Beast. Plain `ws://` and Metro's `http://` default to port 80. Secure `wss://` and
+`https://` default to 443 and require TLS 1.2 or the system minimum, whichever is higher. Before the WebSocket
+upgrade, OpenSSL verifies the peer against the system trust store and Asio checks the certificate against the
+URL's host name or IP address.
+Only DNS names go in SNI. URLs with empty hosts, leading dots in host names, raw spaces or ASCII control
+characters fail before resolution. A leading dot would tell OpenSSL to match any subdomain. Percent-encoded
+bytes stay encoded in the upgrade request.
+
+After DNS resolution, one deadline covers the TCP connection, TLS negotiation and WebSocket upgrade. The
+client ignores overlapping pings. A separate close deadline starts when the client requests a close or
+receives a close frame, whichever comes first. A terminal read closes TCP and cancels the deadline so a
+half-closed peer cannot leave a write pending. If the deadline expires, the client reports the close and stops
+the event loop. The I/O thread then closes TCP, restarts the loop and polls for queued completions. A queued
+read can start waiting on a Beast lock during a poll, so the thread cancels any remaining operations and
+polls again until no work remains. It then releases queued messages, the TLS session and the trust store.
+
+Upstream's cxx client instead defaults to port 0, can block forever on an unanswered close and only logs a
+server-initiated close.
+
+`BeastWebSocketClientTest` covers the loopback protocol and teardown. `SecureWebSocketTest` uses the OpenSSL
+CLI to create a temporary localhost certificate. Only the test process trusts it through `SSL_CERT_FILE`.
+The tests check SNI, a round trip, a clean close, an untrusted certificate, a host mismatch and the minimum
+protocol version configured on the client TLS context.
+`WebSocketModuleTest` drives the module from JavaScript against the plain loopback server.
 
 A `dev=true` bundle needs four things a production one does not. `SourceCode` answers the URL `ReactHost::loadBundle`
 was given, which is how the bundle finds its dev server; it is upstream's module. `DevSettings` is a no-op of ours
@@ -1310,7 +1326,7 @@ against the real server even when the native renderer is unavailable.
 The same suite posts a generated location from a `platform=linux&dev=true&minify=false` bundle to Metro's
 upstream `/symbolicate` endpoint. It asserts the original `index.ts` line and source code frame. No separate
 symbolication service is needed; this verifies the server contract, while automatically sending native error
-stacks to it remains open in #79.
+stacks to it is tracked in #80.
 
 The HTTP client's [libcurl cookie engine](https://curl.se/libcurl/c/CURLOPT_COOKIEFILE.html) is enabled in memory.
 A [libcurl share handle](https://curl.se/libcurl/c/CURLOPT_SHARE.html) retains cookies between requests on the
@@ -1320,9 +1336,8 @@ cookie domain, path and expiry rules. `CurlHttpClientTest` proves redirect and s
 unrelated-path exclusion, isolation between clients, server-driven expiry and completed-token teardown. No cookie
 file is used.
 
-Not yet: explicit cookie clearing (upstream's `NetworkingModule::clearCookies` is a stub), a `blob` request body
-(there is no Blob module), `wss://`, and the rest of the Metro dev-server contract: reload and automatic native
-error-stack symbolication.
+Blob request and response bodies remain open in #79. Other follow-ups cover HTTP caching (#829), image
+headers and shared cookies (#830), and explicit cookie clearing (#831).
 
 ## react-native-worklets (#134)
 
@@ -3031,7 +3046,7 @@ Writing those tests is upstream work; the entry cost is `AnimationTestsBase`, wh
 
 Use CMake 3.28 or newer, Ninja and a C++20 compiler. See [workspace setup](../README.md#build-prerequisites)
 for Bun, Node and vendoring. [Core](../packages/core/CMakeLists.txt) requires double-conversion, fmt, CURL,
-SQLite3, OpenSSL 3 Crypto and ICU 74 or newer (uc and i18n). CMake looks for system Boost and glog first
+SQLite3, OpenSSL 3 (Crypto and SSL) and ICU 74 or newer (uc and i18n). CMake looks for system Boost and glog first
 and fetches their sources if needed.
 
 The [test builds](../packages/core/tests/CMakeLists.txt) also require pkg-config, xkbcommon and libsystemd.
@@ -9407,7 +9422,7 @@ because it stops at the `ReactInstance` rather than the full fantom host:
 | folly | FetchContent at RN's pin, RN's subset source list | ReactCommon compiles every TU with `-DFOLLY_NO_CONFIG=1`, which is ABI-incompatible with a distribution folly built against `folly-config.h`. |
 | gflags | not used | Only fantom's own CLI needs it. |
 | nlohmann_json | not used | The host uses `CurlHttpClient` and `BeastWebSocketClient`. |
-| OpenSSL 3 | system | `OpenSSL::Crypto` supplies digests and random bytes. |
+| OpenSSL 3 | system | `OpenSSL::Crypto` supplies digests and random bytes. `BeastWebSocketClient` uses `OpenSSL::SSL` for TLS. |
 
 Two flags fantom sets are deliberately dropped, because fantom targets the NDK and libc++ while this targets glibc
 and libstdc++: `FOLLY_USE_LIBCPP` (folly would include libc++'s `<__config>`) and `FOLLY_HAVE_XSI_STRERROR_R`
