@@ -151,7 +151,6 @@ bool BeastWebSocketClient::beginClose() {
     closeTimer_.async_wait([this](const boost::system::error_code& error) {
         if (!error) {
             reportClosed("WebSocket close timed out");
-            tcp_.close();
             ioContext_.stop();
         }
     });
