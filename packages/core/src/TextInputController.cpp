@@ -223,16 +223,14 @@ TextInputKeyResult TextInputController::handleShortcut(const InputEvent& event, 
         return TextInputKeyResult::Consumed;
     }
 
-    if (event.key == kCopyKey) {
+    if (event.key == kCopyKey || event.key == kCutKey) {
+        if (field.shadowNode->getConcreteProps().secureTextEntry) {
+            return TextInputKeyResult::Consumed;
+        }
+
         setClipboardText(field.editor.selectedText());
 
-        return TextInputKeyResult::Consumed;
-    }
-
-    if (event.key == kCutKey) {
-        setClipboardText(field.editor.selectedText());
-
-        if (isEditable) {
+        if (event.key == kCutKey && isEditable) {
             field.editor.deleteBackward();
         }
 
