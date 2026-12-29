@@ -50,6 +50,11 @@ using ChildList = std::vector<std::shared_ptr<const ShadowNode>>;
  */
 class TextInputControllerTest : public TextInputFieldFixture {
 protected:
+    void TearDown() override {
+        react_native_linux::beginClipboardReceive();
+        TextInputFieldFixture::TearDown();
+    }
+
     TextInputController makeController() { return TextInputController(uiManager_, mountingManager_, kSurfaceId); }
 
     void commitTextInput(folly::dynamic extraProps) {
@@ -313,8 +318,11 @@ TEST_F(TextInputControllerTest, SecurePasteReplacesTheSelectionAndOrdinaryCopyAn
     EXPECT_TRUE(takeClipboardPublish());
 
     updateTextInput(folly::dynamic::object("readOnly", true));
+    setClipboardText("earlier");
+    takeClipboardPublish();
     controller_->handleKey(key("x", control));
     controller_->publishPendingChange();
+    EXPECT_EQ(clipboardText(), "apastec");
     EXPECT_TRUE(takeClipboardPublish());
     EXPECT_EQ(countRecorded(kChangeEvent), 1U);
 
