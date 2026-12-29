@@ -8397,8 +8397,7 @@ scenario's first version read p95 8.62 ms with 1 hang there. The hangs are the f
 patch, rows mounting during the scroll and late patches repainting rows. With the sideways pan added, three runs
 at load averages of 11 to 12 read p50 8.46–8.57 ms, p95 9.03–9.37 ms and 7 to 13 hangs.
 
-**What it proves:** the CI Debug build with optimized C++ and Hermes keeps this list scrolling on a 120 Hz output
-with the variant's per-row work
+**What it proves:** Debug with optimized C++ and Hermes scrolls this list on a 120 Hz output with the variant's per-row work
 (rows mounting and unmounting, monospace text, the anchored gutter and headers), and a change that adds work to
 every scrolled frame fails it. Native-driven `Animated` transforms on every mounted row for the anchored chrome
 read p50 37.8 ms and p95 121 ms over the scroll steps. The variant keeps the list's x offset in a small store
