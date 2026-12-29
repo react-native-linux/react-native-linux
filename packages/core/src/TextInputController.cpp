@@ -106,12 +106,8 @@ void TextInputController::setMountedFields(const std::vector<std::shared_ptr<con
         const auto existing = fields_.find(shadowNode->getTag());
 
         if (existing != fields_.end()) {
-            TextInputField& field = existing->second;
-            field.adoptShadowNode(shadowNode);
-            if (field.editor.isComposing() && !allowsEditing(shadowNode->getConcreteProps())) {
-                reconcile(field);
-            }
-            mounted.emplace(shadowNode->getTag(), std::move(field));
+            existing->second.adoptShadowNode(shadowNode);
+            mounted.emplace(shadowNode->getTag(), std::move(existing->second));
 
             continue;
         }
@@ -447,11 +443,6 @@ void TextInputController::dispatchCommand(const SceneCommand& command) {
     publish(field);
 }
 
-void TextInputController::synchronize() {
-    reconcileFields();
-    publishFields();
-}
-
 void TextInputController::reconcileFields() {
     for (auto entry = fields_.begin(); entry != fields_.end();) {
         // The newest clone rather than the node the commit walk handed over: a state write this loop made last
@@ -524,7 +515,7 @@ std::optional<TextInputContentPurpose> TextInputController::focusedContentPurpos
 }
 
 void TextInputController::onImePreedit(const std::string& text, int32_t cursorBegin, int32_t cursorEnd) {
-    TextInputField* field = focusedEditableField();
+    TextInputField* field = text.empty() ? focusedField() : focusedEditableField();
 
     if (field != nullptr) {
         field->editor.applyPreedit(text, cursorBegin, cursorEnd);
@@ -569,15 +560,13 @@ void TextInputController::reconcile(TextInputField& field) {
     const facebook::react::TextInputState& stateData = field.shadowNode->getStateData();
     const std::string reactTreeText = stateData.reactTreeAttributedString.getString();
 
-    if (reactTreeText != field.reactTreeText) {
-        field.reactTreeText = reactTreeText;
-        field.writtenEventCount = -1;
-        field.editor.reconcileProps(reactTreeText, static_cast<int>(stateData.mostRecentEventCount));
+    if (reactTreeText == field.reactTreeText) {
+        return;
     }
 
-    if (field.editor.isComposing() && !allowsEditing(field.shadowNode->getConcreteProps())) {
-        field.editor.applyPreedit("", 0, 0);
-    }
+    field.reactTreeText = reactTreeText;
+    field.writtenEventCount = -1;
+    field.editor.reconcileProps(reactTreeText, static_cast<int>(stateData.mostRecentEventCount));
 }
 
 void TextInputController::publish(TextInputField& field) {

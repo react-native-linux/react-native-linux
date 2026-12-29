@@ -6370,11 +6370,12 @@ session is a sequence of requests over time, and every bug in the list issue #34
 not a frame.
 
 **Enablement is re-evaluated, never latched.** The session requires compositor keyboard focus and a focused,
-editable `<TextInput>`. Losing either disables it. Making the field read-only cancels composition and disables
-the session while preserving keyboard focus. `InputDispatcher` checks `TextInputController::focusedContentPurpose`
-each frame because props can change on the focused field. A "show password" toggle changes `secureTextEntry`
-without moving the caret. Focusing a non-field also disables the session, preventing candidate windows over
-ordinary interface elements.
+editable `<TextInput>`. Losing either disables it. Making the field read-only disables the IME while preserving
+keyboard focus. If a composition is active, disabling the session queues an empty preedit. It reaches the editor
+on the next frame, after this frame’s queued commands have run. `InputDispatcher` checks
+`TextInputController::focusedContentPurpose` each frame because props can change on the focused field. A "show
+password" toggle changes `secureTextEntry` without moving the caret. Focusing a non-field also disables the session,
+preventing candidate windows over ordinary interface elements.
 
 **The protocol has no reset request, so a field swap is `disable` then `enable`.** Each half carries its own
 `commit`, because they are two transactions: the first says everything you were told belongs to a field that no
@@ -7124,9 +7125,8 @@ what is left in them needs a `UIManager` and a committed tree, and `--type` is t
 - **Two paragraph layouts per field per frame.** The painter measures the geometry and then paints, and both
   build the paragraph. SkParagraph's shaped-run cache absorbs the repeat; removing it means a paragraph type
   crossing the Skia-free header boundary, and it belongs with the frame-time work in #20.
-- **Auto-sized secure fields.** Yoga measures the masked string, so a field sized by its content is sized by its
-  bullets rather than by its value. That is the correct trade — the alternative is the value reaching a
-  paragraph — and it is only visible for a field with no explicit width.
+- **Auto-sized secure fields.** After the controller publishes the masked string, Yoga uses the width of the
+  bullets to size a field with no explicit width. Earlier measurements can still use the unmasked value (#877).
 
 ## Switch (#261)
 

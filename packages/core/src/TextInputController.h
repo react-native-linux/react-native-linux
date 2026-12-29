@@ -109,8 +109,6 @@ public:
      */
     void handleScroll(const InputEvent& event);
 
-    void synchronize();
-
     /**
      * Reconcile with React at the end of the frame, then publish after the input dispatcher updates IME focus.
      */

@@ -6,7 +6,7 @@
   "windowFlags": [
     "--no-decorations",
     "--inject-key-sequence",
-    "{Tab}{Commit:Denied}{DeleteSurrounding}{Preedit:Denied}x{Ctrl+A}{Ctrl+C}{Tab}{Commit:Denied}{DeleteSurrounding}{Preedit:Denied}{Tab}{Commit:Denied}{DeleteSurrounding}{Preedit:Denied}{Tab}{Ctrl+V}{Preedit:Draft}{Commit:Denied}{DeleteSurrounding}{Preedit:Denied}x{Ctrl+A}{Ctrl+C}{Tab}{Ctrl+V}{Shift+Tab}{End}{Commit:!}"
+    "{Tab}{Commit:Denied}{DeleteSurrounding}{Preedit:Denied}x{Ctrl+A}{Ctrl+C}{Tab}{Commit:Denied}{DeleteSurrounding}{Preedit:Denied}{Tab}{Commit:Denied}{DeleteSurrounding}{Preedit:Denied}{Tab}{Ctrl+V}{Preedit:Draft}{Preedit:}{Commit:Denied}{DeleteSurrounding}{Preedit:Denied}x{Ctrl+A}{Ctrl+C}{Tab}{Ctrl+V}{Shift+Tab}{End}{Commit:!}"
   ],
   "steps": ["await public-text-input-read-only: multiline change 4 MultiSingle!"],
   "expect": [
