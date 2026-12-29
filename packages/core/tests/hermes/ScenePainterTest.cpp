@@ -179,7 +179,18 @@ TEST(ScenePainterTest, SvgPercentagesUseViewBoxAxesEvenWhenLetterboxed) {
     paintSvg(canvas, root, {{0, 0}, {40, 80}});
     EXPECT_EQ(pixels.getColor(10, 30), SK_ColorBLACK);
     EXPECT_EQ(pixels.getColor(10, 50), SK_ColorWHITE);
+
+    auto circle = std::make_shared<SvgNode>();
+    circle->component = "RNSVGCircle";
+    circle->x = circle->y = 10;
+    circle->radiusX = "50%";
+    root.children = {circle};
     canvas.clear(SK_ColorWHITE);
+    paintSvg(canvas, root, {{0, 0}, {80, 40}});
+    EXPECT_EQ(pixels.getColor(15, 20), SK_ColorBLACK);
+
+    canvas.clear(SK_ColorWHITE);
+    root.children = {rect};
     root.align.clear();
     paintSvg(canvas, root, {{0, 0}, {80, 40}});
     EXPECT_EQ(pixels.getColor(20, 10), SK_ColorBLACK);
