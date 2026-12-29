@@ -414,6 +414,43 @@ TEST(TextInputSessionTest, CompositionIsBatchedUntilDone) {
     EXPECT_EQ(events[2].kind, InputEventKind::ImePreedit);
 }
 
+TEST(TextInputSessionTest, IdenticalPreeditIsRestoredAfterACommitOrDeletion) {
+    for (const bool staleDone : {false, true}) {
+        for (const auto edit : {InputEventKind::ImeCommit, InputEventKind::ImeDeleteSurrounding}) {
+            SCOPED_TRACE(staleDone);
+            SCOPED_TRACE(edit);
+            TextInputSession session = makeEnabledSession();
+
+            session.recordPreeditString(kPreeditText, 2, 2);
+            ASSERT_EQ(session.applyDone(kFirstCommit).size(), 1U);
+
+            if (staleDone) {
+                session.recordCommitString("stale");
+                EXPECT_TRUE(session.applyDone(kStaleSerial).empty());
+            }
+
+            if (edit == InputEventKind::ImeCommit) {
+                session.recordCommitString("你");
+            } else {
+                session.recordDeleteSurroundingText(1, 0);
+            }
+            session.recordPreeditString(kPreeditText, 2, 2);
+
+            const std::vector<InputEvent> events = session.applyDone(kFirstCommit);
+
+            ASSERT_EQ(events.size(), 2U);
+            EXPECT_EQ(events[0].kind, edit);
+            EXPECT_EQ(events[1].kind, InputEventKind::ImePreedit);
+            EXPECT_EQ(events[1].text, kPreeditText);
+            EXPECT_EQ(events[1].preeditCursorBegin, 2);
+            EXPECT_EQ(events[1].preeditCursorEnd, 2);
+
+            session.recordPreeditString(kPreeditText, 2, 2);
+            EXPECT_TRUE(session.applyDone(kFirstCommit).empty());
+        }
+    }
+}
+
 TEST(TextInputSessionTest, EnteringDiscardsWhateverTheCompositorForgot) {
     TextInputSession session = makeEnabledSession();
 

@@ -52,7 +52,7 @@ std::vector<InputEvent> TextInputV3State::applyDone() {
                                 pendingPreeditCursorBegin_ != preeditCursorBegin_ ||
                                 pendingPreeditCursorEnd_ != preeditCursorEnd_;
 
-    if (preeditChanged) {
+    if (preeditChanged || (!events.empty() && !pendingPreeditText_.empty())) {
         events.push_back(InputEvent{.kind = InputEventKind::ImePreedit,
                                     .text = pendingPreeditText_,
                                     .preeditCursorBegin = pendingPreeditCursorBegin_,
