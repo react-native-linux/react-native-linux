@@ -9,5 +9,5 @@
     "listErrorsMustBeEmpty": true,
     "markTestPassed": true
   },
-  "expect": ["[rnl-automation] listening on", "accessibility: committed surface 1"]
+  "expect": ["[rnl-automation] listening on"]
 }

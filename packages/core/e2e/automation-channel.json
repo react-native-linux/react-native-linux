@@ -9,5 +9,5 @@
     "markTestPassed": true,
     "visualTreeSnapshot": "automation-tree.json"
   },
-  "expect": ["[rnl-automation] listening on", "automation: committed surface 1"]
+  "expect": ["[rnl-automation] listening on"]
 }

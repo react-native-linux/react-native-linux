@@ -170,6 +170,8 @@ The original dependency order for epic #634, with the current fixture command be
    with a local server under the headless compositor. A pass requires a presented frame, a committed view,
    clean exit and no startup errors, including `console.error`. A committed view alone cannot establish
    that the [main screen](https://github.com/react-native-linux/react-native-linux/issues/641) works.
+   Hermes is built optimised in Debug configures (#814). `"main"` runs about 3.1 s after launch and the paired
+   main screen draws within the five-second settle.
 8. **The measurement**: against the Electron build (#642), with frame pacing (#20) and the trace surface (#90).
 
 Secondary screens come after the fixture: attachments (#650), webviews (#272), notifications (#274), the image
@@ -216,9 +218,9 @@ transitive package.
 | `react-native-reanimated` | `4.7.1` | tracked | #144 | 37 files |
 | `react-native-worklets` | `0.13.1` | tracked | #135 | from Reanimated and the behaviour probe |
 | `react-native-gesture-handler` | `~3.5.0` | tracked | #168 | imported by the entry |
-| `react-native-screens` | `file:deps/react-native-screens-5.0.0-t3.50.tgz` | tracked | #166 | T3 Code's fork, imported by the entry; under React Navigation native-stack |
+| `react-native-screens` | `file:deps/react-native-screens-5.0.0-t3.50.tgz` | tracked | #166 | T3 Code's fork, imported by the entry; under React Navigation native-stack. With the registry's 4.30.1 descriptors autolinked, the root stack's Home and the pairing form in its detail pane render (#814) |
 | `react-native-safe-area-context` | `~5.11.1` | works | `packages/test-harness/e2e/screen-chrome-resized.json` | 71 files. `initialWindowMetrics` uses the logical content size before the first mount. Providers send zero insets and root-relative frames on mount, resize and ancestor movement (#806, #161). |
-| `react-native-svg` | `15.16.1` | tracked | #167 | provider icons and charts |
+| `react-native-svg` | `15.16.1` | tracked | #167 | provider icons and charts; the descriptors autolink and mount, but nothing draws them, so the T3 mark beside "Code" in the sidebar header is missing (#814) |
 | `react-native-nitro-modules` | `0.37.2` | tracked | #152 | the highlights module; 0.37.2 throws as it loads, so the desktop profile resolves it to a stand-in whose hybrid objects are TurboModules (below) |
 | `nitro-core` | `0.37.2` | tracked | #152 | from react-native-nitro-modules |
 | `@tabler/icons-react-native` | `^3.44.0` | tracked | #167 | JavaScript over react-native-svg |

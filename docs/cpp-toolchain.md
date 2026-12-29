@@ -7923,11 +7923,13 @@ when weston, lavapipe or the binary is missing, which is what keeps a laptop gre
 incomplete apt list pass CI without rendering anything. As with the raster job, the assertion that the rig did not
 skip is the assertion that it ran.
 
-Its ccache entry is keyed `rnl-ccache-ubuntu-24.04-clang-18-window-...` and falls back through its own prefix to
-the `dev` one, so a cold window job warms from the native job's cache; only the window sources are new. It saves
-under its own key, so the two jobs never race for the same entry on a push to `main`. On failure the rendered PNG files
-are uploaded as the `window-goldens` artifact, which is also how the first pair of goldens is produced on a machine
-without weston: let the job fail on the missing goldens, download the artifact, review it, commit it.
+The `window` job compiles C++ with `-O2 -g` and keeps Debug assertions enabled, while the native `dev`, ASan and
+TSan jobs keep platform C++ unoptimized. It restores and saves ccache entries under
+`rnl-ccache-ubuntu-24.04-clang-18-window-o2-` because its compiler flags differ from `dev`.
+
+On failure the rendered PNG files are uploaded as the `window-goldens` artifact, which is also how the first pair
+of goldens is produced on a machine without weston: let the job fail on the missing goldens, download the artifact,
+review it, commit it.
 
 ## E2E driver (#7)
 
@@ -8216,7 +8218,7 @@ come from autolinking it, as an application's build does (*Autolinking*), so the
 
 ```sh
 node scripts/autolink-harness.ts build/autolinking-harness
-cmake --preset dev -DRNL_AUTOLINKING_CMAKE="$PWD/build/autolinking-harness/rnl_autolinking.cmake"
+cmake --preset dev -DCMAKE_CXX_FLAGS_DEBUG='-O2 -g' -DRNL_AUTOLINKING_CMAKE="$PWD/build/autolinking-harness/rnl_autolinking.cmake"
 cmake --build --preset dev --target rnl_window rnl_inject rnl_fake_notifications
 bun run e2e
 ```
@@ -8410,7 +8412,10 @@ scenario's first version read p95 8.62 ms with 1 hang there. The hangs are the f
 patch, rows mounting during the scroll and late patches repainting rows. With the sideways pan added, three runs
 at load averages of 11 to 12 read p50 8.46–8.57 ms, p95 9.03–9.37 ms and 7 to 13 hangs.
 
-**What it proves:** a Debug build keeps this list scrolling on a 120 Hz output with the variant's per-row work
+With optimized Hermes, unoptimized C++ exceeded the 12.5 ms p95 budget on four-core CI runners (12.95 and
+14.12 ms), so the window job uses `-O2 -g`, which measured 9.75, 9.95 and 10.71 ms p95 on four local CPUs.
+
+**What it proves:** Debug with optimized C++ and Hermes scrolls this list on a 120 Hz output with the variant's per-row work
 (rows mounting and unmounting, monospace text, the anchored gutter and headers), and a change that adds work to
 every scrolled frame fails it. Native-driven `Animated` transforms on every mounted row for the anchored chrome
 read p50 37.8 ms and p95 121 ms over the scroll steps. The variant keeps the list's x offset in a small store
@@ -8419,15 +8424,12 @@ the code or its token runs, and a vertical scroll re-renders nothing. Two right-
 first screen, measured from the first frame that answered a pan to the last, took 452–453 frames with the store
 against 623–664 when every row re-rendered from React state, and the slowest pan reached the screen after 1.5–1.6 s
 against 2.9–3.4 s (two runs each, load 12 to 16, Debug), the backlog of a Debug JavaScript thread re-rendering
-every row per scroll event. **What it does not prove:** 120 fps with highlighted rows. Debug Hermes delivers
-each token patch seconds late, so most rows the scroll passes paint as plain text. That gate needs a Release
-build, and #705 owns it. On a Release `rnl_window`, where the JavaScript keeps up (first commit 0.28 s, a patch
+every row per scroll event. In an earlier Release `rnl_window` measurement (first commit 0.28 s, a patch
 every 25 ms), the scenario as first written, in a proportional face and without the anchored chrome, read p95
 17–44 ms with 16 to 89 hangs, while `animated-views-120hz` passed beside it at p95 8.9 ms. Mounted once, with
 every row colored and nothing committed during the scroll, each wheel notch still painted for 13.7 ms (p50) on
-lavapipe. That is evidence of a paint bottleneck in the current implementation, not proof that a native view would
-cost the same: #685 keeps the JavaScript view provisionally, and revisits a native view if #705's profile shows
-per-node overhead.
+lavapipe. After #872 simplified damage clips and reused laid-out paragraphs, the Release review diff measured
+8.69 ms p95, but no 120 Hz gate requires fully highlighted rows throughout the scroll.
 
 The variant reads `codeFontWeight`, `lineNumberFontWeight` and `hunkFontWeight` as `T3ReviewDiffView` does, and
 draws code, line numbers and hunk headers in fontconfig's `monospace`, which is DejaVu Sans Mono on Ubuntu 24.04,
@@ -9541,6 +9543,15 @@ shares the container-matrix decision with #349 and #356's e2e.
    carrying a patch for each distribution compiler that introduces a new warning.
 6. **CMake 4 and old `cmake_minimum_required`.** Hermes' vendored Boost.Context declares `VERSION 3.5...3.16`.
    If a future CMake refuses it, configure with `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`.
+7. **A Debug configure builds a slow-debug VM.** Hermes compiles at the configure's build type, and in Debug it also
+   defines `HERMES_SLOW_DEBUG`, which verifies the heap on every collection. Together they ran T3 Code's development
+   bundle about 30 times slower: `"main"` at 90–120 s instead of 3.1 s, and the commit that holds its first screen
+   took over 20 s of one JavaScript task, so the screen mounted a minute after the first commit and `e2e:t3code`
+   screenshotted an empty provider (#814). The Hermes branch sets `HERMES_SLOW_DEBUG=OFF` and appends `-O2` to
+   `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS` for Hermes' `add_subdirectory` only, as Hermes' own CI configures it, saving
+   and restoring both as hazard 2 does; a Release configure's `-O3` still follows it. Hermes' `assert`s stay on in
+   Debug, because they follow `NDEBUG`. `HermesBuildTest` fails while `HermesInternal.getRuntimeProperties().Build`
+   answers `SlowDebug`. Without the slow-debug checks but at `-O0`, `"main"` took 22.3 s.
 
 ## First-build fix ledger (2026-09-01, clang 22, Arch)
 

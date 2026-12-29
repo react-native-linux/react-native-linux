@@ -37,7 +37,7 @@ describe("describeMissingHarnessAutolinking", () => {
     ["never configured", null],
   ])("names the script and the configure flag for a window %s", (_case, cache) =>
     expect(describeMissingHarnessAutolinking(cache)).toContain(
-      '"node scripts/autolink-harness.ts build/autolinking-harness", then "cmake --preset dev -DRNL_AUTOLINKING_CMAKE=',
+      '"node scripts/autolink-harness.ts build/autolinking-harness", then "cmake --preset dev -DCMAKE_CXX_FLAGS_DEBUG=\'-O2 -g\' -DRNL_AUTOLINKING_CMAKE=',
     ),
   );
 });

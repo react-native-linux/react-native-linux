@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
  * The autolinking of the libraries the test harness installs, for the rnl_window the e2e scenarios run (#806):
  *
  *   node scripts/autolink-harness.ts build/autolinking-harness
- *   cmake --preset dev -DRNL_AUTOLINKING_CMAKE=$PWD/build/autolinking-harness/rnl_autolinking.cmake
+ *   cmake --preset dev -DCMAKE_CXX_FLAGS_DEBUG='-O2 -g' -DRNL_AUTOLINKING_CMAKE=$PWD/build/autolinking-harness/rnl_autolinking.cmake
  *
  * It writes the `react-native config` JSON `scripts/autolink.ts` reads, for each library below as the harness has
  * it installed, and runs that script on it. `--dependency <library root>` prints one library's entry instead, which

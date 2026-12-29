@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { AppRegistry, StyleSheet, TextInput, View } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
 import {
@@ -71,7 +71,7 @@ const KeyboardStatus = (): null => {
       scheduleOnRN(report, `reanimated height=${value}`);
     },
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     report(`state height=${height} visible=${isVisible} isVisible()=${KeyboardController.isVisible()}`);
   }, [height, isVisible]);
 
