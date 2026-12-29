@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Animated, AppRegistry, Easing, StyleSheet } from "react-native";
+import { Animated, AppRegistry, Easing, StyleSheet, type RootTag } from "react-native";
 import { iconNames, LucideIcon } from "./svg-lucide.tsx";
 
 const iconCount = 100;
@@ -48,4 +48,5 @@ const LucideGridApp = (): React.JSX.Element => {
 };
 
 AppRegistry.registerComponent("LucideGrid", () => LucideGridApp);
-AppRegistry.runApplication("LucideGrid", { initialProps: {}, rootTag: 1 });
+const createRootTag: (rootTag: number) => RootTag = require("react-native/Libraries/ReactNative/RootTag").createRootTag;
+AppRegistry.runApplication("LucideGrid", { initialProps: {}, rootTag: createRootTag(1) });

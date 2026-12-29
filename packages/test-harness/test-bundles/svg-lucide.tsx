@@ -37,7 +37,7 @@
  */
 
 import type { ReactNode } from "react";
-import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
+import { Circle, Line, Path, Rect, Svg } from "react-native-svg";
 
 const icons = {
   calendar: (

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { AppRegistry, StyleSheet, View } from "react-native";
-import Svg, { Circle, Ellipse, G, Path, Polygon, Polyline, Rect } from "react-native-svg";
+import { AppRegistry, StyleSheet, View, type RootTag } from "react-native";
+import { Circle, Ellipse, G, Path, Polygon, Polyline, Rect, Svg } from "react-native-svg";
 import { iconNames, LucideIcon } from "./svg-lucide.tsx";
 
 const styles = StyleSheet.create({
@@ -64,4 +64,5 @@ const SvgShapesApp = (): React.JSX.Element => {
 };
 
 AppRegistry.registerComponent("SvgShapes", () => SvgShapesApp);
-AppRegistry.runApplication("SvgShapes", { initialProps: {}, rootTag: 1 });
+const createRootTag: (rootTag: number) => RootTag = require("react-native/Libraries/ReactNative/RootTag").createRootTag;
+AppRegistry.runApplication("SvgShapes", { initialProps: {}, rootTag: createRootTag(1) });
