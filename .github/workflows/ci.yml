@@ -1063,7 +1063,7 @@ jobs:
   t3code:
     name: t3code
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     env: *window_env
     steps:
       - *window_free_disk
@@ -1119,40 +1119,16 @@ jobs:
       - name: Check the T3 Code main screen
         id: t3code-fixture
         run: |
-          set -euo pipefail
-          evidence=build/e2e/t3code-main-screen
-          screenshot="$evidence/screenshot-cropped.png"
-          mkdir -p "$evidence"
-          rm -f -- "$screenshot"
-          if [[ ! -s packages/test-harness/e2e/goldens/t3code-main-screen.png ]]; then
-            echo 'The T3 Code main-screen golden is missing or empty.' | tee "$evidence/reason.txt"
-            exit 1
-          fi
-          # The raw trace and server reports can contain the pairing URL.
-          log=$(mktemp)
-          trap 'rm -f -- "$log"' EXIT
-          if ! bun run e2e:t3code build/t3code/checkout >"$log" 2>&1; then
-            reason=$(sed '/^trace tail:$/q' "$log" | grep -m 1 -oE \
-              -e '^\[console\.error\]' -e '^\[js-error\] fatal' \
-              -e "^T3 Code's main screen never showed its \"New thread\" button" \
-              -e '^the screenshot does not match t3code-main-screen\.png' \
-              -e '^Metro could not bundle T3 Code' \
-              -e '^the overlay packages could not be packed and added to T3 Code' \
-              -e '^the T3 server (ended|was not ready)' || true)
-            printf '%s\n' "${reason:-The T3 Code fixture failed.}" | tee "$evidence/reason.txt"
-            if [[ "$reason" != 'the screenshot does not match t3code-main-screen.png' ]]; then
-              rm -f -- "$screenshot"
-            fi
-            exit 1
-          fi
-          echo 'The T3 Code main screen matched its golden.'
+          set -eo pipefail
+          # The server log tail contains a standalone pairing token and QR code.
+          bun run e2e:t3code build/t3code/checkout 2>&1 | sed -E \
+            -e '/\/server\.log:$/,$d' \
+            -e 's~[^[:space:]]*(://|%3a%2f%2f|(pairingUrl|token)(=|%3d))[^[:space:]]*~<url>~gI'
 
       - name: Upload the T3 Code failure evidence
         if: failure() && steps.t3code-fixture.outcome == 'failure'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: t3code-main-screen
-          path: |
-            build/e2e/t3code-main-screen/reason.txt
-            build/e2e/t3code-main-screen/screenshot-cropped.png
-          if-no-files-found: warn
+          path: build/e2e/t3code-main-screen/screenshot-cropped.png
+          if-no-files-found: ignore
