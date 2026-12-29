@@ -43,8 +43,7 @@ const autolinkHarness = async (outputDirectory: string): Promise<number> => {
   const configPath = path.join(outputDirectory, "react-native-config.json");
   const entries = await Promise.all(
     HARNESS_LIBRARIES.map(async (name) => {
-      const installedPath = path.join(harnessRoot, "node_modules", name);
-      const libraryRoot = realpathSync(installedPath);
+      const libraryRoot = realpathSync(path.join(harnessRoot, "node_modules", name));
 
       return [name, await dependencyConfigOf(libraryRoot)] as const;
     }),

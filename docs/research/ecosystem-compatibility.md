@@ -397,6 +397,8 @@ report needs it.
 
 ### 4.1 Discovery
 
+Without an explicit Linux descriptor or opt-out, op-sqlite is compiled into core from its package root.
+
 The community CLI's `config` command is the single source of truth on both shipping platforms, and our
 `platforms.linux` registration already lands in the same JSON [V, `docs/research/codegen-and-oot-platform-tooling.md`
 §4.5]. `packages/cli/src/platform-config.ts` already implements `dependencyConfig` [V]. The discovery rules,

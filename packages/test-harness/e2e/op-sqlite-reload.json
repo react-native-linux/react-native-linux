@@ -2,10 +2,10 @@
   "name": "op-sqlite-reload",
   "bundle": "op-sqlite-reload.tsx",
   "harnessAutolinking": true,
-  "ready": "op-sqlite: ready",
+  "ready": "op-sqlite: complete",
   "frames": 600,
   "windowFlags": ["--no-decorations", "--app-id", "org.reactnative.linux.e2e.op-sqlite"],
-  "steps": ["await op-sqlite: complete"],
+  "steps": ["sleep 100"],
   "expect": [
     "op-sqlite: read []",
     "[rnl-reload] reloaded",

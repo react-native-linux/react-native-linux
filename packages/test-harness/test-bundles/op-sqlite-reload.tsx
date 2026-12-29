@@ -52,5 +52,4 @@ const OpSQLiteReloadApp = (): React.JSX.Element => <Text>op-sqlite persistence r
 
 AppRegistry.registerComponent("OpSQLiteReload", () => OpSQLiteReloadApp);
 AppRegistry.runApplication("OpSQLiteReload", { initialProps: {}, rootTag: 1 });
-report("ready");
 void runPersistenceProof();
