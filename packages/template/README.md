@@ -28,14 +28,14 @@ Without `--module` the binary runs `main`, the key Expo's `registerRootComponent
 
 ### Application identity
 
-`launch-linux.mts` gives each project a development `--app-id` based on its name, such as `org.example.MyApp`.
-The ID identifies the Wayland surface, routes repeat launches and selects the app's data directory.
-Before shipping, set `applicationIdentifier` in that file to a permanent reverse-DNS ID you control, such as
-`"com.yourcompany.MyApp"`. Use the same ID in the package manifest. Keep `applicationKey` aligned with
-`index.tsx`. Projects with the same name need distinct IDs if they should run independently.
+The `launch:linux` script in `package.json` passes a development `--app-id` based on the project name, such as
+`org.example.MyApp`. The ID identifies the Wayland surface, routes repeat launches and selects the data directory.
+Before shipping, replace it with a permanent reverse-DNS ID you control, such as `com.yourcompany.MyApp`.
+Use the same ID in the package manifest. Keep `--module` aligned with the registration key in `index.tsx`.
+Choose distinct IDs for projects with the same name or names like `App$One` and `App_One` that share a D-Bus name.
 
 Older templates used `react-native-linux` for every app. To retain access to that data, keep the old launch
-command or set `applicationIdentifier` to `"react-native-linux"` in the one app that should keep using it.
+command or pass `--app-id 'react-native-linux'` in the one app that should keep using it.
 Changing the ID selects a new directory under `$XDG_DATA_HOME` (default `~/.local/share`) and a new keyring
 identity. No shared data is copied automatically.
 

@@ -27,7 +27,7 @@ const RENDER_TIMEOUT_MS = 120_000;
 const UPDATE_FLAG = "--update";
 const COMMAND_ARGUMENTS_START = 2;
 const ACTIVATION_URL = "fresh://open";
-const LAUNCHER = "launch-linux.mts";
+const LAUNCH_SCRIPT = "launch:linux";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const buildArgument = argv.slice(COMMAND_ARGUMENTS_START).find((argument) => argument !== UPDATE_FLAG);
@@ -140,8 +140,16 @@ const startWindow = (name: string, environment: ClientEnvironment) => {
   const screenshot = name === APPLICATION_NAME ? renderedPath : path.join(outputDirectory, "other.png");
   rmSync(screenshot, { force: true });
   const child = spawn(
-    execPath,
-    [LAUNCHER, "--screenshot", screenshot, "--frames", FRAME_COUNT, "--no-decorations", "--hold-until-stdin-closes"],
+    "pnpm",
+    [
+      LAUNCH_SCRIPT,
+      "--screenshot",
+      screenshot,
+      "--frames",
+      FRAME_COUNT,
+      "--no-decorations",
+      "--hold-until-stdin-closes",
+    ],
     launchOptions(name, environment),
   );
   let trace = "";
@@ -184,8 +192,8 @@ const finishWindow = async (application: AppWindow): Promise<void> => {
 const forwardUrl = async (environment: ClientEnvironment, first: AppWindow): Promise<void> => {
   const unexpected = path.join(outputDirectory, "unexpected.png");
   execFileSync(
-    execPath,
-    [LAUNCHER, ACTIVATION_URL, "--frames", "1", "--screenshot", unexpected],
+    "pnpm",
+    [LAUNCH_SCRIPT, ACTIVATION_URL, "--frames", "1", "--screenshot", unexpected],
     launchOptions(APPLICATION_NAME, environment),
   );
   if (existsSync(unexpected)) {
