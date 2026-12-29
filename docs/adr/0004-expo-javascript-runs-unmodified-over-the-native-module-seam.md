@@ -235,8 +235,9 @@ reads it.
 
 **The app config and fonts live in the application's assets directory, not beside the bundle (#696).** On Android and
 iOS both are part of the native app, so a debug build loading its bundle from Metro has them as much as a release
-build does. On Linux the native host, `rnl_window`, is shared by every application, so the linux build step,
-`embedExpoAppAssets` in `packages/cli/src/expo-app-assets.ts`, writes them into a directory the application owns:
+build does. On Linux the native host, `rnl_window`, is shared by every application, so the
+[`rnl-expo-assets` command](../../packages/cli/README.md#an-expo-apps-config-and-fonts-696) writes them into a
+directory the application owns:
 `app.config` from the same unmodified script, for a project with `expo`, and `fonts/` with the files `expo-font`'s
 config plugin declares for iOS and the project's own `assets/fonts`, resolved by the plugin's own `resolveFontPaths`.
 It finds `expo-constants` and `expo-font` from `expo`'s own directory, not the project's: `expo` depends on both, and
@@ -250,8 +251,8 @@ before the first render, and the build step already writes the same directory a 
 `expo-constants` and `expo-constants-dev-server` e2e scenarios run one bundle from a file and from Metro, each
 asserting `expoConfig.scheme` and `Linking.createURL` and drawing the face the scenario package's `expo-font` plugin
 declares against one screenshot golden. A source with neither directory has a `null` `manifest`, and upstream warns,
-as it does in a bare Android app whose config build script did not run. The step is a TypeScript function today; a
-command an application author runs is [#723](https://github.com/react-native-linux/react-native-linux/issues/723).
+as it does in a bare Android app whose config build script did not run. The template runs the command after bundling.
+For a dev server, run it directly and pass its output directory to `rnl_window --assets`.
 
 ### Declined, each with its substitute
 

@@ -29,6 +29,9 @@
     "./linux-resolver-config.ts": "./src/linux-resolver-config.ts"
   },
   "publishConfig": {
+    "bin": {
+      "rnl-expo-assets": "dist/expo-assets-command.js"
+    },
     "exports": {
       ".": "./dist/platform-config.js",
       "./android-dependency-config.ts": "./dist/android-dependency-config.js",

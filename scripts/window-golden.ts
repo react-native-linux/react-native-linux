@@ -1,11 +1,11 @@
 import { argv, env, execPath, stderr, stdout } from "node:process";
+import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { embedExpoAppAssets } from "@react-native-linux/cli/expo-app-assets.ts";
 import { fixtures } from "./window-fixtures.ts";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { runUnderCompositor } from "./headless-compositor.ts";
-import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 
 const FAILURE_EXIT_STATUS = 1;
@@ -199,7 +199,13 @@ const scenarioBundleDirectory = (scenarioName: string): string =>
 const embedScenarioAssets = async (scenarioBundles: string, scenarioName: string): Promise<string> => {
   const assetsDirectory = path.join(scenarioBundleDirectory(scenarioName), "assets");
 
-  await embedExpoAppAssets(path.dirname(scenarioBundles), assetsDirectory);
+  await promisify(execFile)(execPath, [
+    path.join(repositoryRoot, "packages", "cli", "src", "expo-assets-command.ts"),
+    "--project-root",
+    path.dirname(scenarioBundles),
+    "--assets",
+    assetsDirectory,
+  ]);
 
   return assetsDirectory;
 };
