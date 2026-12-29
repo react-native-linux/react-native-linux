@@ -98,6 +98,19 @@ describe("generateAutolinkingCMake", () => {
       ].join("\n"),
     );
   });
+
+  it("sets the op-sqlite package root without adding a fake CMake target", () => {
+    const root = "/node_modules/@op-engineering/op-sqlite";
+
+    expect(generateAutolinkingCMake([], [], "/app/build/autolinking/codegen", root)).toContain(
+      `set(RNL_OP_SQLITE_ROOT "${root}")`,
+    );
+    expect(generateAutolinkingCMake([], [], "/app/build/autolinking/codegen", root)).not.toContain("add_subdirectory");
+  });
+
+  it("leaves the op-sqlite root unset when discovery did not select its package rule", () => {
+    expect(generateAutolinkingCMake([], [], "/app/build/autolinking/codegen")).not.toContain("RNL_OP_SQLITE_ROOT");
+  });
 });
 
 describe("generateAutolinkingRegistration", () => {

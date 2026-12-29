@@ -167,6 +167,45 @@ describe("discoverLinuxAutolinking, an explicit platforms.linux descriptor", () 
       },
     ]);
   });
+
+  it("lets an explicit Linux descriptor for op-sqlite take precedence over its package rule", () => {
+    expect(
+      discoverOne(
+        packageAt("@op-engineering/op-sqlite", {
+          linux: { sourceDir: "/node_modules/@op-engineering/op-sqlite/linux" },
+        }),
+      ),
+    ).toMatchObject({
+      kind: "linked",
+      cmakeListsPath: "/node_modules/@op-engineering/op-sqlite/linux/CMakeLists.txt",
+      rule: "explicit",
+    });
+  });
+});
+
+describe("discoverLinuxAutolinking, op-sqlite", () => {
+  it("emits the package root without treating the Android CMakeLists as a Linux build", () => {
+    const root = "/node_modules/@op-engineering/op-sqlite";
+
+    expect(
+      discoverOne(
+        packageAt("@op-engineering/op-sqlite", {
+          android: { cxxModuleCMakeListsPath: `${root}/android/CMakeLists.txt` },
+        }),
+      ),
+    ).toStrictEqual({
+      kind: "op-sqlite",
+      message: `@op-engineering/op-sqlite: Linux C++ core root set to ${root}`,
+      packageName: "@op-engineering/op-sqlite",
+      root,
+    });
+  });
+
+  it("lets the application's opt-out take precedence over the package rule", () => {
+    expect(
+      discoverOne(packageAt("@op-engineering/op-sqlite"), noFiles, new Set(["@op-engineering/op-sqlite"])),
+    ).toMatchObject({ kind: "opted-out" });
+  });
 });
 
 describe("discoverLinuxAutolinking, Nitro", () => {

@@ -21,7 +21,7 @@ type DependencyConfig = ReturnType<typeof androidDependencyConfig>;
 const COMMAND_ARGUMENTS_START = 2;
 const JSON_INDENTATION = 2;
 const FAILURE_EXIT_STATUS = 1;
-const HARNESS_LIBRARIES = ["react-native-safe-area-context", "react-native-svg"];
+const HARNESS_LIBRARIES = ["@op-engineering/op-sqlite", "react-native-safe-area-context", "react-native-svg"];
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const harnessRoot = path.join(repositoryRoot, "packages", "test-harness");
@@ -40,9 +40,15 @@ const autolinkHarness = async (outputDirectory: string): Promise<number> => {
   const configPath = path.join(outputDirectory, "react-native-config.json");
   const entries = await Promise.all(
     HARNESS_LIBRARIES.map(async (name) => {
-      const libraryRoot = realpathSync(path.join(harnessRoot, "node_modules", name));
+      const installedPath = path.join(harnessRoot, "node_modules", name);
+      const libraryRoot = realpathSync(installedPath);
 
-      return [name, await dependencyConfigOf(libraryRoot)] as const;
+      return [
+        name,
+        name === "@op-engineering/op-sqlite"
+          ? { platforms: {}, root: libraryRoot }
+          : await dependencyConfigOf(libraryRoot),
+      ] as const;
     }),
   );
   const config = { dependencies: Object.fromEntries(entries), root: harnessRoot };

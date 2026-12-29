@@ -1,8 +1,9 @@
 [
   {
-    "kind": "no-native-code",
-    "message": "@op-engineering/op-sqlite: no native code for Linux; nothing to link",
-    "packageName": "@op-engineering/op-sqlite"
+    "kind": "op-sqlite",
+    "message": "@op-engineering/op-sqlite: Linux C++ core root set to /flagship/node_modules/@op-engineering/op-sqlite",
+    "packageName": "@op-engineering/op-sqlite",
+    "root": "/flagship/node_modules/@op-engineering/op-sqlite"
   },
   {
     "kind": "no-native-code",

@@ -136,11 +136,13 @@ const generateAutolinkingCMake = (
   libraries: readonly AutolinkedLibrary[],
   codegenLibraries: readonly CodegenLibrary[],
   codegenDirectory: string,
+  opSQLiteRoot: string | null = null,
 ): string =>
   [
     `# ${generatedNotice}`,
     "set(CMAKE_POLICY_VERSION_MINIMUM 3.5)",
     "set(RNL_AUTOLINKED_TARGETS)",
+    ...(opSQLiteRoot === null ? [] : [`set(RNL_OP_SQLITE_ROOT "${opSQLiteRoot}")`]),
     `set(RNL_AUTOLINKING_SOURCES "${cmakeVariable("CMAKE_CURRENT_LIST_DIR")}/rnl_autolinking.cpp")`,
     ...codegenLibraries.flatMap((codegenLibrary) => codegenTargetLines(codegenLibrary, codegenDirectory)),
     ...libraries.flatMap((library) => libraryLines(library)),

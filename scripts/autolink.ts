@@ -1,5 +1,4 @@
 import type {
-  AutolinkedLibrary,
   AutolinkingDependency,
   CodegenLibrary,
 } from "@react-native-linux/cli/linux-autolinking-types.ts";
@@ -171,18 +170,21 @@ const generateCodegen = (dependency: AutolinkingDependency, codegenDirectory: st
   return sharedComponentSources(dependency, name, generatedComponentDescriptors(schemas));
 };
 
-const autolinkedLibraries = (run: AutolinkingRun): readonly AutolinkedLibrary[] =>
-  discoverLinuxAutolinking({
+const autolinkingVerdicts = (run: AutolinkingRun) => {
+  const verdicts = discoverLinuxAutolinking({
     applicationConfigPath: run.applicationConfigPath,
     dependencies: run.config.dependencies,
     listSourceFiles,
     optedOutDependencyNames: run.optedOutDependencyNames,
     readFile: readFileOrNull,
-  }).flatMap((verdict) => {
-    process.stdout.write(`${verdict.message}\n`);
-
-    return verdict.kind === "linked" ? [verdict] : [];
   });
+
+  for (const verdict of verdicts) {
+    process.stdout.write(`${verdict.message}\n`);
+  }
+
+  return verdicts;
+};
 
 const codegenLibraries = (run: AutolinkingRun): readonly CodegenLibrary[] =>
   run.config.dependencies.flatMap((dependency) => {
@@ -220,14 +222,16 @@ rmSync(stagingDirectory, { force: true, recursive: true });
 mkdirSync(stagingDirectory, { recursive: true });
 
 const run = { applicationConfigPath, codegenDirectory: stagingDirectory, config, optedOutDependencyNames };
-const libraries = autolinkedLibraries(run);
+const verdicts = autolinkingVerdicts(run);
+const libraries = verdicts.filter((verdict) => verdict.kind === "linked");
 const codegen = codegenLibraries(run);
+const sqliteRoot = verdicts.find((verdict) => verdict.kind === "op-sqlite")?.root ?? null;
 
 syncGeneratedTree(stagingDirectory, codegenDirectory);
 rmSync(stagingDirectory, { force: true, recursive: true });
 writeFileIfChanged(
   path.resolve(outputDirectory, "rnl_autolinking.cmake"),
-  generateAutolinkingCMake(libraries, codegen, codegenDirectory),
+  generateAutolinkingCMake(libraries, codegen, codegenDirectory, sqliteRoot),
 );
 writeFileIfChanged(
   path.resolve(outputDirectory, "rnl_autolinking.cpp"),

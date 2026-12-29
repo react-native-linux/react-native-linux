@@ -203,6 +203,15 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
     return linkExplicitly(dependency, linux);
   }
 
+  if (dependency.name === "@op-engineering/op-sqlite") {
+    return {
+      kind: "op-sqlite",
+      message: `${dependency.name}: Linux C++ core root set to ${dependency.root}`,
+      packageName: dependency.name,
+      root: dependency.root,
+    };
+  }
+
   return classifyByConfigFile(request, dependency) ?? classifyByPlatforms(request, dependency);
 };
 
