@@ -1576,10 +1576,20 @@ std::vector<MaintainedScrollOffset> RetainedScene::maintainScrollPositions() {
 
 bool RetainedScene::hasNode(facebook::react::Tag tag) const { return nodes_.contains(tag); }
 
-facebook::react::Rect RetainedScene::frameInRoot(facebook::react::Tag tag) const {
-    const SceneNodeGeometry geometry = nodeGeometry(nodes_.at(tag), paintStateOfAncestors(nodes_, tag));
+std::optional<facebook::react::Rect> RetainedScene::frameInRoot(facebook::react::Tag tag,
+                                                                facebook::react::SurfaceId root) const {
+    if (!isDescendantOf(tag, root)) {
+        return std::nullopt;
+    }
 
-    return mappedBounds(geometry.frame, geometry.matrix);
+    const SceneNodeGeometry geometry = nodeGeometry(nodes_.at(tag), paintStateOfAncestors(nodes_, tag));
+    const auto frame = mappedBounds(geometry.frame, geometry.matrix);
+
+    if (!hasArea(frame)) {
+        return std::nullopt;
+    }
+
+    return frame;
 }
 
 void RetainedScene::damageImageSource(const std::string& uri,

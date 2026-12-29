@@ -287,19 +287,26 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
     for (const facebook::react::ShadowViewMutation& mutation : mountingTransaction.getMutations()) {
         switch (mutation.type) { // COV_EXCL: every ShadowViewMutation::Type value has a case, so the implicit no-match
                                  // branch cannot execute
-        case facebook::react::ShadowViewMutation::Create:
-            verifyPropsDeriveFromViewProps(mutation.newChildShadowView);
-            scene_.createNode(mutation.newChildShadowView);
+        case facebook::react::ShadowViewMutation::Create: {
+            const auto& child = mutation.newChildShadowView;
+            verifyPropsDeriveFromViewProps(child);
+            scene_.createNode(child);
+
+            if (child.componentName != nullptr &&
+                std::string_view{child.componentName} == kSafeAreaProviderComponentName) {
+                safeAreaProviders_[child.tag] = {.emitter = child.eventEmitter};
+            }
 
             // On the create, not the insert: a modal reordered or reparented is removed and inserted again, and a
             // second `onShow` would run the app's show handler, and its focus, twice.
-            if (isModalHostView(mutation.newChildShadowView)) {
+            if (isModalHostView(child)) {
                 unpaintedOverlays_.push_back(
-                    PendingShow{.tag = mutation.newChildShadowView.tag,
+                    PendingShow{.tag = child.tag,
                                 .emitter = std::static_pointer_cast<const facebook::react::ModalHostViewEventEmitter>(
-                                    mutation.newChildShadowView.eventEmitter)});
+                                    child.eventEmitter)});
             }
             break;
+        }
         case facebook::react::ShadowViewMutation::Delete:
             verifyTagIsKnown("Delete", mutation.oldChildShadowView.tag);
             safeAreaProviders_.erase(mutation.oldChildShadowView.tag);
@@ -311,34 +318,22 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
                 return pending.tag == mutation.oldChildShadowView.tag;
             });
             break;
-        case facebook::react::ShadowViewMutation::Insert: {
-            const auto& child = mutation.newChildShadowView;
-            scene_.insertChild(mutation.parentTag, child, mutation.index);
+        case facebook::react::ShadowViewMutation::Insert:
+            scene_.insertChild(mutation.parentTag, mutation.newChildShadowView, mutation.index);
 
-            if (child.componentName != nullptr &&
-                std::string_view{child.componentName} == kSafeAreaProviderComponentName) {
-                safeAreaProviders_[child.tag] = {.emitter = child.eventEmitter};
-            }
-
-            if (dimensions_ != nullptr && isModalHostView(child)) {
-                requestModalSize(child.state, surfaceSizeOf(*dimensions_),
+            if (dimensions_ != nullptr && isModalHostView(mutation.newChildShadowView)) {
+                requestModalSize(mutation.newChildShadowView.state, surfaceSizeOf(*dimensions_),
                                  facebook::react::EventQueue::UpdateMode::Asynchronous);
             }
             break;
-        }
         case facebook::react::ShadowViewMutation::Remove:
             verifyTagIsKnown("Remove", mutation.oldChildShadowView.tag);
-            safeAreaProviders_.erase(mutation.oldChildShadowView.tag);
             scene_.removeChild(mutation.parentTag, mutation.oldChildShadowView);
             break;
         case facebook::react::ShadowViewMutation::Update:
             verifyTagIsKnown("Update", mutation.newChildShadowView.tag);
             recordAccessibilityChangeIfAny(mutation.newChildShadowView, accessibilityChangesThisTransaction);
             scene_.updateNode(mutation.newChildShadowView);
-            if (const auto provider = safeAreaProviders_.find(mutation.newChildShadowView.tag);
-                provider != safeAreaProviders_.end()) {
-                provider->second.emitter = mutation.newChildShadowView.eventEmitter;
-            }
             break;
         }
     }
@@ -351,11 +346,11 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
     }
 
     for (auto& [tag, provider] : safeAreaProviders_) {
-        const auto frame = scene_.frameInRoot(tag);
+        const auto frame = scene_.frameInRoot(tag, mountingTransaction.getSurfaceId());
 
-        if (provider.lastFrame != frame) {
+        if (frame && provider.lastFrame != frame) {
             provider.lastFrame = frame;
-            provider.emitter->dispatchEvent("insetsChange", safeAreaMetrics(frame));
+            provider.emitter->dispatchEvent("insetsChange", safeAreaMetrics(*frame));
         }
     }
 
