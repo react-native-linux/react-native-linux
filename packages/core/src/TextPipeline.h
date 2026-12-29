@@ -2,12 +2,15 @@
 
 #include "modules/skparagraph/include/Paragraph.h"
 
+#include <cstdint>
 #include <memory>
 
 #include <react/renderer/attributedstring/AttributedString.h>
 #include <react/renderer/attributedstring/ParagraphAttributes.h>
 
 namespace react_native_linux {
+
+uint64_t applicationFontGeneration();
 
 /**
  * Turns React Native's text model into a laid-out SkParagraph. This is the whole text pipeline: shaping is

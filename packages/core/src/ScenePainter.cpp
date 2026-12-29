@@ -22,6 +22,7 @@
 #include "include/core/SkRRect.h"
 #include "include/core/SkRect.h"
 #include "include/core/SkRefCnt.h"
+#include "include/core/SkRegion.h"
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkShader.h"
 #include "include/core/SkTileMode.h"
@@ -35,6 +36,7 @@
 #include <cstdint>
 #include <memory>
 #include <ranges>
+#include <unordered_map>
 
 namespace react_native_linux {
 
@@ -390,10 +392,20 @@ void paintBorder(SkCanvas& canvas, const ScenePrimitive& primitive, const SceneR
     }
 }
 
+struct CachedParagraph {
+    std::weak_ptr<const facebook::react::AttributedString> attributedString;
+    facebook::react::ParagraphAttributes attributes;
+    float width;
+    std::unique_ptr<skia::textlayout::Paragraph> paragraph;
+};
+
+using ParagraphCache = std::unordered_map<const facebook::react::AttributedString*, CachedParagraph>;
+constexpr size_t kMaximumCachedParagraphs = 512;
+
 /**
  * A `<Paragraph>` in the content box the scene resolved, laid out against that box's width.
  *
- * That width is the one Yoga laid the node out with, and the paragraph is rebuilt from the same
+ * That width is the one Yoga laid the node out with, and the paragraph is laid out from the same
  * `AttributedString` through the same `layoutParagraph` the measurement used, so the lines drawn here are the
  * lines that were measured — including the truncation, which is inside that function.
  *
@@ -404,7 +416,7 @@ void paintBorder(SkCanvas& canvas, const ScenePrimitive& primitive, const SceneR
  * unclipped, because a line box with a tall ascender legitimately overflows its frame — see *Vertical metrics
  * (#110)* in docs/cpp-toolchain.md.
  */
-void paintParagraph(SkCanvas& canvas, const SceneTextContent& text) {
+void paintParagraph(SkCanvas& canvas, const SceneTextContent& text, ParagraphCache& cache) {
     const bool clipsToFrame = text.paragraphAttributes.maximumNumberOfLines > 0 &&
                               text.paragraphAttributes.ellipsizeMode == facebook::react::EllipsizeMode::Clip;
     const SkAutoCanvasRestore restore(&canvas, clipsToFrame);
@@ -413,8 +425,26 @@ void paintParagraph(SkCanvas& canvas, const SceneTextContent& text) {
         canvas.clipRect(toSkRect(text.frame), false);
     }
 
-    const std::unique_ptr<skia::textlayout::Paragraph> paragraph =
-        layoutParagraph(*text.attributedString, text.paragraphAttributes, static_cast<float>(text.frame.size.width));
+    const float width = static_cast<float>(text.frame.size.width);
+    const auto* attributedString = text.attributedString.get();
+    const auto cached = cache.find(attributedString);
+    const bool found = cached != cache.end();
+    std::unique_ptr<skia::textlayout::Paragraph> uncachedParagraph;
+    skia::textlayout::Paragraph* paragraph;
+
+    if (found && cached->second.attributedString.lock() == text.attributedString &&
+        cached->second.attributes == text.paragraphAttributes && cached->second.width == width) {
+        paragraph = cached->second.paragraph.get();
+    } else {
+        uncachedParagraph = layoutParagraph(*attributedString, text.paragraphAttributes, width);
+        paragraph = uncachedParagraph.get();
+        if (found || cache.size() < kMaximumCachedParagraphs) {
+            cache.insert_or_assign(attributedString, CachedParagraph{.attributedString = text.attributedString,
+                                                                     .attributes = text.paragraphAttributes,
+                                                                     .width = width,
+                                                                     .paragraph = std::move(uncachedParagraph)});
+        }
+    }
 
     paragraph->paint(&canvas, text.frame.origin.x, text.frame.origin.y);
 }
@@ -651,7 +681,7 @@ void paintBackgroundImages(SkCanvas& canvas, const ScenePrimitive& primitive, co
     }
 }
 
-void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive) {
+void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, ParagraphCache& paragraphCache) {
     const SceneRoundedBox borderBox = roundedBorderBox(primitive.frame, primitive.borderRadii);
     const SkRRect outer = toSkRRect(borderBox);
 
@@ -686,7 +716,7 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive) {
     if (primitive.text.has_value() && primitive.editor.has_value()) {
         paintEditor(canvas, primitive.text.value(), primitive.editor.value());
     } else if (primitive.text.has_value()) {
-        paintParagraph(canvas, primitive.text.value());
+        paintParagraph(canvas, primitive.text.value(), paragraphCache);
     }
 
     // Last, so the ring is never covered by the node's own content.
@@ -698,26 +728,47 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive) {
 /**
  * Clips to the union of the damage rectangles, in the canvas' current coordinate space.
  *
- * Each rectangle is rounded out to whole pixels and outset by one before it becomes part of the clip path, and
+ * Each rectangle is rounded out to whole pixels and outset by one before it becomes part of the region, and
  * the clip itself is not anti-aliased: a partially covered clip edge would blend the new drawing into whatever
  * the previous frame left there, and a partial pixel is exactly what a full repaint would not produce.
  */
 void clipToDamage(SkCanvas& canvas, const SceneDamage& damage) {
-    SkPathBuilder region;
+    const SkRect localClipBounds = canvas.getLocalClipBounds();
+    SkRegion region;
 
     for (const facebook::react::Rect& rect : damage) {
         SkIRect pixels = toSkRect(rect).roundOut();
 
         pixels.outset(1, 1);
-        region.addRect(SkRect::Make(pixels));
+        if (SkRect::Make(pixels).contains(localClipBounds)) {
+            return;
+        }
+
+        region.op(pixels, SkRegion::kUnion_Op);
     }
 
-    canvas.clipPath(region.detach(), false);
+    if (region.isRect()) {
+        canvas.clipRect(SkRect::Make(region.getBounds()), false);
+    } else {
+        canvas.clipPath(region.getBoundaryPath(), false);
+    }
 }
 
 } // namespace
 
 void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage& damage, bool isBackgroundTransparent) {
+    // Paragraph paint may mutate Skia's cached draw records, so reuse stays on the painting thread.
+    thread_local ParagraphCache paragraphCache;
+    thread_local uint64_t cachedFontGeneration = 0;
+    const uint64_t fontGeneration = applicationFontGeneration();
+
+    if (cachedFontGeneration != fontGeneration) {
+        paragraphCache.clear();
+        cachedFontGeneration = fontGeneration;
+    } else if (paragraphCache.size() == kMaximumCachedParagraphs) {
+        std::erase_if(paragraphCache, [](const auto& entry) { return entry.second.attributedString.expired(); });
+    }
+
     const SkAutoCanvasRestore damageRestore(&canvas, true);
 
     if (!damage.empty()) {
@@ -745,7 +796,7 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
             }
 
             canvas.setMatrix(SkMatrix::Concat(baseMatrix, toSkMatrix(primitive.matrix)));
-            paintPrimitive(canvas, primitive);
+            paintPrimitive(canvas, primitive, paragraphCache);
         }
 
         for (uint32_t closed = 0; closed < primitive.closesLayers; ++closed) {

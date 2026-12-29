@@ -846,6 +846,7 @@ layoutParagraphForField(const facebook::react::AttributedString& attributedStrin
 }
 
 std::atomic<uint64_t> paragraphLayoutCounter{0};
+std::atomic<uint64_t> fontGeneration{0};
 
 /**
  * Every face in `fontDirectory`, under its family name and under its PostScript name. Expo's `expo-font` config
@@ -887,6 +888,8 @@ layoutParagraph(const facebook::react::AttributedString& attributedString,
 
 uint64_t paragraphLayoutCount() { return paragraphLayoutCounter.load(std::memory_order_relaxed); }
 
+uint64_t applicationFontGeneration() { return fontGeneration.load(std::memory_order_acquire); }
+
 void registerApplicationFonts(const std::string& fontDirectory) {
     TextPipelineState& state = textPipelineState();
     const std::lock_guard<std::mutex> guard(state.mutex);
@@ -895,6 +898,7 @@ void registerApplicationFonts(const std::string& fontDirectory) {
     state.fontCollection->setDynamicFontManager(state.applicationFontManager);
     state.fontCollection->clearCaches();
     state.paragraphLayoutCache.clear();
+    fontGeneration.fetch_add(1, std::memory_order_release);
 }
 
 bool registerApplicationFont(const std::string& fontFamily, const std::vector<std::string>& fontPaths) {
@@ -924,6 +928,7 @@ bool registerApplicationFont(const std::string& fontFamily, const std::vector<st
 
     state.fontCollection->clearCaches();
     state.paragraphLayoutCache.clear();
+    fontGeneration.fetch_add(1, std::memory_order_release);
 
     return true;
 }
