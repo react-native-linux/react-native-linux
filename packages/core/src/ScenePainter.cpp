@@ -392,6 +392,16 @@ void paintBorder(SkCanvas& canvas, const ScenePrimitive& primitive, const SceneR
     }
 }
 
+struct CachedParagraph {
+    std::weak_ptr<const facebook::react::AttributedString> attributedString;
+    facebook::react::ParagraphAttributes attributes;
+    float width;
+    std::unique_ptr<skia::textlayout::Paragraph> paragraph;
+};
+
+using ParagraphCache = std::unordered_map<const facebook::react::AttributedString*, CachedParagraph>;
+constexpr size_t kMaximumCachedParagraphs = 512;
+
 /**
  * A `<Paragraph>` in the content box the scene resolved, laid out against that box's width.
  *
@@ -406,23 +416,7 @@ void paintBorder(SkCanvas& canvas, const ScenePrimitive& primitive, const SceneR
  * unclipped, because a line box with a tall ascender legitimately overflows its frame — see *Vertical metrics
  * (#110)* in docs/cpp-toolchain.md.
  */
-void paintParagraph(SkCanvas& canvas, const SceneTextContent& text) {
-    struct CachedParagraph {
-        std::weak_ptr<const facebook::react::AttributedString> attributedString;
-        facebook::react::ParagraphAttributes attributes;
-        float width;
-        std::unique_ptr<skia::textlayout::Paragraph> paragraph;
-    };
-
-    // Paragraph paint may mutate Skia's cached draw records, so reuse stays on the painting thread.
-    thread_local std::unordered_map<const facebook::react::AttributedString*, CachedParagraph> cache;
-    thread_local uint64_t cachedFontGeneration = 0;
-    const uint64_t fontGeneration = applicationFontGeneration();
-    if (cachedFontGeneration != fontGeneration) {
-        cache.clear();
-        cachedFontGeneration = fontGeneration;
-    }
-
+void paintParagraph(SkCanvas& canvas, const SceneTextContent& text, ParagraphCache& cache) {
     const bool clipsToFrame = text.paragraphAttributes.maximumNumberOfLines > 0 &&
                               text.paragraphAttributes.ellipsizeMode == facebook::react::EllipsizeMode::Clip;
     const SkAutoCanvasRestore restore(&canvas, clipsToFrame);
@@ -432,29 +426,27 @@ void paintParagraph(SkCanvas& canvas, const SceneTextContent& text) {
     }
 
     const float width = static_cast<float>(text.frame.size.width);
-    const auto cached = cache.find(text.attributedString.get());
-    if (cached != cache.end()) {
-        if (cached->second.attributedString.lock() == text.attributedString &&
-            cached->second.attributes == text.paragraphAttributes && cached->second.width == width) {
-            cached->second.paragraph->paint(&canvas, text.frame.origin.x, text.frame.origin.y);
-            return;
+    const auto* attributedString = text.attributedString.get();
+    const auto cached = cache.find(attributedString);
+    const bool found = cached != cache.end();
+    std::unique_ptr<skia::textlayout::Paragraph> uncachedParagraph;
+    skia::textlayout::Paragraph* paragraph;
+
+    if (found && cached->second.attributedString.lock() == text.attributedString &&
+        cached->second.attributes == text.paragraphAttributes && cached->second.width == width) {
+        paragraph = cached->second.paragraph.get();
+    } else {
+        uncachedParagraph = layoutParagraph(*attributedString, text.paragraphAttributes, width);
+        paragraph = uncachedParagraph.get();
+        if (found || cache.size() < kMaximumCachedParagraphs) {
+            cache.insert_or_assign(attributedString, CachedParagraph{.attributedString = text.attributedString,
+                                                                     .attributes = text.paragraphAttributes,
+                                                                     .width = width,
+                                                                     .paragraph = std::move(uncachedParagraph)});
         }
-
-        cache.erase(cached);
     }
 
-    auto paragraph = layoutParagraph(*text.attributedString, text.paragraphAttributes, width);
     paragraph->paint(&canvas, text.frame.origin.x, text.frame.origin.y);
-
-    constexpr size_t kMaximumCachedParagraphs = 512;
-    if (cache.size() == kMaximumCachedParagraphs) {
-        cache.erase(cache.begin());
-    }
-
-    cache.emplace(text.attributedString.get(), CachedParagraph{.attributedString = text.attributedString,
-                                                              .attributes = text.paragraphAttributes,
-                                                              .width = width,
-                                                              .paragraph = std::move(paragraph)});
 }
 
 void fillRect(SkCanvas& canvas, const facebook::react::Rect& rect, uint32_t colorArgb) {
@@ -689,7 +681,7 @@ void paintBackgroundImages(SkCanvas& canvas, const ScenePrimitive& primitive, co
     }
 }
 
-void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive) {
+void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, ParagraphCache& paragraphCache) {
     const SceneRoundedBox borderBox = roundedBorderBox(primitive.frame, primitive.borderRadii);
     const SkRRect outer = toSkRRect(borderBox);
 
@@ -724,7 +716,7 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive) {
     if (primitive.text.has_value() && primitive.editor.has_value()) {
         paintEditor(canvas, primitive.text.value(), primitive.editor.value());
     } else if (primitive.text.has_value()) {
-        paintParagraph(canvas, primitive.text.value());
+        paintParagraph(canvas, primitive.text.value(), paragraphCache);
     }
 
     // Last, so the ring is never covered by the node's own content.
@@ -765,6 +757,18 @@ void clipToDamage(SkCanvas& canvas, const SceneDamage& damage) {
 } // namespace
 
 void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage& damage, bool isBackgroundTransparent) {
+    // Paragraph paint may mutate Skia's cached draw records, so reuse stays on the painting thread.
+    thread_local ParagraphCache paragraphCache;
+    thread_local uint64_t cachedFontGeneration = 0;
+    const uint64_t fontGeneration = applicationFontGeneration();
+
+    if (cachedFontGeneration != fontGeneration) {
+        paragraphCache.clear();
+        cachedFontGeneration = fontGeneration;
+    } else if (paragraphCache.size() == kMaximumCachedParagraphs) {
+        std::erase_if(paragraphCache, [](const auto& entry) { return entry.second.attributedString.expired(); });
+    }
+
     const SkAutoCanvasRestore damageRestore(&canvas, true);
 
     if (!damage.empty()) {
@@ -792,7 +796,7 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
             }
 
             canvas.setMatrix(SkMatrix::Concat(baseMatrix, toSkMatrix(primitive.matrix)));
-            paintPrimitive(canvas, primitive);
+            paintPrimitive(canvas, primitive, paragraphCache);
         }
 
         for (uint32_t closed = 0; closed < primitive.closesLayers; ++closed) {
