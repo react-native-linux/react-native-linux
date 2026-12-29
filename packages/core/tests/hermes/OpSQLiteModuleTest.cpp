@@ -162,6 +162,7 @@ TEST_F(OpSQLiteModuleTest, TeardownInterruptsAnActivePreparedWriteBeforeAnotherR
 
         host.fileSystem().applicationDirectory = directory_;
         // The update hook runs inside sqlite3_step before the AFTER trigger, which keeps the step active.
+        // gc() promotes the database so Hermes finalizes the young statement first at teardown.
         const auto result = probe(host, R"JAVASCRIPT(
 module.install();
 globalThis.database = globalThis.__OPSQLiteProxy.open({ name: 'reload.db' });
