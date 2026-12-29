@@ -163,7 +163,8 @@ void BeastWebSocketClient::close(const std::string& reason) {
         resolver_.cancel();
 
         if (beginClose()) {
-            auto onClose = boost::asio::bind_cancellation_slot(cancelClose_.slot(), [](const auto&) {});
+            auto onClose =
+                boost::asio::bind_cancellation_slot(cancelClose_.slot(), [this](const auto&) { tcp_.close(); });
             std::visit([&](auto& stream) { stream.async_close(websocket::close_code::normal, onClose); }, stream_);
         } else {
             tcp_.close();
@@ -267,7 +268,9 @@ void BeastWebSocketClient::readNext() {
             return;
         }
 
-        onMessage_(boost::beast::buffers_to_string(readBuffer_.data()));
+        if (!hasReportedClose_) {
+            onMessage_(boost::beast::buffers_to_string(readBuffer_.data()));
+        }
         readBuffer_.consume(readBuffer_.size());
         readNext();
     };
