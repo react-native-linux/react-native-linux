@@ -7,6 +7,7 @@
 #include "include/core/SkPoint.h"
 #include "include/core/SkSurface.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <memory>
@@ -93,15 +94,49 @@ TEST(ScenePainterTest, ReusesMovingParagraphAndInvalidatesWhenLayoutInputsChange
     EXPECT_EQ(paintAndCountLayouts(), 6U);
 }
 
+TEST(ScenePainterTest, ReusesCurrentParagraphsAfterScrollingPastEarlierPages) {
+    const sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(96, 36));
+    ASSERT_NE(surface, nullptr);
+    constexpr size_t paragraphsPerPage = 256;
+    SceneSnapshot page;
+
+    registerApplicationFonts("");
+    for (int pageNumber = 0; pageNumber < 3; ++pageNumber) {
+        page.clear();
+        page.resize(paragraphsPerPage);
+        for (ScenePrimitive& primitive : page) {
+            primitive.frame = {{0, 0}, {96, 36}};
+            SceneTextContent& text = primitive.text.emplace();
+            text.frame = primitive.frame;
+            text.attributedString = coloredText(SK_ColorRED);
+        }
+
+        const uint64_t layoutsBefore = paragraphLayoutCount();
+        paintScene(*surface->getCanvas(), page, {});
+        EXPECT_EQ(paragraphLayoutCount() - layoutsBefore, paragraphsPerPage);
+    }
+
+    const uint64_t layoutsBeforeRepaint = paragraphLayoutCount();
+    paintScene(*surface->getCanvas(), page, {});
+    EXPECT_EQ(paragraphLayoutCount(), layoutsBeforeRepaint);
+}
+
 TEST(ScenePainterTest, RepaintsDamageUnionAndPreservesPixelsOutsideIt) {
     const sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(64, 40));
     ASSERT_NE(surface, nullptr);
     SkCanvas& canvas = *surface->getCanvas();
     canvas.clear(SK_ColorBLUE);
 
-    SceneDamage damage{{{8.25F, 8.25F}, {15.5F, 15.5F}}, {{16, 16}, {16, 16}}, {{48, 8}, {8, 8}}};
-    paintScene(canvas, {}, damage);
+    const facebook::react::Rect partialDamage{{8.25F, 8.25F}, {15.5F, 15.5F}};
+    paintScene(canvas, {}, {partialDamage});
     SkPixmap pixels;
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    EXPECT_EQ(pixels.getColor(7, 7), kSceneBackgroundColor);
+    EXPECT_EQ(pixels.getColor(6, 7), SK_ColorBLUE);
+
+    canvas.clear(SK_ColorBLUE);
+    SceneDamage damage{partialDamage, {{16, 16}, {16, 16}}, {{48, 8}, {8, 8}}};
+    paintScene(canvas, {}, damage);
     ASSERT_TRUE(surface->peekPixels(&pixels));
     EXPECT_EQ(pixels.getColor(7, 7), kSceneBackgroundColor);
     EXPECT_EQ(pixels.getColor(20, 20), kSceneBackgroundColor);
