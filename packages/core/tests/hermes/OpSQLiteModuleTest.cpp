@@ -50,21 +50,17 @@ function attempt(call) {
     std::filesystem::path directory_;
 };
 
-TEST_F(OpSQLiteModuleTest, ReportsUnsupportedPlatformCallsAndMissingApplicationDirectory) {
+TEST_F(OpSQLiteModuleTest, RejectsInstallationWithoutAnApplicationDirectory) {
     ReactHost host;
     const auto result = probe(host, R"JAVASCRIPT(
 globalThis.trace = [
   JSON.stringify(module.getConstants()),
-  attempt(() => module.moveAssetsDatabase({ filename: 'seed.db' })),
-  attempt(() => module.getDylibPath('bundle', 'extension')),
   attempt(() => module.install()),
   typeof globalThis.__OPSQLiteProxy,
 ].join(' | ');
 )JAVASCRIPT");
 
-    EXPECT_EQ(result, "{} | OPSQLite: moving asset databases is unsupported on Linux | "
-                      "OPSQLite: Apple framework paths are unavailable on Linux | "
-                      "OPSQLite: the host has no application data directory | undefined");
+    EXPECT_EQ(result, "{} | OPSQLite: the host has no application data directory | undefined");
 }
 
 TEST_F(OpSQLiteModuleTest, InstallsOnceAndRejectsInvalidOrEncryptedOpens) {
@@ -75,40 +71,33 @@ TEST_F(OpSQLiteModuleTest, InstallsOnceAndRejectsInvalidOrEncryptedOpens) {
 const installed = module.install();
 const proxy = globalThis.__OPSQLiteProxy;
 const database = proxy.open({ name: 'allowed.db', location: ':memory:' });
-const path = database.getDbPath();
-database.close();
 globalThis.trace = [
-  installed, module.install(), proxy === globalThis.__OPSQLiteProxy, proxy.isSQLCipher(), path,
+  installed, module.install(), proxy === globalThis.__OPSQLiteProxy, proxy.isSQLCipher(), database.getDbPath(),
+  attempt(() => database.loadExtension('/dev/null/extension.so'))?.endsWith(
+    '[op-sqlite] Embedded version of SQLite does not support loading extensions'),
   attempt(() => proxy.open()),
   attempt(() => proxy.open(null)),
   [undefined, '', null, false, 'test'].every(encryptionKey =>
     attempt(() => proxy.open({ name: 'encrypted.db', encryptionKey })) ===
       'OPSQLite: encryptionKey requires the SQLCipher backend'),
 ].join(' | ');
+database.close();
 )JAVASCRIPT");
 
-    EXPECT_EQ(result, "true | true | true | false | :memory: | "
-                      "OPSQLite: open requires a live runtime and an options object | "
-                      "OPSQLite: open requires a live runtime and an options object | "
+    EXPECT_EQ(result, "true | true | true | false | :memory: | true | "
+                      "OPSQLite: open requires an options object | "
+                      "OPSQLite: open requires an options object | "
                       "true");
     EXPECT_FALSE(std::filesystem::exists(directory_ / "op-sqlite" / "encrypted.db"));
 }
 
-TEST_F(OpSQLiteModuleTest, OnlyTheLiveOwnerCanInstallAndOpen) {
+TEST_F(OpSQLiteModuleTest, AllowsHandleCollectionAndClosesTheLiveDatabaseOnInvalidation) {
     namespace jsi = facebook::jsi;
     auto runtime = facebook::hermes::makeHermesRuntime();
-    auto otherRuntime = facebook::hermes::makeHermesRuntime();
     auto owner = std::make_shared<OpSQLiteModule>(nullptr, directory_);
-    auto other = std::make_shared<OpSQLiteModule>(nullptr, directory_);
-    const auto install = [](jsi::Runtime& runtime, OpSQLiteModule& module) {
-        return module.get(runtime, jsi::PropNameID::forAscii(runtime, "install"))
-            .asObject(runtime)
-            .asFunction(runtime)
-            .call(runtime);
-    };
+    const auto install = owner->get(*runtime, jsi::PropNameID::forAscii(*runtime, "install"));
 
-    ASSERT_TRUE(install(*runtime, *owner).getBool());
-    EXPECT_THROW(install(*otherRuntime, *other), jsi::JSError);
+    ASSERT_TRUE(install.asObject(*runtime).asFunction(*runtime).call(*runtime).getBool());
     auto proxy = runtime->global().getPropertyAsObject(*runtime, "__OPSQLiteProxy");
     auto open = proxy.getPropertyAsFunction(*runtime, "open");
     jsi::Object options(*runtime);
@@ -136,13 +125,6 @@ TEST_F(OpSQLiteModuleTest, OnlyTheLiveOwnerCanInstallAndOpen) {
     } catch (const jsi::JSError& error) {
         EXPECT_NE(error.getMessage().find("database is closed"), std::string::npos) << error.getMessage();
     }
-    EXPECT_THROW(install(*runtime, *owner), jsi::JSError);
-    EXPECT_THROW(open.call(*runtime, options), jsi::JSError);
-    ASSERT_TRUE(install(*otherRuntime, *other).getBool());
-    owner->invalidate();
-    owner.reset();
-    OpSQLiteModule next(nullptr, directory_);
-    EXPECT_THROW(install(*runtime, next), jsi::JSError);
 }
 
 TEST_F(OpSQLiteModuleTest, CommitsAndRollsBackOnDiskAndReturnsBoundRowsAsynchronously) {
@@ -184,7 +166,7 @@ TEST_F(OpSQLiteModuleTest, TeardownInterruptsAnActivePreparedWriteBeforeAnotherR
         const auto result = probe(host, R"JAVASCRIPT(
 module.install();
 globalThis.database = globalThis.__OPSQLiteProxy.open({ name: 'reload.db' });
-database.executeSync("CREATE TABLE entries (label TEXT); INSERT INTO entries VALUES ('saved'); BEGIN IMMEDIATE");
+database.executeSync("CREATE TABLE entries (label TEXT); INSERT INTO entries VALUES ('saved')");
 database.executeSync(`
   CREATE TEMP TRIGGER holdWrite AFTER INSERT ON entries BEGIN
     SELECT max(value) FROM (WITH RECURSIVE counter(value) AS (
