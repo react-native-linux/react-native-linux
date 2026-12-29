@@ -8397,6 +8397,9 @@ scenario's first version read p95 8.62 ms with 1 hang there. The hangs are the f
 patch, rows mounting during the scroll and late patches repainting rows. With the sideways pan added, three runs
 at load averages of 11 to 12 read p50 8.46–8.57 ms, p95 9.03–9.37 ms and 7 to 13 hangs.
 
+With optimized Hermes, unoptimized C++ exceeded the 12.5 ms p95 budget on four-core CI runners (12.95 and
+14.12 ms), so the window job uses `-O2 -g`, which measured 9.75, 9.95 and 10.71 ms p95 on four local CPUs.
+
 **What it proves:** Debug with optimized C++ and Hermes scrolls this list on a 120 Hz output with the variant's per-row work
 (rows mounting and unmounting, monospace text, the anchored gutter and headers), and a change that adds work to
 every scrolled frame fails it. Native-driven `Animated` transforms on every mounted row for the anchored chrome
@@ -8410,7 +8413,8 @@ every row per scroll event. In an earlier Release `rnl_window` measurement (firs
 every 25 ms), the scenario as first written, in a proportional face and without the anchored chrome, read p95
 17–44 ms with 16 to 89 hangs, while `animated-views-120hz` passed beside it at p95 8.9 ms. Mounted once, with
 every row colored and nothing committed during the scroll, each wheel notch still painted for 13.7 ms (p50) on
-lavapipe.
+lavapipe. After #872 simplified damage clips and reused laid-out paragraphs, the Release review diff measured
+8.69 ms p95, but no 120 Hz gate requires fully highlighted rows throughout the scroll.
 
 The variant reads `codeFontWeight`, `lineNumberFontWeight` and `hunkFontWeight` as `T3ReviewDiffView` does, and
 draws code, line numbers and hunk headers in fontconfig's `monospace`, which is DejaVu Sans Mono on Ubuntu 24.04,
