@@ -59,7 +59,7 @@ The reasons, in order of weight:
    upstream's, so an SDK bump changes nothing on Linux except where a native module's contract changes. (b)
    re-implements that JavaScript per module, per SDK.
 2. The object model already exists, in JavaScript, maintained upstream for two consumers (web and jest-expo).
-   It does not yet cover a module whose JavaScript subclasses a native class; see *Known gaps*.
+   The upstream polyfill alone does not cover JavaScript subclasses of native classes. See [Known gaps](#known-gaps) for the Linux implementation.
 3. What is left per module is the native module, which is the C++ TurboModule ADR-0002 already asks for. Every
    option needed it; (c) adds nothing on top.
 4. It reaches modules no shim can: the application's own, through `requireNativeModule` and
@@ -74,9 +74,9 @@ resolves `expo-modules-core/build/polyfill/index` in a `linux` bundle to
 `installExpoGlobalPolyfill` (the package's public `src/polyfill/dangerous-internal` export, the call its `index.web`
 variant makes) and then patches the global as below. It is the mechanism `linuxOverlayIndex` uses for
 `react-native`'s own overridden files, and the overlay sits beside those in `@react-native-linux/core`, which declares
-`expo-modules-core` an optional peer. `createLinuxResolveRequest` resolves the overlay's own imports from the file it
-replaced, so `expo-modules-core` comes from the app's install as upstream's polyfill would, not from core's, where a
-pnpm install holds no copy of it. The polyfill then installs when
+`expo-modules-core` as both an optional peer and a development dependency. Under isolated installs,
+`createLinuxResolveRequest` resolves the overlay's package imports from the file it replaced so it uses
+the application's copy of `expo-modules-core`. The polyfill then installs when
 `expo-modules-core`'s index first evaluates, as on web, before any of its modules reads the global; no entry point
 changes. Without the rule, the `expo-constants` e2e fails with upstream's own
 `TypeError: Cannot read property 'EventEmitter' of undefined`.
@@ -194,7 +194,8 @@ bundling for Linux, iOS and Android would switch all three.
 
 ### The boundary: what a native module of ours answers
 
-Each native module answers every constant and function its upstream module declares, in the module's own terms.
+The [module table](../../packages/expo/README.md) records current support and exceptions, including `expo-image`.
+The intended contract is that each native module answers every constant and function its upstream module declares, in the module's own terms.
 Silently doing nothing where the real module acts is the failure this boundary exists to prevent.
 
 1. **Constants and build-time data**: answered, from the build or from the window.
@@ -223,7 +224,7 @@ unchanged over it, proved by
 `packages/core/tests/hermes/ExponentConstantsModuleTest.cpp` and the `expo-constants` e2e, which imports the real
 package and also round-trips an event through `expo-modules-core`'s JavaScript `EventEmitter`, which proves only
 that the polyfill is installed.
-`packages/expo/src/expo-constants-surface.ts` lists upstream's required fields under a type that `pnpm ts` fails
+`packages/expo/src/expo-constants-surface.ts` lists upstream's required fields under a type that `bun run ts` fails
 when upstream adds one, and the e2e asserts each value.
 
 `manifest` is the app config the build embedded, as on Android and iOS. Android's Gradle step runs upstream's
@@ -316,7 +317,7 @@ Any one of these reopens the question in a new ADR:
   `ExpoFontLoader` registers a font file `Font.loadAsync` or `useFonts` downloaded into the text pipeline's application
   fonts (#70), the same registry `assets/fonts` fills, proved by the `expo-font` e2e and its screenshot golden.
 - `packages/expo` (`@react-native-linux/expo`) holds the per-module table, the e2e scenarios, the surface lists and
-  any escape hatch's runtime code. Its e2e installs the upstream packages; `pnpm-workspace.yaml`
+  any escape hatch's runtime code. Its E2E tests install the upstream packages. `packageExtensions` in the [root manifest](../../package.json)
   marks `expo-constants`' `expo` peer optional because its JavaScript imports only types from it.
 - The upstream `expo-modules-autolinking` one-liner is still filed under
   [#160](https://github.com/react-native-linux/react-native-linux/issues/160), because discovery costs nothing and

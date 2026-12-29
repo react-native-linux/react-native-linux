@@ -51,9 +51,8 @@ ecosystem, and anyone reading this in a year should hold it to that claim rather
 Everything else — which is to say almost everything — is ours: `packages/<lib>` in this monorepo,
 published as `@react-native-linux/<lib>`. The library's own source is vendored at a pinned tag, our
 integration lives beside it as an ordered patch queue plus `linux/` native sources, and Metro aliases
-the upstream package name to ours on `linux`. `pnpm upstream:bump <lib> <tag>` re-vendors and replays
-the queue; `pnpm upstream:check` fails the build when the vendored tree or the queue drifts.
-See `docs/ecosystem/upstream-streaming.md` and `docs/ecosystem/package-template.md`.
+the upstream package name to ours on `linux`. See the [vendoring and drift checks](../ecosystem/upstream-streaming.md#commands)
+and the [package template](../ecosystem/package-template.md).
 
 Community catch-up comes *after* a package works: the ask upstream carries the diff, the conformance
 evidence and an explicit statement of who carries what, and it asks for a seam rather than for
@@ -103,6 +102,8 @@ table and each patch its deletion trigger, so the obligation stays countable.
 
 ## Deferred, on the record
 
+[ADR-0004](0004-expo-javascript-runs-unmodified-over-the-native-module-seam.md) later settled the Expo host decision.
+
 - **The Expo host.** A C++ Expo module host, a JavaScript shim tier, or neither, decided in
   [#155](https://github.com/react-native-linux/react-native-linux/issues/155). The survey recommends
   the shim tier first because it reaches eleven flagship modules without adopting a new module system.
@@ -123,4 +124,4 @@ table and each patch its deletion trigger, so the obligation stays countable.
 - The first package is `@react-native-linux/reanimated`
   ([#181](https://github.com/react-native-linux/react-native-linux/issues/181)), whose first patch is
   the JavaScript bring-up rung decided in [#133](https://github.com/react-native-linux/react-native-linux/issues/133).
-  It is also the first test of whether the model survives contact with a large, fast-moving library.
+  See the [current patch queue](../../packages/reanimated/README.md#patches).

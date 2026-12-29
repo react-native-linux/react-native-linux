@@ -643,8 +643,8 @@ Suuudokuuu 2.18.1 at `17357d6d9188fc15eddfe0969ccf179ec75c1f99`, resolved by
 `expo-modules-autolinking react-native-config --platform android --json`. Machine-specific paths are normalized
 to `/flagship`; the fixture records resolved package versions. The colocated `flagship-autolinking-verdicts.json`
 is replayed by `flagship-autolinking.spec.ts` through the production classifier, so a changed verdict fails validation.
-Regenerate explicitly with `pnpm exec vitest run packages/cli/src/flagship-autolinking.spec.ts --update` and review
-both the input and verdict diff.
+For an intentional update, run `bun run test --update` from the repository root. This updates snapshots
+across the suite. Review the [input and verdict](../../packages/cli/src/fixtures) and keep only intended changes.
 
 This input contains 13 dependencies. Expo's published 58.0.2 `expo-module.config.json` supplies the Expo verdict;
 the other resolved packages have neither a published `nitro.json` nor `expo-module.config.json`. Published config

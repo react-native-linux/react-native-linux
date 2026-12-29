@@ -73,8 +73,8 @@ Expo's Metro config turns `inlineRequires` off.
 | `ExpoWebBrowser` | `expo-web-browser` | throws; #271 |
 | `ExpoAudio` | `expo-audio`, imported by eight app files | throws, so the fixture's desktop profile (§2) resolves `expo-audio` to a stand-in (#760): a player's `play` opens its source in the default application, the session calls resolve, recording permission reads denied and a recorder throws; the `t3-expo-audio` e2e runs T3 Code's calls |
 | `ExpoKeepAwake` | `expo-keep-awake`, imported by `VoiceInputProvider.tsx` as the thread screen loads | throws, so the fixture's desktop profile (§2) resolves `expo-keep-awake` to a stand-in (#780): activate and deactivate resolve and keep nothing awake, because voice input, which activates it only while recording, is left out; `useKeepAwake` and `ExpoKeepAwakeTag` answer Expo's development `withDevTools` |
-| The `expo-sensors` modules, `ExponentPedometer` first | `expo-sensors`, imported by `DevicePreviewRouteScreen.tsx` as `Stack.tsx` loads; its index requires every sensor's module | throws, so the fixture's desktop profile (§2) resolves `expo-sensors` to a stand-in (#782): `Accelerometer` reads unavailable, takes the update interval and never delivers a sample, so the preview's shake toggle never fires; `pnpm e2e:t3code` gets past the import |
-| `ExpoCamera` | `expo-camera`, imported by `ConnectionsNewRouteScreen.tsx` as `Stack.tsx` loads | throws, so the fixture's desktop profile (§2) resolves `expo-camera` to a stand-in (#786): camera permission reads denied and cannot be asked again, so `CameraView` never mounts and the Address and Code fields pair. "Tap to scan" does nothing visible until the Linux `Alert` (#262) lands; then it shows T3 Code's "Camera access needed" alert, whose Open Settings rejects |
+| The `expo-sensors` modules, `ExponentPedometer` first | `expo-sensors`, imported by `DevicePreviewRouteScreen.tsx` as `Stack.tsx` loads; its index requires every sensor's module | throws, so the fixture's desktop profile (§2) resolves `expo-sensors` to a stand-in (#782): `Accelerometer` reads unavailable, takes the update interval and never delivers a sample, so the preview's shake toggle never fires |
+| `ExpoCamera` | `expo-camera`, imported by `ConnectionsNewRouteScreen.tsx` as `Stack.tsx` loads | throws, so the fixture's desktop profile (§2) resolves `expo-camera` to a stand-in (#786): camera permission reads denied and cannot be asked again, so `CameraView` never mounts and pairing uses the Address and Code fields. The Linux [Alert implementation](../../packages/core/src-linux/Libraries/Alert/Alert.linux.ts) alone does not verify the camera flow |
 | `ExpoUpdates` | `expo-updates`, imported by `SettingsDiagnosticsRouteScreen.tsx` as `Stack.tsx` loads and by `app-updates.ts` | throws, so the fixture's desktop profile (§2) resolves `expo-updates` to a stand-in (#792) that answers as expo-updates' development guard does: `isEnabled` is false, so T3 Code runs no launch or About-screen update check and its diagnostics crash log reads unavailable; the update calls reject with `ERR_UPDATES_DISABLED`, which T3 Code treats as updates unavailable, not a failure |
 | `ExpoObserve`, `ExpoAppMetrics`, `SymbolModule`, `ExpoWidgets` | `expo-observe`, `expo-app-metrics`, `expo-symbols`, `expo-widgets` | throws; left out or replaced by the feature profile (§2), so #641's Linux entry cuts the import |
 | `ExpoVideo` | `expo-video` | throws; left out (§2). `MediaVideoPlayer.linux.tsx` cuts the one import that runs at startup (#759). The others are type-only, or the lazy `import()` in `videoThumbnails.ts`, whose failure the thumbnail loader turns into no thumbnail |
@@ -104,11 +104,9 @@ A `StatusBar.linux.js` overlay would have done the same in more code and diverge
 
 ## 2. The desktop feature profile
 
-The Linux entry that #641 adds leaves the modules below out, so the first render waits only on what the main
-screen draws. A left-out module that is still imported answers through its own documented "unavailable" path,
-never by silently doing nothing. #641 decides how: `.linux.tsx` files, a Metro resolver stub, or both. Cutting the
-import is not enough on its own: Expo autolinking links every installed Expo module whatever the JavaScript imports,
-so #155 and #641 also exclude the left-out modules from autolinking.
+The [fixture](../../scripts/t3code-fixture.ts) copies Linux variants into its disposable checkout and uses
+[desktop substitutes](../../packages/test-harness/test-bundles/t3code-desktop-profile) for selected imports.
+These choices apply to T3 Code. See the [Expo table](../../packages/expo/README.md) for platform support.
 
 | Left out | Why | What Linux does instead |
 | --- | --- | --- |
@@ -120,10 +118,10 @@ so #155 and #641 also exclude the left-out modules from autolinking.
 | `expo-audio`, `expo-keep-awake`, `t3-voice-transcription` | voice input | no microphone button; audio attachments open in the desktop's default application |
 | `expo-video` | inline video | video attachments open in the desktop's default application from a poster (#759); the poster's long-press actions (Copy full path, Copy relative path, Copy URL, Open in file viewer, Save or share) are not offered until #762 |
 | `expo-sensors` | device-preview motion | no shake toggle: the accelerometer reads unavailable and never delivers a sample, and the preview's controls stay reachable (#782) |
-| `expo-camera` | QR pairing | the address and pairing code typed into the connection screen, which always shows them; "Tap to scan" does nothing visible until the Linux `Alert` (#262) lands, then shows T3 Code's "Camera access needed" alert, whose Open Settings rejects on Linux (#786) |
+| `expo-camera` | QR pairing | the address and pairing code typed into the connection screen, which always shows them (#786) |
 | `@expo/ui/community/datetime-picker` | the scheduled-task editor's date and time picker | a text field: the date typed as `YYYY-MM-DD`, the time as `HH:MM`, until a real picker (#750) |
 | `expo-observe`, `expo-app-metrics` | the error relay | the console and the e2e event trace |
-| `expo-updates`, `expo-dev-client` | over-the-air updates and the development launcher | the distribution's package manager (#360): the About screen shows no update check and Diagnostics no crash log (#792); development builds wait on #155 |
+| `expo-updates`, `expo-dev-client` | over-the-air updates and the development launcher | the distribution's package manager (#360): the About screen shows no update check and Diagnostics no crash log (#792) |
 | `@clerk/expo`, `@clerk/expo-native-components` | cloud sign-in | not needed to pair with a local server; the browser flow of #271 comes later |
 | `t3-agent-notifications` | Android notification actions | nothing until #274 |
 | `t3-web-socket` | iOS's WebSocket | React Native's WebSocket over the networking stack of #79 |
@@ -143,10 +141,10 @@ These are replaced by a different file on Linux, not left out:
 
 ## 3. Dependency order
 
-The order epic #634 follows. Each step needs the ones before it.
+The original dependency order for epic #634, with the current fixture command below.
 
 1. **Pin**: react-native 0.88.1 (#636).
-2. **Module hosts**: the Expo decision (#155), which blocks every Expo row, and Nitro (#152).
+2. **Module hosts**: Expo ([ADR-0004](../adr/0004-expo-javascript-runs-unmodified-over-the-native-module-seam.md), #155) and Nitro (#152).
 3. **The frame**: worklets and Reanimated (#137–#144), gesture-handler (#168), `react-native-screens` under
    React Navigation's native stack (#166), safe-area-context (#161), keyboard-controller (#279), svg with the
    tabler icons (#167), the thin shims (#156) and blur (#165).
@@ -165,12 +163,13 @@ The order epic #634 follows. Each step needs the ones before it.
    against 571 locales, measured at about 2.3 s a pair in T3 Code's `dev` build, about 22 minutes before `App.tsx`
    loads. This platform's `Intl` now has both (#772), so all three polyfills skip themselves:
    `IntlBindingTest` loads them at T3 Code's versions and checks that none installs itself.
-7. **The fixture**: the main screen renders in `rnl_window` against a local T3 server (#641). `pnpm e2e:t3code
-   <checkout>` builds T3 Code's own development bundle for `linux` (it pairs from a link only under `__DEV__`) with its
-   own Metro config under this platform's resolver (`packages/test-harness/scripts/t3code-metro-config.ts`), starts the
-   checkout's T3 server on loopback, and runs the bundle in the headless rig with the link that pairs it. It passes only
-   when the window presents a frame and exits cleanly with no fatal JavaScript error, and otherwise names the first such
-   error; #641 keeps the ordered list of what stands between that error and the main screen.
+7. **The fixture** runs `bun run e2e:t3code build/t3code/checkout` from this repository's root.
+   Use a dedicated, disposable T3 Code checkout inside `build/t3code` at the [pinned revision](../../scripts/e2e/t3code.ts)
+   with mobile and server dependencies installed. The fixture refuses other locations or revisions.
+   It copies Linux variants and rewrites the app manifest and lockfile, then bundles the app and pairs it
+   with a local server under the headless compositor. A pass requires a presented frame, a committed view,
+   clean exit and no startup errors, including `console.error`. A committed view alone cannot establish
+   that the [main screen](https://github.com/react-native-linux/react-native-linux/issues/641) works.
 8. **The measurement**: against the Electron build (#642), with frame pacing (#20) and the trace surface (#90).
 
 Secondary screens come after the fixture: attachments (#650), webviews (#272), notifications (#274), the image
