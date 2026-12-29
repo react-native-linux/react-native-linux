@@ -99,6 +99,31 @@ TEST(TextInputSessionTest, FocusingANonFieldDisablesTheSessionTheWindowStillHas)
     EXPECT_TRUE(isEmpty(session.takeBatch()));
 }
 
+TEST(TextInputSessionTest, DoneWhileDisabledDiscardsEditsAndLeavesTheNextEnableStateReady) {
+    TextInputSession session = makeEnabledSession();
+    session.blurField();
+    ASSERT_TRUE(session.takeBatch().disable);
+
+    session.recordCommitString(kPreeditText);
+    EXPECT_TRUE(session.applyDone(kStaleSerial).empty());
+    session.recordPreeditString(kPreeditText, 2, 2);
+    session.recordCommitString(kPreeditText);
+    session.recordDeleteSurroundingText(1, 0);
+    EXPECT_TRUE(session.applyDone(kSecondCommit).empty());
+
+    session.focusField(kFieldBeta, TextInputContentPurpose::Normal);
+    session.setSurroundingText(kSurroundingText, 5, 5);
+    session.setCursorRectangle(kCaret);
+    const TextInputSessionBatch batch = session.takeBatch();
+
+    EXPECT_TRUE(batch.enable);
+    EXPECT_TRUE(batch.commit);
+    ASSERT_TRUE(batch.surroundingText.has_value());
+    EXPECT_EQ(batch.surroundingText->text, kSurroundingText);
+    EXPECT_EQ(batch.cursorRectangle, kCaret);
+    EXPECT_TRUE(session.applyDone().empty());
+}
+
 TEST(TextInputSessionTest, TearingDownTakesTheCompositionOffTheScreenWithIt) {
     TextInputSession session = makeEnabledSession();
 
@@ -363,8 +388,9 @@ TEST(TextInputSessionTest, EnteringDiscardsWhateverTheCompositorForgot) {
     session.applyDone(kFirstCommit);
 
     session.enter();
+    ASSERT_TRUE(session.takeBatch().enable);
 
-    EXPECT_TRUE(session.applyDone(kFirstCommit).empty());
+    EXPECT_TRUE(session.applyDone(kSecondCommit).empty());
 }
 
 struct ContentPurposeCase {

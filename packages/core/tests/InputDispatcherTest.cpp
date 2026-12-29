@@ -45,6 +45,7 @@ public:
     void focusField(int32_t fieldIdentifier, TextInputContentPurpose contentPurpose) override {
         calls.push_back(
             RecordedFocusCall{.isFocus = true, .fieldIdentifier = fieldIdentifier, .contentPurpose = contentPurpose});
+        stateCalls.push_back("focus");
     }
 
     void blurField() override {
@@ -52,13 +53,16 @@ public:
             .isFocus = false, .fieldIdentifier = 0, .contentPurpose = TextInputContentPurpose::Normal});
     }
 
-    void setSurroundingText(std::string /*text*/, int32_t /*cursor*/, int32_t /*anchor*/) override {}
+    void setSurroundingText(std::string text, int32_t /*cursor*/, int32_t /*anchor*/) override {
+        stateCalls.push_back("surrounding " + text);
+    }
 
     void setCursorRectangle(int32_t /*x*/, int32_t /*y*/, int32_t /*width*/, int32_t /*height*/) override {}
 
-    void flushTextInput() override {}
+    void flushTextInput() override { stateCalls.push_back("flush"); }
 
     std::vector<RecordedFocusCall> calls;
+    std::vector<std::string> stateCalls;
 };
 
 /**
@@ -207,11 +211,14 @@ TEST_F(InputDispatcherTest, ChangingEditabilityRefreshesTheImeWithoutMovingFocus
     dispatcher_->dispatch({});
     EXPECT_EQ(sink_.calls.size(), 2U);
 
-    commitFields({kFieldAlphaTag, kFieldBetaTag});
+    ChildList editableFields{makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("text", "sample"))};
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(editableFields)));
+    sink_.stateCalls.clear();
     dispatcher_->dispatch({});
 
     ASSERT_EQ(sink_.calls.size(), 3U);
     expectFocusFieldCall(sink_.calls.back(), kFieldAlphaTag);
+    EXPECT_EQ(sink_.stateCalls, (std::vector<std::string>{"focus", "surrounding sample", "flush"}));
     for (const auto& type : *recordedEventTypes_) {
         EXPECT_NE(type, "topFocus");
         EXPECT_NE(type, "topBlur");

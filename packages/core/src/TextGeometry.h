@@ -115,6 +115,12 @@ ParagraphMetrics measureParagraphMetrics(const facebook::react::AttributedString
  */
 TextSegments segmentText(const std::string& text);
 
+#ifdef RNL_ENABLE_TEXT_GEOMETRY
+constexpr auto kPlatformTextSegmenter = segmentText;
+#else
+constexpr auto kPlatformTextSegmenter = segmentUtf8CodePoints;
+#endif
+
 /**
  * How many paragraphs `layoutParagraph` has shaped in this process: every text measure and paint that was not
  * answered by a cache. Read by the resize-cost test of #42; relaxed, because it orders nothing.

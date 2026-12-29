@@ -367,14 +367,10 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
         dispatchPointerEvent(event);
     }
 
-    // After the frame's events rather than per event: one reconciliation, one state write and one set of change
-    // events per frame, whatever the compositor sent inside it.
-    textInputController_.synchronize();
-
-    // And after that, because the reconciliation is what moved the caret and rewrote the surrounding text this
-    // frame: the session is re-evaluated against what the frame ended with, and everything it owes the
-    // compositor leaves in one batch.
+    // focusField clears pending state, so report the field before publishing its surrounding text and caret.
+    // Flush after synchronization so the compositor receives the frame's final state in one batch.
     updateTextInput();
+    textInputController_.synchronize();
 
     if (textInputFocusSink_ != nullptr) {
         textInputFocusSink_->flushTextInput();

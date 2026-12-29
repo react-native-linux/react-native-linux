@@ -75,6 +75,12 @@ void TextInputSession::recordDeleteSurroundingText(uint32_t beforeLength, uint32
 }
 
 std::vector<InputEvent> TextInputSession::applyDone(uint32_t serial) {
+    if (!enabledField_.has_value()) {
+        composition_.discardPending();
+
+        return {};
+    }
+
     if (serial != commitRequestCount_) {
         // A `done` answering a commit we have already replaced: the composition it carries belongs to a state
         // that is gone — possibly a field that no longer holds the caret — and applying it would type the

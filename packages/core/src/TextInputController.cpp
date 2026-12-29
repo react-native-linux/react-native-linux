@@ -2,10 +2,7 @@
 
 #include "Clipboard.h"
 #include "ScrollPhysics.h"
-
-#ifdef RNL_ENABLE_TEXT_GEOMETRY
 #include "TextGeometry.h"
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -88,25 +85,22 @@ bool isPointInside(const facebook::react::Rect& box, facebook::react::Point poin
            point.y <= box.origin.y + box.size.height;
 }
 
-/**
- * ICU's boundaries when Skia is linked, and the code-point fallback when it is not. Without Skia every paragraph
- * already measures as zero, so a field has no geometry either way; what a caret still does correctly without it
- * is refuse to split a UTF-8 sequence.
- */
-TextSegmenter fieldSegmenter() {
-#ifdef RNL_ENABLE_TEXT_GEOMETRY
-    return segmentText;
-#else
-    return {};
-#endif
-}
-
 } // namespace
 
 TextInputController::TextInputController(std::shared_ptr<facebook::react::UIManager> uiManager,
                                          std::shared_ptr<LinuxMountingManager> mountingManager,
                                          facebook::react::SurfaceId surfaceId)
     : uiManager_(std::move(uiManager)), mountingManager_(std::move(mountingManager)), surfaceId_(surfaceId) {}
+
+void TextInputController::TextInputField::adoptShadowNode(const std::shared_ptr<const TextInputShadowNode>& node) {
+    shadowNode = node;
+    const TextInputProps& props = node->getConcreteProps();
+    editor.setSecure(props.secureTextEntry);
+
+    if (editor.isComposing() && !allowsEditing(props)) {
+        editor.applyPreedit("", 0, 0);
+    }
+}
 
 void TextInputController::setMountedFields(const std::vector<std::shared_ptr<const TextInputShadowNode>>& shadowNodes) {
     std::unordered_map<facebook::react::Tag, TextInputField> mounted;
@@ -118,12 +112,7 @@ void TextInputController::setMountedFields(const std::vector<std::shared_ptr<con
 
         if (existing != fields_.end()) {
             TextInputField& field = existing->second;
-            field.shadowNode = shadowNode;
-
-            if (field.editor.isComposing() && !allowsEditing(shadowNode->getConcreteProps())) {
-                field.editor.applyPreedit("", 0, 0);
-            }
-
+            field.adoptShadowNode(shadowNode);
             mounted.emplace(shadowNode->getTag(), std::move(field));
 
             continue;
@@ -134,8 +123,8 @@ void TextInputController::setMountedFields(const std::vector<std::shared_ptr<con
         const std::string reactTreeText = shadowNode->getStateData().reactTreeAttributedString.getString();
         TextInputField field;
 
-        field.shadowNode = shadowNode;
-        field.editor.setSegmenter(fieldSegmenter());
+        field.adoptShadowNode(shadowNode);
+        field.editor.setSegmenter(kPlatformTextSegmenter);
         field.editor.setText(reactTreeText);
         field.editor.setSelectionRange(reactTreeText.size(), reactTreeText.size());
         field.reactTreeText = reactTreeText;
@@ -472,7 +461,7 @@ void TextInputController::synchronize() {
             continue;
         }
 
-        entry.second.shadowNode = shadowNode;
+        entry.second.adoptShadowNode(shadowNode);
         reconcile(entry.second);
         publish(entry.second);
     }
@@ -583,7 +572,6 @@ void TextInputController::publish(TextInputField& field) {
 
     field.editor.setMaximumLength(props.maxLength);
     field.editor.setMultiline(props.multiline);
-    field.editor.setSecure(props.secureTextEntry);
 
     const std::string displayed = field.editor.displayText();
     const facebook::react::TextInputState& stateData = field.shadowNode->getStateData();
@@ -662,20 +650,22 @@ void TextInputController::publish(TextInputField& field) {
                                                    static_cast<float>(box.size.width), geometry.contentWidth);
         editorState.scrollOffsetX = field.scrollOffsetX;
     }
+#else
+    field.contentSize = field.shadowNode->getLayoutMetrics().frame.size;
+#endif
 
     if (isFocused && textInputFocusSink_ != nullptr && allowsEditing(props)) {
         const EditorModel::SurroundingText surrounding = field.editor.surroundingText();
 
         textInputFocusSink_->setSurroundingText(surrounding.text, static_cast<int32_t>(surrounding.cursorByte),
                                                 static_cast<int32_t>(surrounding.anchorByte));
+#ifdef RNL_ENABLE_TEXT_GEOMETRY
         textInputFocusSink_->setCursorRectangle(
             static_cast<int32_t>(box.origin.x + geometry.caret.origin.x - field.scrollOffsetX),
             static_cast<int32_t>(box.origin.y + geometry.caret.origin.y),
             static_cast<int32_t>(geometry.caret.size.width), static_cast<int32_t>(geometry.caret.size.height));
-    }
-#else
-    field.contentSize = field.shadowNode->getLayoutMetrics().frame.size;
 #endif
+    }
 
     mountingManager_->setEditorState(field.shadowNode->getTag(), editorState);
     emitEvents(field);

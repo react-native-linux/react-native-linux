@@ -273,11 +273,6 @@ public:
             return Step{.sessionEnter = true};
         }
 
-        if (token == "{DeleteSurrounding}") {
-            return Step{.events = {{.kind = react_native_linux::InputEventKind::ImeDeleteSurrounding,
-                                    .deleteBeforeLength = 1}}};
-        }
-
         const std::vector<react_native_linux::InputEvent> events = react_native_linux::parseKeySequence(token);
 
         if (events.size() == 1 && events[0].kind == react_native_linux::InputEventKind::ImePreedit) {

@@ -6369,13 +6369,12 @@ hands back. It is a separate class because it is the part that can be wrong in a
 session is a sequence of requests over time, and every bug in the list issue #340 is built from is a sequence,
 not a frame.
 
-**Enablement is re-evaluated, never latched.** The session is enabled when the surface has the compositor's
-keyboard focus **and** a `<TextInput>` holds the platform's focus, and it is disabled the moment either stops
-being true. `InputDispatcher` asks `TextInputController::focusedContentPurpose` at the end of every frame rather
-than only when focus moves, because the answer changes without focus moving — a "show password" toggle flips
-`secureTextEntry` on the field that already has the caret. A focusable node that is not a field disables the
-session rather than leaving it enabled, which is the candidate window that otherwise appears over ordinary
-interface elements.
+**Enablement is re-evaluated, never latched.** The session requires compositor keyboard focus and a focused,
+editable `<TextInput>`. Losing either disables it. Making the field read-only cancels composition and disables
+the session while preserving keyboard focus. `InputDispatcher` checks `TextInputController::focusedContentPurpose`
+each frame because props can change on the focused field. A "show password" toggle changes `secureTextEntry`
+without moving the caret. Focusing a non-field also disables the session, preventing candidate windows over
+ordinary interface elements.
 
 **The protocol has no reset request, so a field swap is `disable` then `enable`.** Each half carries its own
 `commit`, because they are two transactions: the first says everything you were told belongs to a field that no
@@ -6693,18 +6692,16 @@ implementation to keep in sync.
 
 ### secureTextEntry, and where the masking happens
 
-The buffer is never masked; the string that reaches a paragraph always is. `EditorModel::displayText` replaces
-each grapheme cluster with one U+2022, `displayOffsetForByte` and `byteForDisplayOffset` move offsets between the
-two, and the controller writes the **masked** string into `TextInputState`. So the paragraph the scene builds,
-the paragraph Yoga measures and the string the caret geometry is computed against are all bullets, and the value
-exists only in the editor and in the `onChange` payload React needs it in.
+The editor keeps the unmasked buffer. `EditorModel::displayText` replaces each grapheme cluster with U+2022.
+`displayOffsetForByte` and `byteForDisplayOffset` translate offsets. The controller publishes the masked string
+in `TextInputState`. Before that asynchronous update arrives, retained-scene masking protects drawn text and both
+automation tree dumps. Upstream Yoga measurement during that interval is tracked separately in #877.
 
-That is structural rather than conditional, and it is why every mounted field gets a buffer rather than only the
-focused one: `InputDispatcher` collects `TextInput` nodes in the same per-commit walk that collects focusables and
-hands them to the controller, so a field that is never focused still publishes its masked string on the first
-frame. The headless render paths dispatch one empty input frame before reading the scene for the same reason — a
-frame is not only what the compositor sent, it is also where fields publish. react-native-macos#423 is the bug
-this arrangement is shaped around.
+Every mounted field gets a buffer. `InputDispatcher` collects `TextInput` nodes in the same per-commit walk that
+collects focusables and hands them to the controller, so a field that is never focused still publishes its masked
+string on the first frame. The headless render paths dispatch one empty input frame before reading the scene for
+the same reason — a frame is not only what the compositor sent, it is also where fields publish.
+react-native-macos#423 is the bug this arrangement is shaped around.
 
 ### Caret and selection geometry
 

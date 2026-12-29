@@ -684,6 +684,13 @@ TEST(ParseKeySequenceTest, InjectsCompositionEventsFromTheirTokens) {
     ASSERT_EQ(commit.size(), 1U);
     EXPECT_EQ(commit[0].kind, InputEventKind::ImeCommit);
     EXPECT_EQ(commit[0].text, "\xE4\xBD\xA0");
+
+    const std::vector<InputEvent> deletion = parseKeySequence("{DeleteSurrounding}");
+
+    ASSERT_EQ(deletion.size(), 1U);
+    EXPECT_EQ(deletion[0].kind, InputEventKind::ImeDeleteSurrounding);
+    EXPECT_EQ(deletion[0].deleteBeforeLength, 1U);
+    EXPECT_EQ(deletion[0].deleteAfterLength, 0U);
 }
 
 TEST(ParseKeySequenceTest, IgnoresTokensItDoesNotRecogniseAndStopsAtAnUnclosedOne) {

@@ -319,6 +319,7 @@ constexpr std::string_view kShiftModifier = "Shift";
 constexpr std::string_view kAltModifier = "Alt";
 constexpr std::string_view kPreeditToken = "Preedit";
 constexpr std::string_view kCommitToken = "Commit";
+constexpr std::string_view kDeleteSurroundingToken = "DeleteSurrounding";
 constexpr unsigned char kTwoByteLeadValue = 0xC0;
 constexpr unsigned char kThreeByteLeadValue = 0xE0;
 constexpr unsigned char kFourByteLeadValue = 0xF0;
@@ -392,6 +393,11 @@ void appendKeyPress(std::vector<InputEvent>& events, const std::string& key, Inp
 }
 
 void appendToken(std::vector<InputEvent>& events, const std::string& token) {
+    if (token == kDeleteSurroundingToken) {
+        events.push_back(InputEvent{.kind = InputEventKind::ImeDeleteSurrounding, .deleteBeforeLength = 1});
+        return;
+    }
+
     const size_t payloadSeparator = token.find(kPayloadSeparator);
 
     if (payloadSeparator != std::string::npos) {

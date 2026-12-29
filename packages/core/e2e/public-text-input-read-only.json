@@ -17,6 +17,7 @@
     "public-text-input-read-only: multiline focus 1",
     "public-text-input-read-only: multiline change 1 MultiSingle",
     "public-text-input-read-only: multiline change 2 MultiSingleDraft",
+    "[rnl-ime] field blurred",
     "public-text-input-read-only: multiline change 3 MultiSingle",
     "public-text-input-read-only: multiline selection 0..11",
     "public-text-input-read-only: paste target focus",

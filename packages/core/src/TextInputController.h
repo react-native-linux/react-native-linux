@@ -67,12 +67,8 @@ public:
                         std::shared_ptr<LinuxMountingManager> mountingManager, facebook::react::SurfaceId surfaceId);
 
     /**
-     * The `<TextInput>` nodes of the committed tree, in mount order, refreshed once per commit.
-     *
-     * Every mounted field gets a buffer, not only the focused one, and that is what makes `secureTextEntry`
-     * structural rather than conditional: the masked string is published into the state on the first frame a
-     * field exists, so no paragraph is ever built from the buffer — react-native-macos#423 in a golden. A field
-     * whose node has left the tree loses its entry here and nowhere else.
+     * Refreshes the `<TextInput>` nodes once per commit in mount order. Each field keeps its buffer until
+     * its node leaves the tree.
      */
     void setMountedFields(const std::vector<std::shared_ptr<const TextInputShadowNode>>& shadowNodes);
 
@@ -162,6 +158,8 @@ private:
      * how far a single-line field has scrolled to keep the caret in view.
      */
     struct TextInputField {
+        void adoptShadowNode(const std::shared_ptr<const TextInputShadowNode>& node);
+
         std::shared_ptr<const TextInputShadowNode> shadowNode;
         EditorModel editor;
         std::string reactTreeText;

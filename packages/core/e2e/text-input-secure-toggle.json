@@ -9,9 +9,15 @@
     "type sample-pass",
     "await text-input-secure-toggle: typed sample-pass",
     "click 364 64",
+    "await text-input-secure-toggle: secure=false",
+    "click 364 64",
     "await text-input-secure-toggle: secure=true"
   ],
-  "expect": ["text-input-secure-toggle: typed sample-pass", "text-input-secure-toggle: secure=true"],
+  "expect": [
+    "text-input-secure-toggle: typed sample-pass",
+    "text-input-secure-toggle: secure=false",
+    "text-input-secure-toggle: secure=true"
+  ],
   "screenshot": {
     "golden": "text-input-secure-masked.png",
     "maxDifferentPixels": 1,

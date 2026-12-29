@@ -8,6 +8,7 @@ if (fabric === undefined) {
 const fieldHandle = { stateNode: { node: null } };
 const toggleHandle = { stateNode: { node: null } };
 
+let secure = true;
 let field = fabric.createNode(
   2,
   'TextInput',
@@ -24,6 +25,7 @@ let field = fabric.createNode(
     fontSize: 20,
     accessible: true,
     caretHidden: true,
+    secureTextEntry: secure,
   },
   fieldHandle,
 );
@@ -53,8 +55,6 @@ const commit = () => {
   fabric.appendChildToSet(children, toggle);
   fabric.completeRoot(surfaceId, children);
 };
-
-let secure = false;
 
 fabric.registerEventHandler((handle, type, payload) => {
   if (handle === fieldHandle && type === 'topFocus') {
