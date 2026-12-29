@@ -6,9 +6,9 @@
   "windowFlags": ["--no-decorations", "--app-id", "org.reactnative.linux.e2e.op-sqlite"],
   "steps": ["await op-sqlite: complete"],
   "expect": [
-    "op-sqlite: instance 1 read [] count 1",
+    "op-sqlite: read []",
     "[rnl-reload] reloaded",
-    "op-sqlite: instance 2 read [1] count 1"
+    "op-sqlite: read [1]"
   ],
-  "reject": ["op-sqlite: FAILED", "op-sqlite: instance 3"]
+  "reject": ["op-sqlite: FAILED"]
 }

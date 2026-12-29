@@ -23,42 +23,30 @@ const provePersistence = Effect.scoped(
 
     if (savedRows.length === 0) {
       yield* sql`INSERT INTO instances (instance) VALUES (1)`;
-
-      return { instance: 1, previous: [] };
     }
 
-    if (savedRows.length === 1 && savedRows[0]?.instance === 1) {
-      return { instance: 2, previous: [1] };
-    }
-
-    throw new Error(`unexpected persisted rows ${JSON.stringify(savedRows)}`);
+    return savedRows.map(({ instance }) => instance);
   }).pipe(Effect.provide(SqliteClient.layer({ filename: database }))),
 );
 
 const runPersistenceProof = async (): Promise<void> => {
-  let reloadStarted = false;
-
   try {
-    const { instance, previous } = await Effect.runPromise(provePersistence);
+    const savedInstances = await Effect.runPromise(provePersistence);
+    report(`read ${JSON.stringify(savedInstances)}`);
 
-    if (instance === 1 && previous.length === 0) {
-      report(`instance ${String(instance)} read [] count 1`);
+    if (savedInstances.length === 0) {
       TurboModuleRegistry.getEnforcing<DevSettingsSpec>("DevSettings").reload();
-      reloadStarted = true;
       return;
     }
 
-    if (instance !== 2 || previous.length !== 1 || previous[0] !== 1) {
-      throw new Error(`unexpected persisted rows ${JSON.stringify(previous)}`);
+    if (savedInstances.length !== 1 || savedInstances[0] !== 1) {
+      throw new Error(`unexpected persisted rows ${JSON.stringify(savedInstances)}`);
     }
 
-    report(`instance ${String(instance)} read ${JSON.stringify(previous)} count 1`);
+    report("complete");
   } catch (error: unknown) {
     report(`FAILED ${error instanceof Error ? error.message : String(error)}`);
-  } finally {
-    if (!reloadStarted) {
-      report("complete");
-    }
+    report("complete");
   }
 };
 
