@@ -1274,9 +1274,10 @@ response body, because Metro reports a build error as an HTTP 500 with the error
 per socket drives Boost.Beast. Plain `ws://` and Metro's `http://` default to port 80. Secure `wss://` and
 `https://` default to 443. Before the WebSocket upgrade, OpenSSL verifies the peer against the system trust
 store and Asio checks the certificate against the URL's host name or IP address. DNS names also go in SNI.
-The TCP deadline stays active through TLS negotiation. Beast then times the opening and closing WebSocket
-handshakes. Upstream's cxx client instead defaults to port 0, can block forever on an unanswered close and
-only logs a server-initiated close.
+The TCP deadline stays active through TLS negotiation. Beast times the WebSocket upgrade and a client-initiated
+close. A peer's close frame starts a separate deadline covering TLS shutdown and TCP teardown.
+Upstream's cxx client instead defaults to port 0, can block forever on an unanswered close and only logs a
+server-initiated close.
 
 `BeastWebSocketClientTest` covers the loopback protocol and teardown. `SecureWebSocketTest` uses the OpenSSL
 CLI to create a temporary localhost certificate. Only the test process trusts it through `SSL_CERT_FILE`.

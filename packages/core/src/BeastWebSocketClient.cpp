@@ -81,6 +81,7 @@ void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& o
             [this](const boost::system::error_code& error,
                    const boost::asio::ip::tcp::resolver::results_type& results) { onResolved(error, results); });
         ioContext_.run();
+        tcp_.close();
     });
 }
 
@@ -100,9 +101,8 @@ void BeastWebSocketClient::prepareTls() {
 }
 
 void BeastWebSocketClient::close(const std::string& reason) {
-    reportClosed(reason);
-
-    boost::asio::post(ioContext_, [this]() {
+    boost::asio::post(ioContext_, [this, reason]() {
+        reportClosed(reason);
         resolver_.cancel();
 
         if (isOpen_) {
@@ -120,6 +120,7 @@ void BeastWebSocketClient::close(const std::string& reason) {
     if (ioThread_.joinable()) {
         ioThread_.join();
     }
+    reportClosed(reason);
 }
 
 void BeastWebSocketClient::send(const std::string& message) {
@@ -140,8 +141,8 @@ void BeastWebSocketClient::ping() {
 
 void BeastWebSocketClient::onResolved(const boost::system::error_code& error,
                                       const boost::asio::ip::tcp::resolver::results_type& results) {
-    if (error) {
-        onConnect_(false, error.message());
+    if (hasReportedClose_ || error) {
+        onConnect_(false, hasReportedClose_ ? "WebSocket closed" : error.message());
         return;
     }
 
@@ -172,8 +173,22 @@ void BeastWebSocketClient::startWebSocketHandshake(const boost::system::error_co
     }
 
     tcp_.expires_never();
+    // Beast's read path starts peer-initiated teardown without arming its close timer.
+    // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/read.hpp#L658-L697
+    const auto onControl = [this](websocket::frame_type type, boost::beast::string_view) {
+        if (type == websocket::frame_type::close) {
+            isOpen_ = false;
+            peerCloseTimer_.expires_after(handshakeTimeout_);
+            peerCloseTimer_.async_wait([this](const boost::system::error_code& timerError) {
+                if (!timerError) {
+                    tcp_.close();
+                }
+            });
+        }
+    };
     std::visit(
-        [this](auto& stream) {
+        [this, &onControl](auto& stream) {
+            stream.control_callback(onControl);
             stream.set_option(websocket::stream_base::timeout{
                 .handshake_timeout = handshakeTimeout_,
                 .idle_timeout = websocket::stream_base::none(),
@@ -186,7 +201,7 @@ void BeastWebSocketClient::startWebSocketHandshake(const boost::system::error_co
 }
 
 void BeastWebSocketClient::onHandshake(const boost::system::error_code& error) {
-    if (error) {
+    if (hasReportedClose_ || error) {
         // A failed handshake completes without cancelling the timer Beast armed for it, which then holds the I/O
         // thread until `handshakeTimeout`; turning both timeouts off is Beast's way to cancel it.
         // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/handshake.hpp#L172-L182
@@ -199,7 +214,7 @@ void BeastWebSocketClient::onHandshake(const boost::system::error_code& error) {
                 });
             },
             stream_);
-        onConnect_(false, error.message());
+        onConnect_(false, hasReportedClose_ ? "WebSocket closed" : error.message());
         return;
     }
 
@@ -212,6 +227,7 @@ void BeastWebSocketClient::onHandshake(const boost::system::error_code& error) {
 void BeastWebSocketClient::readNext() {
     auto onRead = [this](const boost::system::error_code& error, std::size_t) {
         if (error) {
+            peerCloseTimer_.cancel();
             isOpen_ = false;
             reportClosed(error.message());
             return;
@@ -246,7 +262,7 @@ void BeastWebSocketClient::writeNext() {
 }
 
 void BeastWebSocketClient::reportClosed(const std::string& reason) {
-    if (!hasReportedClose_.exchange(true)) {
+    if (!std::exchange(hasReportedClose_, true)) {
         onClosed_(reason);
     }
 }

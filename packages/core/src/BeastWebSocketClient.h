@@ -1,9 +1,9 @@
 #pragma once
 
-#include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ssl/stream.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/core/tcp_stream.hpp>
 #include <boost/beast/websocket/stream.hpp>
@@ -41,8 +41,8 @@ std::optional<WebSocketEndpoint> parseWebSocketUrl(const std::string& url);
  * the closed callback exactly once.
  *
  * Threading contract: the owner sets callbacks before connecting and closes from outside the I/O thread.
- * Only that thread touches the socket. An explicit close reports on the caller before joining the I/O thread.
- * The destructor closes, so no callback runs after it returns.
+ * The I/O thread owns the socket and serializes open and close notifications. If it has already stopped,
+ * the caller reports the close after joining. The destructor closes, so no callback runs after it returns.
  */
 class BeastWebSocketClient final : public facebook::react::IWebSocketClient {
 public:
@@ -83,12 +83,13 @@ private:
     using PlainStream = boost::beast::websocket::stream<boost::beast::tcp_stream&>;
     using SecureStream = boost::beast::websocket::stream<boost::asio::ssl::stream<boost::beast::tcp_stream&>>;
     boost::beast::tcp_stream tcp_{ioContext_};
+    boost::asio::steady_timer peerCloseTimer_{ioContext_};
     std::variant<PlainStream, SecureStream> stream_{std::in_place_type<PlainStream>, tcp_};
     boost::beast::flat_buffer readBuffer_;
     std::deque<std::string> pendingWrites_;
     bool isOpen_{false};
     bool isWriting_{false};
-    std::atomic<bool> hasReportedClose_{false};
+    bool hasReportedClose_{false};
     std::thread ioThread_;
 };
 
