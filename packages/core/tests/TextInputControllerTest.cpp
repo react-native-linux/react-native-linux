@@ -1,5 +1,6 @@
 #include "TextInputController.h"
 
+#include "Clipboard.h"
 #include "ShadowTreeTestSupport.h"
 
 #include <algorithm>
@@ -20,10 +21,13 @@ using facebook::react::ShadowNodeFragment;
 using facebook::react::ShadowTree;
 using facebook::react::ShadowTreeCommitOptions;
 using facebook::react::Tag;
+using react_native_linux::clipboardText;
 using react_native_linux::InputEvent;
 using react_native_linux::InputEventKind;
 using react_native_linux::InputModifiers;
 using react_native_linux::isScrollableField;
+using react_native_linux::setClipboardText;
+using react_native_linux::takeClipboardPublish;
 using react_native_linux::TextInputController;
 using react_native_linux::TextInputFieldFixture;
 using react_native_linux::TextInputKeyResult;
@@ -49,6 +53,12 @@ protected:
     TextInputController makeController() { return TextInputController(uiManager_, mountingManager_, kSurfaceId); }
 
     void commitTextInput(folly::dynamic extraProps) {
+        controller_ = std::make_unique<TextInputController>(uiManager_, mountingManager_, kSurfaceId);
+        updateTextInput(std::move(extraProps));
+        controller_->setFocusedNode(mountedField_);
+    }
+
+    void updateTextInput(folly::dynamic extraProps) {
         extraProps["width"] = 200;
         extraProps["height"] = 40;
 
@@ -64,10 +74,7 @@ protected:
             commitOptions);
 
         mountedField_ = newestFieldNode();
-
-        controller_ = std::make_unique<TextInputController>(uiManager_, mountingManager_, kSurfaceId);
         controller_->setMountedFields({mountedField_});
-        controller_->setFocusedNode(mountedField_);
     }
 
     std::shared_ptr<const TextInputShadowNode> newestFieldNode() {
@@ -111,6 +118,32 @@ protected:
 
     size_t countRecorded(const std::string& type) const {
         return static_cast<size_t>(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), type));
+    }
+
+    void expectCopyAndCutBlocked() {
+        for (const auto* shortcut : {"c", "x"}) {
+            SCOPED_TRACE(shortcut);
+            for (const bool pending : {false, true}) {
+                setClipboardText("earlier");
+                if (!pending) {
+                    takeClipboardPublish();
+                }
+                recordedEventTypes_->clear();
+
+                EXPECT_EQ(controller_->handleKey(key(shortcut, {.control = true})), TextInputKeyResult::Consumed);
+                controller_->publishPendingChange();
+
+                EXPECT_EQ(clipboardText(), "earlier");
+                EXPECT_EQ(takeClipboardPublish(), pending);
+                EXPECT_EQ(countRecorded(kChangeEvent), 0U);
+                EXPECT_EQ(countRecorded(kSelectionChangeEvent), 0U);
+            }
+        }
+
+        updateTextInput(folly::dynamic::object());
+        controller_->handleKey(key("c", {.control = true}));
+        EXPECT_EQ(clipboardText(), "amp");
+        EXPECT_TRUE(takeClipboardPublish());
     }
 
     std::unique_ptr<TextInputController> controller_;
@@ -245,6 +278,56 @@ TEST_F(TextInputControllerTest, TheShortcutKeysReachTheEditorAndCtrlZIsDeliberat
 
     // No undo stack yet: Ctrl+Z is left for the application rather than swallowed into a no-op.
     EXPECT_EQ(controller_->handleKey(key("z", control)), TextInputKeyResult::Ignored);
+}
+
+TEST_F(TextInputControllerTest, SecureFieldsBlockCopyAndCutEvenWhenReadOnly) {
+    for (const bool readOnly : {false, true}) {
+        SCOPED_TRACE(readOnly);
+        commitTextInput(folly::dynamic::object("secureTextEntry", true)("readOnly", readOnly));
+        setTextAndSelection(folly::dynamic::array(0, "sample", 1, 4));
+        expectCopyAndCutBlocked();
+    }
+}
+
+TEST_F(TextInputControllerTest, EnablingSecureEntryWhileFocusedImmediatelyBlocksCopyAndCut) {
+    commitTextInput(folly::dynamic::object());
+    setTextAndSelection(folly::dynamic::array(0, "sample", 1, 4));
+    updateTextInput(folly::dynamic::object("secureTextEntry", true));
+    expectCopyAndCutBlocked();
+}
+
+TEST_F(TextInputControllerTest, SecurePasteReplacesTheSelectionAndOrdinaryCopyAndCutStillWork) {
+    commitTextInput(folly::dynamic::object("secureTextEntry", true));
+    setTextAndSelection(folly::dynamic::array(0, "abc", 1, 2));
+    setClipboardText("paste");
+    takeClipboardPublish();
+    const InputModifiers control{.control = true};
+    controller_->handleKey(key("v", control));
+    controller_->publishPendingChange();
+    EXPECT_EQ(countRecorded(kChangeEvent), 1U);
+
+    updateTextInput(folly::dynamic::object());
+    controller_->handleKey(key("a", control));
+    controller_->handleKey(key("c", control));
+    EXPECT_EQ(clipboardText(), "apastec");
+    EXPECT_TRUE(takeClipboardPublish());
+
+    updateTextInput(folly::dynamic::object("readOnly", true));
+    controller_->handleKey(key("x", control));
+    controller_->publishPendingChange();
+    EXPECT_TRUE(takeClipboardPublish());
+    EXPECT_EQ(countRecorded(kChangeEvent), 1U);
+
+    updateTextInput(folly::dynamic::object());
+    controller_->handleKey(key("x", control));
+    controller_->publishPendingChange();
+    EXPECT_EQ(clipboardText(), "apastec");
+    EXPECT_TRUE(takeClipboardPublish());
+    EXPECT_EQ(countRecorded(kChangeEvent), 2U);
+    controller_->handleKey(key("a", control));
+    controller_->handleKey(key("c", control));
+    EXPECT_EQ(clipboardText(), "");
+    EXPECT_TRUE(takeClipboardPublish());
 }
 
 /**
