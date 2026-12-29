@@ -350,8 +350,8 @@ protected:
         const auto props =
             stateFieldDescriptor_.cloneProps(facebook::react::PropsParserContext{kSurfaceId, *contextContainer_},
                                              node->getProps(), facebook::react::RawProps{std::move(rawProps)});
-        react_native_linux::commitChildren(
-            *shadowTree_, std::make_shared<const ChildList>(ChildList{node->clone({.props = props})}));
+        react_native_linux::commitChildren(*shadowTree_,
+                                           std::make_shared<const ChildList>(ChildList{node->clone({.props = props})}));
     }
 
     std::vector<facebook::react::StateUpdate> takeStateWrites() {
@@ -369,8 +369,9 @@ private:
                     stateWrites_.push_back(update);
                 }
             });
-    react_native_linux::TextInputComponentDescriptor stateFieldDescriptor_{facebook::react::ComponentDescriptorParameters{
-        .eventDispatcher = stateDispatcher_, .contextContainer = contextContainer_, .flavor = nullptr}};
+    react_native_linux::TextInputComponentDescriptor stateFieldDescriptor_{
+        facebook::react::ComponentDescriptorParameters{
+            .eventDispatcher = stateDispatcher_, .contextContainer = contextContainer_, .flavor = nullptr}};
 };
 
 TEST_F(StateRecordingTextInputControllerTest, TogglingSecureEntryWithoutEditingRefreshesThePublishedTextOnce) {

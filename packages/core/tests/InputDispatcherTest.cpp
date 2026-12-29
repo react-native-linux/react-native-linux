@@ -131,13 +131,14 @@ protected:
             makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("text", "sample"));
         react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{initialField}));
         const auto field = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
-        const auto updatedProps = fieldDescriptor_.cloneProps(
-            PropsParserContext{kSurfaceId, *contextContainer_}, field->getProps(), RawProps{std::move(props)});
+        const auto updatedProps = fieldDescriptor_.cloneProps(PropsParserContext{kSurfaceId, *contextContainer_},
+                                                              field->getProps(), RawProps{std::move(props)});
         const auto updatedField = field->clone({.props = updatedProps});
 
         sink_.stateCalls.clear();
         sink_.onNextFocus = [this, updatedField]() {
-            react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{updatedField}));
+            react_native_linux::commitChildren(*shadowTree_,
+                                               std::make_shared<const ChildList>(ChildList{updatedField}));
         };
         dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab"}});
     }
@@ -303,10 +304,9 @@ protected:
         TextInputFieldFixture::SetUp();
 
         react_native_linux::commitChildren(
-            *shadowTree_,
-            std::make_shared<const ChildList>(ChildList{
-                makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("text", "sample")),
-                makeField(kFieldBetaTag, folly::dynamic::object("accessible", true))}));
+            *shadowTree_, std::make_shared<const ChildList>(ChildList{
+                              makeField(kFieldAlphaTag, folly::dynamic::object("accessible", true)("text", "sample")),
+                              makeField(kFieldBetaTag, folly::dynamic::object("accessible", true))}));
 
         dispatcher_ = std::make_unique<InputDispatcher>(uiManager_, mountingManager_, kSurfaceId);
         dispatcher_->setTextInputFocusSink(&sink_);
@@ -320,7 +320,8 @@ protected:
         recordedEventTypes_->clear();
         sink_.session.recordPreeditString("draft", 5, 5);
         dispatcher_->dispatch(sink_.session.applyDone());
-        ASSERT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topChange"), kPreeditEventCount);
+        ASSERT_EQ(std::count(recordedEventTypes_->begin(), recordedEventTypes_->end(), "topChange"),
+                  kPreeditEventCount);
     }
 
     void TearDown() override {
@@ -331,8 +332,8 @@ protected:
     void makeReadOnly(folly::dynamic props = folly::dynamic::object()) {
         props["editable"] = false;
         ChildList fields = shadowTree_->getCurrentRevision().rootShadowNode->getChildren();
-        const auto updatedProps = fieldDescriptor_.cloneProps(
-            PropsParserContext{kSurfaceId, *contextContainer_}, fields.front()->getProps(), RawProps{std::move(props)});
+        const auto updatedProps = fieldDescriptor_.cloneProps(PropsParserContext{kSurfaceId, *contextContainer_},
+                                                              fields.front()->getProps(), RawProps{std::move(props)});
         fields.front() = fields.front()->clone({.props = updatedProps});
         react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(fields)));
 
@@ -348,8 +349,9 @@ protected:
         dispatcher_->dispatch(teardownEvents);
 
         react_native_linux::setClipboardText("sentinel");
-        dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "a", .modifiers = {.control = true}},
-                               InputEvent{.kind = InputEventKind::KeyPress, .key = "c", .modifiers = {.control = true}}});
+        dispatcher_->dispatch(
+            {InputEvent{.kind = InputEventKind::KeyPress, .key = "a", .modifiers = {.control = true}},
+             InputEvent{.kind = InputEventKind::KeyPress, .key = "c", .modifiers = {.control = true}}});
         EXPECT_EQ(react_native_linux::clipboardText(), expectedText.empty() ? "sentinel" : expectedText);
 
         dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab"}});
