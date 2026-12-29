@@ -1283,9 +1283,9 @@ After DNS resolution, one deadline covers the TCP connection, TLS negotiation an
 client ignores overlapping pings. A separate close deadline starts when the client requests a close or
 receives a close frame, whichever comes first. A terminal read closes TCP and cancels the deadline so a
 half-closed peer cannot leave a write pending. If the deadline expires, the client reports the close, closes
-TCP and stops the event loop. The I/O thread then cancels outstanding operations and polls for completions
-until no work remains. A queued read can start waiting on a Beast lock during a poll, so the next pass
-cancels it. Only then does the thread release queued messages, the TLS session and the trust store.
+TCP and stops the event loop. The I/O thread restarts the loop and polls for queued completions. A queued
+read can start waiting on a Beast lock during a poll, so the thread cancels any remaining operations and
+polls again until no work remains. It then releases queued messages, the TLS session and the trust store.
 
 Upstream's cxx client instead defaults to port 0, can block forever on an unanswered close and only logs a
 server-initiated close.

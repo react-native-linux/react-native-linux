@@ -95,18 +95,19 @@ void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& o
         ioContext_.run();
         tcp_.close();
 
-        // A buffered control frame can post a read that parks on Beast's write lock after cancellation.
-        // Polling runs those continuations. Only a stopped context after restart has no work left.
+        // A buffered control frame can post a read that parks on Beast's write lock. Poll before
+        // cancelling so that queued operations reach their locks, then drain their completions.
         // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/read.hpp#L359-L372
         // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/read.hpp#L629-L642
-        do {
+        ioContext_.restart();
+        ioContext_.poll();
+        while (!ioContext_.stopped()) {
             cancelPing_.emit(boost::asio::cancellation_type::terminal);
             cancelWrite_.emit(boost::asio::cancellation_type::terminal);
             cancelClose_.emit(boost::asio::cancellation_type::terminal);
             cancelRead_.emit(boost::asio::cancellation_type::terminal);
-            ioContext_.restart();
             ioContext_.poll();
-        } while (!ioContext_.stopped());
+        }
 
         pendingWrites_.clear();
         stream_.emplace<PlainStream>(tcp_);

@@ -456,6 +456,8 @@ TEST(BeastWebSocketClientTest, ClosingAClientThatNeverConnectedReportsTheCloseOn
 
 TEST(BeastWebSocketClientTest, AnEmptyHostIsInvalid) { EXPECT_FALSE(parseWebSocketUrl("ws:///path").has_value()); }
 
+TEST(BeastWebSocketClientTest, APortAbove65535IsInvalid) { EXPECT_FALSE(parseWebSocketUrl("wss://localhost:65536")); }
+
 TEST(BeastWebSocketClientTest, ALeadingDotCannotSelectAllSubdomains) {
     EXPECT_FALSE(parseWebSocketUrl("wss://.example.org/"));
     EXPECT_TRUE(parseWebSocketUrl("wss://example.org./"));
