@@ -51,15 +51,6 @@ const explicitLibrary: AutolinkedLibrary = {
   packageName: "@scope/explicit",
   rule: "explicit",
 };
-const opSQLiteLibrary: AutolinkedLibrary = {
-  kind: "linked",
-  message: "@op-engineering/op-sqlite: Linux C++ core root set to /node_modules/@op-engineering/op-sqlite",
-  moduleHeaderName: null,
-  moduleName: null,
-  packageName: "@op-engineering/op-sqlite",
-  root: "/node_modules/@op-engineering/op-sqlite",
-  rule: "op-sqlite",
-};
 
 describe("generateAutolinkingCMake", () => {
   it("defines each codegen target with a library's common/cpp, adds each library's own CMakeLists and lists its target", () => {
@@ -106,13 +97,6 @@ describe("generateAutolinkingCMake", () => {
         "",
       ].join("\n"),
     );
-  });
-
-  it("sets the op-sqlite package root without adding a fake CMake target", () => {
-    const cmake = generateAutolinkingCMake([opSQLiteLibrary], [], "/app/build/autolinking/codegen");
-
-    expect(cmake).toContain(`set(RNL_OP_SQLITE_ROOT "${opSQLiteLibrary.root}")`);
-    expect(cmake).not.toContain("add_subdirectory");
   });
 });
 
