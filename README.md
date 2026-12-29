@@ -1,7 +1,7 @@
 # react-native-linux
 
 React Native for desktop Linux. **Pre-alpha · source builds only · x86-64 Linux.**
-The platform pins [React Native 0.88.1](package.json) and uses the New Architecture with Hermes and Fabric.
+The platform pins [React Native 0.88.2](package.json) and uses the New Architecture with Hermes and Fabric.
 Skia draws the window directly on Wayland.
 
 [Run the sample](#run-the-sample) · [Create an app](packages/template/README.md) ·

@@ -41,7 +41,7 @@
     "vendor:skia": "bun ../../scripts/vendor-skia.ts"
   },
   "dependencies": {
-    "@react-native/normalize-colors": "0.88.1"
+    "@react-native/normalize-colors": "0.88.2"
   },
   "devDependencies": {
     "@formatjs/intl-displaynames": "6.8.13",
@@ -58,7 +58,7 @@
   "peerDependencies": {
     "expo-modules-core": "*",
     "react": "*",
-    "react-native": "0.88.1"
+    "react-native": "0.88.2"
   },
   "peerDependenciesMeta": {
     "expo-modules-core": {

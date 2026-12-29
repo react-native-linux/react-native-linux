@@ -128,6 +128,7 @@ add_executable(rnl_core_hermes_tests
     AppStateModuleTest.cpp
     LinuxUISchedulerTest.cpp
     ReanimatedModuleTest.cpp
+    RuntimeSchedulerErrorTest.cpp
     SafeAreaContextTest.cpp
     SQLiteModuleTest.cpp
     StatusBarManagerModuleTest.cpp

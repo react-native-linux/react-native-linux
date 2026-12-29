@@ -1,7 +1,7 @@
 {
   "includePatterns": ["src-linux/**", "index.ts"],
   "excludePatterns": ["**/*.spec.ts"],
-  "baseVersion": "0.88.1",
+  "baseVersion": "0.88.2",
   "overrides": [
     {
       "type": "platform",

@@ -12,7 +12,7 @@ namespace {
 enum class UpstreamSuiteLinkage { Linked, Excluded };
 
 /**
- * One vendored `tests/` directory: its expected file list at v0.88.1, whether any file from it compiles into
+ * One vendored `tests/` directory: its expected file list at v0.88.2, whether any file from it compiles into
  * `rnl_core_tests` or `rnl_core_hermes_tests` today, and — when it does not, or does only in part — the
  * reviewed reason, mirroring the comment that states the same reason in packages/core/tests/CMakeLists.txt or
  * packages/core/tests/hermes/CMakeLists.txt. `exclusionReason` is documentation
@@ -36,9 +36,9 @@ namespace {
  * into `rnl_core_tests` (#132, #211, #227) or `rnl_core_hermes_tests` (#228) and the 13 this table is what
  * makes reviewed rather than invisible.
  * An upstream add or remove of a directory or a file in one fails this test, and #58's bump ritual reads this
- * file, not a memory of which directories exist. Upstream v0.88.1.
+ * file, not a memory of which directories exist. Upstream v0.88.2.
  */
-TEST(UpstreamTestDriftOracleTest, VendoredTestsDirectoriesMatchTheV0881FileLists) {
+TEST(UpstreamTestDriftOracleTest, VendoredTestsDirectoriesMatchTheV0882FileLists) {
     const std::filesystem::path reactCommonRoot{RNL_UPSTREAM_REACT_COMMON_DIR};
     const std::filesystem::path vendorRoot = reactCommonRoot.parent_path();
 
