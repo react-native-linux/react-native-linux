@@ -1,0 +1,127 @@
+#include "SvgContent.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <iostream>
+#include <mutex>
+#include <unordered_set>
+
+namespace react_native_linux {
+
+void warnSvg(std::string_view feature) {
+    static std::mutex mutex;
+    static std::unordered_set<std::string> reported;
+    const std::lock_guard lock(mutex);
+    if (reported.emplace(feature).second) {
+        std::cerr << "react-native-svg: unsupported " << feature << '\n';
+    }
+}
+
+float svgLength(const folly::dynamic& value, float reference) {
+    float length = 0;
+    if (value.isNumber()) {
+        length = static_cast<float>(value.asDouble());
+    } else if (value.isString()) {
+        std::string_view text(value.getString());
+        if (text.ends_with('%')) {
+            reference /= 100;
+            text.remove_suffix(1);
+        } else {
+            reference = 1;
+            if (text.ends_with("px")) {
+                text.remove_suffix(2);
+            }
+        }
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), length);
+        if (error != std::errc{} || end != text.data() + text.size()) {
+            warnSvg("length");
+            return 0;
+        }
+        length *= reference;
+    }
+    return std::isfinite(length) ? length : 0;
+}
+
+std::optional<uint32_t> svgColor(const folly::dynamic& value, std::string_view property) {
+    if (value.isNull()) {
+        return 0;
+    }
+    const auto* payload = &value;
+    if (value.isObject()) {
+        const auto type = value.getDefault("type", -1);
+        if (type == 2) {
+            return std::nullopt;
+        }
+        if (type == 1 || type == 3 || type == 4) {
+            warnSvg(std::string(property) + (type == 1 ? " brushRef" : type == 3 ? " context-fill" : " context-stroke"));
+            return 0;
+        }
+        payload = type == 0 ? value.get_ptr("payload") : nullptr;
+    }
+    if (payload && payload->isNumber()) {
+        const auto color = payload->asDouble();
+        if (color >= INT32_MIN && color <= UINT32_MAX) {
+            return static_cast<uint32_t>(static_cast<int64_t>(color));
+        }
+    }
+    warnSvg(property);
+    return 0;
+}
+
+SvgStyle svgStyle(const SvgNode& node, SvgStyle inherited) {
+    const auto& style = node.style;
+    if (style.color) {
+        inherited.color = style.color;
+    }
+    for (const auto& name : node.propList) {
+        if (name == "fill") {
+            inherited.fill = style.fill;
+        } else if (name == "stroke") {
+            inherited.stroke = style.stroke;
+        } else if (name == "fillOpacity") {
+            inherited.fillOpacity = style.fillOpacity;
+        } else if (name == "strokeOpacity") {
+            inherited.strokeOpacity = style.strokeOpacity;
+        } else if (name == "fillRule") {
+            inherited.fillRule = style.fillRule;
+        } else if (name == "strokeWidth") {
+            inherited.strokeWidth = style.strokeWidth;
+        } else if (name == "strokeLinecap") {
+            inherited.strokeLinecap = style.strokeLinecap;
+        } else if (name == "strokeLinejoin") {
+            inherited.strokeLinejoin = style.strokeLinejoin;
+        } else if (name == "strokeDasharray") {
+            inherited.strokeDasharray = style.strokeDasharray;
+        } else if (name == "strokeDashoffset") {
+            inherited.strokeDashoffset = style.strokeDashoffset;
+        } else if (name == "strokeMiterlimit") {
+            inherited.strokeMiterlimit = style.strokeMiterlimit;
+        }
+    }
+    return inherited;
+}
+
+SvgViewport svgViewport(const SvgNode& root, float width, float height) {
+    if (root.align.empty()) {
+        return {1, 1, 0, 0};
+    }
+    const float boxWidth = svgLength(root.width, width);
+    const float boxHeight = svgLength(root.height, height);
+    if (boxWidth <= 0 || boxHeight <= 0) {
+        return {};
+    }
+    float horizontal = width / boxWidth;
+    float vertical = height / boxHeight;
+    if (root.align != "none" && root.meetOrSlice != 2) {
+        horizontal = vertical = root.meetOrSlice == 1 ? std::max(horizontal, vertical) : std::min(horizontal, vertical);
+    }
+    const auto offset = [](std::string_view align, float extra) {
+        return align.starts_with("Mid") ? extra / 2 : align.starts_with("Max") ? extra : 0.0F;
+    };
+    const std::string_view align(root.align);
+    return {horizontal, vertical, offset(align.substr(1), width - boxWidth * horizontal) - svgLength(root.x, width) * horizontal,
+            offset(align.substr(std::min<size_t>(5, align.size())), height - boxHeight * vertical) - svgLength(root.y, height) * vertical};
+}
+
+} // namespace react_native_linux

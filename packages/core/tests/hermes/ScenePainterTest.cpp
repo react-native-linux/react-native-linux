@@ -1,5 +1,7 @@
 #include "ScenePainter.h"
 
+#include "SvgContent.h"
+#include "SvgPainter.h"
 #include "TextGeometry.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkImageInfo.h"
@@ -12,7 +14,9 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace react_native_linux {
 namespace {
@@ -150,6 +154,41 @@ TEST(ScenePainterTest, RepaintsDamageUnionAndPreservesPixelsOutsideIt) {
     ASSERT_TRUE(surface->peekPixels(&pixels));
     EXPECT_EQ(pixels.getColor(6, 7), kSceneBackgroundColor);
     EXPECT_EQ(pixels.getColor(40, 16), kSceneBackgroundColor);
+}
+
+TEST(ScenePainterTest, SvgRejectsMalformedPathsAndClipsTransformedGroupsAtTheViewport) {
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(32, 32));
+    ASSERT_NE(surface, nullptr);
+    auto& canvas = *surface->getCanvas();
+    canvas.clear(SK_ColorWHITE);
+    auto path = std::make_shared<SvgNode>();
+    path->component = "RNSVGPath";
+    auto group = std::make_shared<SvgNode>();
+    group->component = "RNSVGGroup";
+    group->children = {path, path};
+    group->opacity = 0.5F;
+    group->matrix = {1, 0, 0, 1, 2, 0};
+    SvgNode root;
+    root.isRoot = true;
+    root.children = {group};
+    const facebook::react::Rect frame{{4, 4}, {12, 12}};
+    for (const auto& data : std::vector<std::string>{"", "M0 0 L20 0 L20 20 Z invalid", "M0 0 L20 0 L20 20 Z L",
+                                                     std::string("M0 0 H20 V20 H0 Z") + '\0' + "L"}) {
+        path->path = data;
+        paintSvg(canvas, root, frame);
+    }
+    SkPixmap pixels;
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    EXPECT_EQ(pixels.getColor(10, 6), SK_ColorWHITE);
+
+    path->path = "m0 0 h20 a1 1 0 0 1 1 1 v20 h-21 z";
+    paintSvg(canvas, root, frame);
+    EXPECT_EQ(pixels.getColor(5, 6), SK_ColorWHITE);
+    EXPECT_NEAR(SkColorGetR(pixels.getColor(6, 6)), 128, 1);
+    EXPECT_NEAR(SkColorGetR(pixels.getColor(15, 15)), 128, 1);
+    EXPECT_EQ(pixels.getColor(16, 15), SK_ColorWHITE);
+    EXPECT_EQ(pixels.getColor(15, 16), SK_ColorWHITE);
+    EXPECT_EQ(canvas.getSaveCount(), 1);
 }
 
 } // namespace
