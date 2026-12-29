@@ -11,7 +11,6 @@
 #include <gtest/gtest.h>
 #include <hermes/hermes.h>
 #include <jsi/instrumentation.h>
-#include <jsi/jsi.h>
 #include <memory>
 #include <string>
 #include <thread>
