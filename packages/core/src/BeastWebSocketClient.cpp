@@ -2,18 +2,28 @@
 
 #include <algorithm>
 #include <boost/asio/bind_cancellation_slot.hpp>
+#include <boost/asio/cancellation_signal.hpp>
 #include <boost/asio/connect.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/ssl/host_name_verification.hpp>
+#include <boost/asio/ssl/stream.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/beast/core/buffers_to_string.hpp>
+#include <boost/beast/core/flat_buffer.hpp>
+#include <boost/beast/core/tcp_stream.hpp>
 #include <boost/beast/websocket.hpp>
 #include <boost/beast/websocket/ssl.hpp>
 #include <cstddef>
+#include <deque>
 #include <folly/Uri.h>
 #include <openssl/ssl.h>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
+#include <variant>
 
 namespace react_native_linux {
 
@@ -52,21 +62,74 @@ std::optional<WebSocketEndpoint> parseWebSocketUrl(const std::string& url) {
     };
 }
 
-BeastWebSocketClient::BeastWebSocketClient(std::chrono::milliseconds handshakeTimeout)
+class BeastWebSocketClient::Connection final {
+public:
+    explicit Connection(std::chrono::milliseconds handshakeTimeout);
+    Connection(const Connection&) = delete;
+    Connection(Connection&&) = delete;
+    Connection& operator=(const Connection&) = delete;
+    Connection& operator=(Connection&&) = delete;
+    ~Connection();
+
+    void setOnClosedCallback(OnClosedCallback&& callback) noexcept;
+    void setOnMessageCallback(OnMessageCallback&& callback) noexcept;
+    void connect(const std::string& url, OnConnectCallback&& onConnect);
+    void close(const std::string& reason);
+    void send(const std::string& message);
+    void ping();
+
+private:
+    void prepareTls();
+    bool beginClose();
+    void onResolved(const boost::system::error_code& error,
+                    const boost::asio::ip::tcp::resolver::results_type& results);
+    void onConnected(const boost::system::error_code& error);
+    void startWebSocketHandshake(const boost::system::error_code& error);
+    void onHandshake(const boost::system::error_code& error);
+    void readNext();
+    void writeNext();
+    void reportClosed(const std::string& reason);
+
+    std::chrono::milliseconds handshakeTimeout_;
+    OnConnectCallback onConnect_;
+    OnClosedCallback onClosed_;
+    OnMessageCallback onMessage_;
+    WebSocketEndpoint endpoint_;
+    boost::asio::io_context ioContext_;
+    boost::asio::ip::tcp::resolver resolver_{ioContext_};
+    using PlainStream = boost::beast::websocket::stream<boost::beast::tcp_stream&>;
+    using SecureStream = boost::beast::websocket::stream<boost::asio::ssl::stream<boost::beast::tcp_stream&>>;
+    boost::beast::tcp_stream tcp_{ioContext_};
+    boost::asio::steady_timer closeTimer_{ioContext_};
+    boost::asio::cancellation_signal cancelRead_;
+    boost::asio::cancellation_signal cancelClose_;
+    boost::asio::cancellation_signal cancelWrite_;
+    boost::asio::cancellation_signal cancelPing_;
+    std::variant<PlainStream, SecureStream> stream_{std::in_place_type<PlainStream>, tcp_};
+    boost::beast::flat_buffer readBuffer_;
+    std::deque<std::string> pendingWrites_;
+    bool isOpen_{false};
+    bool isWriting_{false};
+    bool isPinging_{false};
+    bool hasReportedClose_{false};
+    std::thread ioThread_;
+};
+
+BeastWebSocketClient::Connection::Connection(std::chrono::milliseconds handshakeTimeout)
     : handshakeTimeout_(handshakeTimeout), onConnect_([](bool, const std::string&) {}),
       onClosed_([](const std::string&) {}), onMessage_([](const std::string&) {}) {}
 
-BeastWebSocketClient::~BeastWebSocketClient() { close("the WebSocket client was destroyed"); }
+BeastWebSocketClient::Connection::~Connection() { close("the WebSocket client was destroyed"); }
 
-void BeastWebSocketClient::setOnClosedCallback(OnClosedCallback&& callback) noexcept {
+void BeastWebSocketClient::Connection::setOnClosedCallback(OnClosedCallback&& callback) noexcept {
     onClosed_ = std::move(callback);
 }
 
-void BeastWebSocketClient::setOnMessageCallback(OnMessageCallback&& callback) noexcept {
+void BeastWebSocketClient::Connection::setOnMessageCallback(OnMessageCallback&& callback) noexcept {
     onMessage_ = std::move(callback);
 }
 
-void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& onConnect) {
+void BeastWebSocketClient::Connection::connect(const std::string& url, OnConnectCallback&& onConnect) {
     if (onConnect) {
         onConnect_ = std::move(onConnect);
     }
@@ -135,7 +198,7 @@ ssl::context makeWebSocketTlsContext() {
     return context;
 }
 
-void BeastWebSocketClient::prepareTls() {
+void BeastWebSocketClient::Connection::prepareTls() {
     auto context = makeWebSocketTlsContext();
     auto& tls = stream_.emplace<SecureStream>(tcp_, context).next_layer();
     tls.set_verify_callback(ssl::host_name_verification(endpoint_.hostname));
@@ -151,7 +214,7 @@ void BeastWebSocketClient::prepareTls() {
 
 // Beast can park close and read on each other's locks with no socket I/O left to abort.
 // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/close.hpp#L143-L161
-bool BeastWebSocketClient::beginClose() {
+bool BeastWebSocketClient::Connection::beginClose() {
     if (!isOpen_) {
         return false;
     }
@@ -167,7 +230,7 @@ bool BeastWebSocketClient::beginClose() {
     return true;
 }
 
-void BeastWebSocketClient::close(const std::string& reason) {
+void BeastWebSocketClient::Connection::close(const std::string& reason) {
     boost::asio::post(ioContext_, [this, reason]() {
         reportClosed(reason);
         resolver_.cancel();
@@ -187,14 +250,14 @@ void BeastWebSocketClient::close(const std::string& reason) {
     reportClosed(reason);
 }
 
-void BeastWebSocketClient::send(const std::string& message) {
+void BeastWebSocketClient::Connection::send(const std::string& message) {
     boost::asio::post(ioContext_, [this, message]() {
         pendingWrites_.push_back(message);
         writeNext();
     });
 }
 
-void BeastWebSocketClient::ping() {
+void BeastWebSocketClient::Connection::ping() {
     boost::asio::post(ioContext_, [this]() {
         if (!isOpen_ || isPinging_) {
             return;
@@ -207,8 +270,8 @@ void BeastWebSocketClient::ping() {
     });
 }
 
-void BeastWebSocketClient::onResolved(const boost::system::error_code& error,
-                                      const boost::asio::ip::tcp::resolver::results_type& results) {
+void BeastWebSocketClient::Connection::onResolved(const boost::system::error_code& error,
+                                                  const boost::asio::ip::tcp::resolver::results_type& results) {
     if (hasReportedClose_ || error) {
         onConnect_(false, hasReportedClose_ ? "WebSocket closed" : error.message());
         return;
@@ -219,7 +282,7 @@ void BeastWebSocketClient::onResolved(const boost::system::error_code& error,
                                        const boost::asio::ip::tcp::endpoint&) { onConnected(connectError); });
 }
 
-void BeastWebSocketClient::onConnected(const boost::system::error_code& error) {
+void BeastWebSocketClient::Connection::onConnected(const boost::system::error_code& error) {
     if (error) {
         onConnect_(false, error.message());
         return;
@@ -234,7 +297,7 @@ void BeastWebSocketClient::onConnected(const boost::system::error_code& error) {
     startWebSocketHandshake({});
 }
 
-void BeastWebSocketClient::startWebSocketHandshake(const boost::system::error_code& error) {
+void BeastWebSocketClient::Connection::startWebSocketHandshake(const boost::system::error_code& error) {
     if (error) {
         onConnect_(false, error.message());
         return;
@@ -254,7 +317,7 @@ void BeastWebSocketClient::startWebSocketHandshake(const boost::system::error_co
         stream_);
 }
 
-void BeastWebSocketClient::onHandshake(const boost::system::error_code& error) {
+void BeastWebSocketClient::Connection::onHandshake(const boost::system::error_code& error) {
     tcp_.expires_never();
 
     if (hasReportedClose_ || error) {
@@ -268,7 +331,7 @@ void BeastWebSocketClient::onHandshake(const boost::system::error_code& error) {
     writeNext();
 }
 
-void BeastWebSocketClient::readNext() {
+void BeastWebSocketClient::Connection::readNext() {
     auto onRead = [this](const boost::system::error_code& error, std::size_t) {
         if (error) {
             closeTimer_.cancel();
@@ -291,7 +354,7 @@ void BeastWebSocketClient::readNext() {
         stream_);
 }
 
-void BeastWebSocketClient::writeNext() {
+void BeastWebSocketClient::Connection::writeNext() {
     if (!isOpen_ || isWriting_ || pendingWrites_.empty()) {
         return;
     }
@@ -311,10 +374,33 @@ void BeastWebSocketClient::writeNext() {
         stream_);
 }
 
-void BeastWebSocketClient::reportClosed(const std::string& reason) {
+void BeastWebSocketClient::Connection::reportClosed(const std::string& reason) {
     if (!std::exchange(hasReportedClose_, true)) {
         onClosed_(reason);
     }
 }
+
+BeastWebSocketClient::BeastWebSocketClient(std::chrono::milliseconds handshakeTimeout)
+    : connection_(std::make_unique<Connection>(handshakeTimeout)) {}
+
+BeastWebSocketClient::~BeastWebSocketClient() = default;
+
+void BeastWebSocketClient::setOnClosedCallback(OnClosedCallback&& callback) noexcept {
+    connection_->setOnClosedCallback(std::move(callback));
+}
+
+void BeastWebSocketClient::setOnMessageCallback(OnMessageCallback&& callback) noexcept {
+    connection_->setOnMessageCallback(std::move(callback));
+}
+
+void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& onConnect) {
+    connection_->connect(url, std::move(onConnect));
+}
+
+void BeastWebSocketClient::close(const std::string& reason) { connection_->close(reason); }
+
+void BeastWebSocketClient::send(const std::string& message) { connection_->send(message); }
+
+void BeastWebSocketClient::ping() { connection_->ping(); }
 
 } // namespace react_native_linux

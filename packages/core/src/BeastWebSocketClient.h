@@ -1,19 +1,10 @@
 #pragma once
 
-#include <boost/asio/cancellation_signal.hpp>
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/ssl/stream.hpp>
-#include <boost/asio/steady_timer.hpp>
-#include <boost/beast/core/flat_buffer.hpp>
-#include <boost/beast/core/tcp_stream.hpp>
-#include <boost/beast/websocket/stream.hpp>
+#include <boost/asio/ssl/context.hpp>
 #include <chrono>
-#include <deque>
+#include <memory>
 #include <optional>
 #include <string>
-#include <thread>
-#include <variant>
 
 #include <react/http/IWebSocketClient.h>
 
@@ -66,40 +57,9 @@ public:
     void ping() override;
 
 private:
-    void prepareTls();
-    bool beginClose();
-    void onResolved(const boost::system::error_code& error,
-                    const boost::asio::ip::tcp::resolver::results_type& results);
-    void onConnected(const boost::system::error_code& error);
-    void startWebSocketHandshake(const boost::system::error_code& error);
-    void onHandshake(const boost::system::error_code& error);
-    void readNext();
-    void writeNext();
-    void reportClosed(const std::string& reason);
+    class Connection;
 
-    std::chrono::milliseconds handshakeTimeout_;
-    OnConnectCallback onConnect_;
-    OnClosedCallback onClosed_;
-    OnMessageCallback onMessage_;
-    WebSocketEndpoint endpoint_;
-    boost::asio::io_context ioContext_;
-    boost::asio::ip::tcp::resolver resolver_{ioContext_};
-    using PlainStream = boost::beast::websocket::stream<boost::beast::tcp_stream&>;
-    using SecureStream = boost::beast::websocket::stream<boost::asio::ssl::stream<boost::beast::tcp_stream&>>;
-    boost::beast::tcp_stream tcp_{ioContext_};
-    boost::asio::steady_timer closeTimer_{ioContext_};
-    boost::asio::cancellation_signal cancelRead_;
-    boost::asio::cancellation_signal cancelClose_;
-    boost::asio::cancellation_signal cancelWrite_;
-    boost::asio::cancellation_signal cancelPing_;
-    std::variant<PlainStream, SecureStream> stream_{std::in_place_type<PlainStream>, tcp_};
-    boost::beast::flat_buffer readBuffer_;
-    std::deque<std::string> pendingWrites_;
-    bool isOpen_{false};
-    bool isWriting_{false};
-    bool isPinging_{false};
-    bool hasReportedClose_{false};
-    std::thread ioThread_;
+    std::unique_ptr<Connection> connection_;
 };
 
 } // namespace react_native_linux
