@@ -93,9 +93,7 @@ inline PointerTargetTransform transformOfHit(const SceneHit& hit) {
  * `<TextInput>` keeps its Escape, because the field consumes it before this point. A repeat or a modified Escape
  * is not back: a held key would otherwise unwind a whole navigation stack.
  *
- * Composition is the one input that is not routed at all. `zwp_text_input_v3` follows the compositor's keyboard
- * focus, so the target of a pre-edit or a commit is whatever holds the text cursor: the `TextInputController`
- * this class owns is the `ImeSink`, and it drops a composition that arrives with no field focused. The
+ * A queued composition is dropped if the field that accepted it no longer has focus. The
  * `TextInputFocusSink` is told which field holds the caret and what kind of text it wants, re-evaluated at the
  * end of every frame rather than only when focus moves — a field whose `secureTextEntry` was just toggled is a
  * different content type on the same tag — and is handed to the controller so the caret rectangle reaches the
@@ -130,10 +128,12 @@ public:
      * change gets, and `focusVisible`, when named explicitly, decides the ring instead of the ordinary
      * keyboard-visible default a bare `focus()` gets. `blur` clears focus only when its tag owns it.
      * `setTextAndSelection` reaches the text-input controller; unrelated commands are ignored. The focusable set
-     * is re-read from the committed tree first, because the frame drains commands before it dispatches input: a
-     * `focus()` from an effect targets a node committed since the last frame, which the set otherwise lacks.
+     * is re-read first so a `focus()` from an effect can target a node committed after input dispatch.
      */
     void dispatchCommands(const std::vector<SceneCommand>& commands);
+
+    /** Call once per frame after both command batches, even when both were empty. */
+    void finishInputFrame();
 
     void setTextInputFocusSink(TextInputFocusSink* textInputFocusSink) noexcept;
 

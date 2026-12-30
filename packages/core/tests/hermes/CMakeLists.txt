@@ -133,6 +133,7 @@ add_executable(rnl_core_hermes_tests
     SQLiteModuleTest.cpp
     StatusBarManagerModuleTest.cpp
     TextDecoderTest.cpp
+    TextInputCommandTest.cpp
     WorkletsModuleTest.cpp
     ThreadAffinityTest.cpp
     WebSocketModuleTest.cpp

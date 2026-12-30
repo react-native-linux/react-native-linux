@@ -110,15 +110,14 @@ public:
     void handleScroll(const InputEvent& event);
 
     /**
-     * Reconcile with React at the end of the frame, then publish after the input dispatcher updates IME focus.
+     * Reconcile with React after the frame's input. Publish once after both command batches.
      */
     void reconcileFields();
     void publishFields();
 
     /**
-     * Publishes the focused field now rather than at the end of the frame. A key or commit and the Return after it
-     * can share a frame, and a handler that reads its draft or its selection on `keyDown` must see the change
-     * first; `InputDispatcher` calls this before every key event it emits.
+     * Reports pending edits and selection changes before `keyDown` or `blur` so their handlers see the
+     * current draft and selection even when the edit and the event share a frame.
      */
     void publishPendingChange();
 
@@ -182,9 +181,8 @@ private:
         // with; it is what `onContentSizeChange` reports, and it is compared against the last one reported so
         // the event fires when and only when the size changed — including the first frame a field exists.
         // Without text geometry it is the container, which is what the metrics carried before #114.
-        facebook::react::Size contentSize{};
-        facebook::react::Size emittedContentSize{};
-        bool hasEmittedContentSize{false};
+        std::optional<facebook::react::Size> contentSize;
+        std::optional<facebook::react::Size> emittedContentSize;
         int writtenEventCount{-1};
         bool writtenSecure{false};
     };

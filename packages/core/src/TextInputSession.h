@@ -116,6 +116,7 @@ private:
         bool operator==(const FocusedField&) const = default;
     };
 
+    std::vector<InputEvent> tagImeEvents(std::vector<InputEvent> events) const;
     void forgetCompositorState();
 
     TextInputV3State composition_;

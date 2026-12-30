@@ -448,9 +448,9 @@ bool FabricHost::advanceScroll(double frameMilliseconds) {
     // `ScrollController` had the chance to see the command at all.
     const std::vector<SceneCommand> followUpCommands = mountingManager_->takeCommands();
 
-    if (!followUpCommands.empty()) {
-        scrollController_->dispatchCommands(followUpCommands);
-    }
+    scrollController_->dispatchCommands(followUpCommands);
+    inputDispatcher_->dispatchCommands(followUpCommands);
+    inputDispatcher_->finishInputFrame();
 
     // The offsets the mounting transactions since the last frame already applied to the scene. Adopting them
     // before the physics run is what makes this frame's `onScroll` the one the commit earned, and taking them

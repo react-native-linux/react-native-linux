@@ -134,9 +134,8 @@ public:
     void injectFocusCommand(facebook::react::Tag tag);
 
     /**
-     * Integrates one frame of scrolling and reports whether any `<ScrollView>` is still moving. Called between
-     * `dispatchInput` and `induceEventBeat`, so the state write-back and the scroll events this produces ride the
-     * same beat as everything else the frame queued.
+     * Finishes the frame started by `dispatchInput` and reports whether any `<ScrollView>` is still moving.
+     * Must run before `induceEventBeat` so text input updates and scroll events reach React on the same beat.
      *
      * A frame that dispatched an `onScroll` also pushes the animation backend synchronously — upstream's
      * `UIManagerAnimationBackend::trigger` — before it returns, so an `Animated.event` value bound to

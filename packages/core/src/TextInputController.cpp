@@ -94,7 +94,10 @@ TextInputController::TextInputController(std::shared_ptr<facebook::react::UIMana
 
 void TextInputController::TextInputField::adoptShadowNode(const std::shared_ptr<const TextInputShadowNode>& node) {
     shadowNode = node;
-    editor.setSecure(node->getConcreteProps().secureTextEntry);
+    const TextInputProps& props = node->getConcreteProps();
+    editor.setMaximumLength(props.maxLength);
+    editor.setMultiline(props.multiline);
+    editor.setSecure(props.secureTextEntry);
 }
 
 void TextInputController::setMountedFields(const std::vector<std::shared_ptr<const TextInputShadowNode>>& shadowNodes) {
@@ -135,10 +138,8 @@ void TextInputController::setFocusedNode(const std::shared_ptr<const facebook::r
         std::dynamic_pointer_cast<const TextInputShadowNode>(shadowNode);
     const facebook::react::Tag nextTag = textInput == nullptr ? 0 : textInput->getTag();
 
-    // A composition is per field, and the field that loses the caret mid-composition loses the run with it —
-    // otherwise the abandoned pre-edit stays rendered in a field nobody is typing into, which is the leak between
-    // fields #340 is about. The compositor-side teardown answers the same rule with an empty pre-edit delivered
-    // to whichever field holds the caret now; this is the client half, applied at the focus change itself.
+    // Teardown events carry the old field's tag and are dropped after focus moves, so the client must
+    // clear the previous field's pre-edit here (#340).
     if (nextTag != focusedTag_) {
         TextInputField* previous = focusedField();
 
@@ -440,8 +441,6 @@ void TextInputController::dispatchCommand(const SceneCommand& command) {
             utf8OffsetForUtf16Index(field.editor.text(), static_cast<size_t>(std::min(start, maximumOffset))),
             utf8OffsetForUtf16Index(field.editor.text(), static_cast<size_t>(std::min(end, maximumOffset))));
     }
-
-    publish(field);
 }
 
 void TextInputController::reconcileFields() {
@@ -473,8 +472,14 @@ void TextInputController::publishFields() {
 void TextInputController::publishPendingChange() {
     TextInputField* field = focusedField();
 
-    if (field != nullptr) {
+    if (field == nullptr) {
+        return;
+    }
+
+    if (field->editor.mostRecentEventCount() != field->emittedEventCount) {
         publish(*field);
+    } else {
+        emitEvents(*field);
     }
 }
 
@@ -572,9 +577,6 @@ void TextInputController::reconcile(TextInputField& field) {
 
 void TextInputController::publish(TextInputField& field) {
     const TextInputProps& props = field.shadowNode->getConcreteProps();
-
-    field.editor.setMaximumLength(props.maxLength);
-    field.editor.setMultiline(props.multiline);
 
     const std::string displayed = field.editor.displayText();
     const facebook::react::TextInputState& stateData = field.shadowNode->getStateData();
@@ -716,7 +718,7 @@ void TextInputController::emitEvents(TextInputField& field) {
     const bool hasChanged = text != field.emittedText || eventCount != field.emittedEventCount;
     const bool hasSelectionChanged =
         selectionBegin != field.emittedSelectionBegin || selectionEnd != field.emittedSelectionEnd;
-    const bool hasContentSizeChanged = !field.hasEmittedContentSize || !(field.contentSize == field.emittedContentSize);
+    const bool hasContentSizeChanged = field.contentSize != field.emittedContentSize;
     const bool hasScrolled = field.scrollOffsetY != field.emittedScrollOffsetY;
 
     field.emittedText = text;
@@ -724,7 +726,6 @@ void TextInputController::emitEvents(TextInputField& field) {
     field.emittedSelectionBegin = selectionBegin;
     field.emittedSelectionEnd = selectionEnd;
     field.emittedContentSize = field.contentSize;
-    field.hasEmittedContentSize = true;
     field.emittedScrollOffsetY = field.scrollOffsetY;
 
     if (!hasChanged && !hasSelectionChanged && !hasContentSizeChanged && !hasScrolled) {
@@ -793,7 +794,7 @@ facebook::react::TextInputEventEmitter::Metrics TextInputController::makeMetrics
         .selectionRange =
             facebook::react::AttributedString::Range{.location = static_cast<int>(selectionBegin),
                                                      .length = static_cast<int>(selectionEnd - selectionBegin)},
-        .contentSize = field.contentSize,
+        .contentSize = field.contentSize.value_or(containerSize),
         .contentOffset = facebook::react::Point{.x = field.scrollOffsetX, .y = field.scrollOffsetY},
         .contentInset = {},
         .containerSize = containerSize,

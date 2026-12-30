@@ -1,6 +1,7 @@
 #include "TextInputController.h"
 
 #include "Clipboard.h"
+#include "InputDispatcher.h"
 #include "ShadowTreeTestSupport.h"
 #include "TextInputSession.h"
 
@@ -118,8 +119,13 @@ protected:
         }
     }
 
+    void dispatchCommand(const react_native_linux::SceneCommand& command) {
+        controller_->dispatchCommand(command);
+        controller_->publishFields();
+    }
+
     void setTextAndSelection(folly::dynamic arguments) {
-        controller_->dispatchCommand({.tag = kFieldTag, .name = "setTextAndSelection", .args = std::move(arguments)});
+        dispatchCommand({.tag = kFieldTag, .name = "setTextAndSelection", .args = std::move(arguments)});
     }
 
     void synchronize() {
@@ -195,8 +201,7 @@ TEST_F(TextInputControllerTest, ProgrammaticTextChangesDoNotEchoChangeEventsAndS
     synchronize();
     recordedEventTypes_->clear();
 
-    controller_->dispatchCommand(
-        {.tag = kFieldTag, .name = "setTextAndSelection", .args = folly::dynamic::array(0.0, "Hello", 0.0, 5.0)});
+    setTextAndSelection(folly::dynamic::array(0.0, "Hello", 0.0, 5.0));
     EXPECT_EQ(countRecorded(kChangeEvent), 0U);
     EXPECT_EQ(countRecorded(kSelectionChangeEvent), 1U);
 
@@ -205,12 +210,10 @@ TEST_F(TextInputControllerTest, ProgrammaticTextChangesDoNotEchoChangeEventsAndS
     EXPECT_EQ(countRecorded(kChangeEvent), 1U);
     recordedEventTypes_->clear();
 
-    controller_->dispatchCommand(
-        {.tag = kFieldTag, .name = "setTextAndSelection", .args = folly::dynamic::array(0, "stale", 0, 5)});
+    setTextAndSelection(folly::dynamic::array(0, "stale", 0, 5));
     EXPECT_TRUE(recordedEventTypes_->empty());
 
-    controller_->dispatchCommand(
-        {.tag = kFieldTag, .name = "setTextAndSelection", .args = folly::dynamic::array(1, nullptr, 0, 1)});
+    setTextAndSelection(folly::dynamic::array(1, nullptr, 0, 1));
     EXPECT_EQ(countRecorded(kSelectionChangeEvent), 1U);
     EXPECT_EQ(countRecorded(kChangeEvent), 0U);
 }
@@ -225,24 +228,21 @@ TEST_F(TextInputControllerTest, InvalidCommandsAndUnmountedTargetsCannotChangeAF
              folly::dynamic::array(0, false, 0, 0), folly::dynamic::array(0, "text", "start", 0),
              folly::dynamic::array(0, "text", 0, "end"), folly::dynamic::array(0.5, "text", 0, 0),
              folly::dynamic::array(0, "text", 0.5, 0), folly::dynamic::array(0, "text", 0, 0.5)}) {
-        controller_->dispatchCommand({.tag = kFieldTag, .name = "setTextAndSelection", .args = arguments});
+        setTextAndSelection(arguments);
     }
 
-    controller_->dispatchCommand(
-        {.tag = 999, .name = "setTextAndSelection", .args = folly::dynamic::array(0, "text", 0, 0)});
-    controller_->dispatchCommand({.tag = kFieldTag, .name = "unrelated", .args = folly::dynamic::array()});
+    dispatchCommand({.tag = 999, .name = "setTextAndSelection", .args = folly::dynamic::array(0, "text", 0, 0)});
+    dispatchCommand({.tag = kFieldTag, .name = "unrelated", .args = folly::dynamic::array()});
     EXPECT_TRUE(recordedEventTypes_->empty());
 
-    controller_->dispatchCommand(
-        {.tag = kFieldTag, .name = "setTextAndSelection", .args = folly::dynamic::array(0, nullptr, -1, -1)});
+    setTextAndSelection(folly::dynamic::array(0, nullptr, -1, -1));
     EXPECT_TRUE(recordedEventTypes_->empty());
 }
 
 TEST_F(TextInputControllerTest, NonFiniteCommandArgumentsLeaveTextAndSelectionUnchanged) {
     commitTextInput(folly::dynamic::object("text", "Hello"));
     synchronize();
-    controller_->dispatchCommand(
-        {.tag = kFieldTag, .name = "setTextAndSelection", .args = folly::dynamic::array(0, nullptr, 1, 3)});
+    setTextAndSelection(folly::dynamic::array(0, nullptr, 1, 3));
     recordedEventTypes_->clear();
     const auto initialState = uiManager_->getNewestCloneOfShadowNode(*mountedField_)->getState();
 
@@ -253,15 +253,14 @@ TEST_F(TextInputControllerTest, NonFiniteCommandArgumentsLeaveTextAndSelectionUn
             SCOPED_TRACE(value);
             auto arguments = folly::dynamic::array(0, "changed", 0, 0);
             arguments[argumentIndex] = value;
-            controller_->dispatchCommand({.tag = kFieldTag, .name = "setTextAndSelection", .args = arguments});
+            setTextAndSelection(arguments);
 
             EXPECT_TRUE(recordedEventTypes_->empty());
             EXPECT_EQ(uiManager_->getNewestCloneOfShadowNode(*mountedField_)->getState(), initialState);
         }
     }
 
-    controller_->dispatchCommand(
-        {.tag = kFieldTag, .name = "setTextAndSelection", .args = folly::dynamic::array(0, nullptr, 1, 3)});
+    setTextAndSelection(folly::dynamic::array(0, nullptr, 1, 3));
     EXPECT_TRUE(recordedEventTypes_->empty());
 }
 
@@ -359,6 +358,12 @@ protected:
         return std::exchange(stateWrites_, {});
     }
 
+    static react_native_linux::SceneCommand setText(Tag tag, const char* text, int caret = 0) {
+        return {.tag = tag, .name = "setTextAndSelection", .args = folly::dynamic::array(0, text, caret, caret)};
+    }
+
+    void expectEmptyWritesOnReveal(const std::vector<InputEvent>& events);
+
 private:
     std::vector<facebook::react::StateUpdate> stateWrites_;
     const std::shared_ptr<const facebook::react::EventDispatcher> stateDispatcher_ =
@@ -369,10 +374,80 @@ private:
                     stateWrites_.push_back(update);
                 }
             });
+
+protected:
     react_native_linux::TextInputComponentDescriptor stateFieldDescriptor_{
         facebook::react::ComponentDescriptorParameters{
             .eventDispatcher = stateDispatcher_, .contextContainer = contextContainer_, .flavor = nullptr}};
 };
+
+void StateRecordingTextInputControllerTest::expectEmptyWritesOnReveal(const std::vector<InputEvent>& events) {
+    constexpr Tag kSecondFieldTag = 21;
+    ChildList fields;
+    for (const Tag tag : {kFieldTag, kSecondFieldTag}) {
+        fields.push_back(react_native_linux::makeConfiguredShadowNode(
+            stateFieldDescriptor_, tag, kSurfaceId, contextContainer_,
+            folly::dynamic::object("secureTextEntry", true)("accessible", true), std::make_shared<const ChildList>()));
+    }
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(fields)));
+    react_native_linux::InputDispatcher dispatcher(uiManager_, mountingManager_, kSurfaceId);
+    dispatcher.dispatch({});
+    dispatcher.dispatchCommands({{.tag = kFieldTag, .name = "focus", .args = folly::dynamic::object()},
+                                 setText(kFieldTag, "sample", 6),
+                                 setText(kSecondFieldTag, "sample")});
+    dispatcher.finishInputFrame();
+
+    const auto maskedWrites = takeStateWrites();
+    ASSERT_EQ(maskedWrites.size(), 2U);
+    for (const auto& write : maskedWrites) {
+        uiManager_->updateState(write);
+    }
+
+    ChildList revealed;
+    const auto root = shadowTree_->getCurrentRevision().rootShadowNode;
+    for (const auto& field : root->getChildren()) {
+        const auto node = std::static_pointer_cast<const TextInputShadowNode>(field);
+        ASSERT_EQ(node->getStateData().attributedStringBox.getValue().getString(), "••••••");
+        const auto props =
+            stateFieldDescriptor_.cloneProps(PropsParserContext{kSurfaceId, *contextContainer_}, node->getProps(),
+                                             RawProps{folly::dynamic::object("secureTextEntry", false)});
+        revealed.push_back(node->clone({.props = props}));
+    }
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(revealed)));
+    dispatcher.dispatch(events);
+    EXPECT_TRUE(takeStateWrites().empty());
+    dispatcher.dispatchCommands({setText(kFieldTag, ""), setText(kSecondFieldTag, "")});
+    dispatcher.finishInputFrame();
+
+    std::vector<Tag> tags;
+    for (const auto& write : takeStateWrites()) {
+        tags.push_back(write.family->getTag());
+        const auto state = std::static_pointer_cast<const facebook::react::TextInputState>(
+            write.callback(std::make_shared<const facebook::react::TextInputState>()));
+        EXPECT_EQ(state->attributedStringBox.getValue().getString(), "");
+    }
+    std::sort(tags.begin(), tags.end());
+    EXPECT_EQ(tags, (std::vector<Tag>{kFieldTag, kSecondFieldTag}));
+}
+
+TEST_F(StateRecordingTextInputControllerTest, RevealingAndClearingTwoFieldsQueuesOnlyEmptyStateUpdates) {
+    expectEmptyWritesOnReveal({});
+    for (const char* name : {"Tab", "Home"}) {
+        SCOPED_TRACE(name);
+        expectEmptyWritesOnReveal({key(name)});
+    }
+    expectEmptyWritesOnReveal({key("Home"), key("Shift")});
+}
+
+TEST_F(StateRecordingTextInputControllerTest, SettingThenClearingAnEmptyFieldQueuesNoIntermediateState) {
+    mountRecordedField();
+    react_native_linux::InputDispatcher dispatcher(uiManager_, mountingManager_, kSurfaceId);
+    dispatcher.dispatch({});
+    dispatcher.dispatchCommands({setText(kFieldTag, "sample"), setText(kFieldTag, "")});
+    dispatcher.finishInputFrame();
+
+    EXPECT_TRUE(takeStateWrites().empty());
+}
 
 TEST_F(StateRecordingTextInputControllerTest, TogglingSecureEntryWithoutEditingRefreshesThePublishedTextOnce) {
     mountRecordedField();

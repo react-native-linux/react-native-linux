@@ -16,9 +16,10 @@ void TextInputSession::enter() {
 
 std::vector<InputEvent> TextInputSession::leave() {
     hasKeyboardFocus_ = false;
+    std::vector<InputEvent> events = tagImeEvents(composition_.reset());
     forgetCompositorState();
 
-    return composition_.reset();
+    return events;
 }
 
 void TextInputSession::focusField(int32_t fieldIdentifier, TextInputContentPurpose contentPurpose) {
@@ -48,6 +49,7 @@ void TextInputSession::setSurroundingText(std::string text, int32_t cursor, int3
     // that later attempts to change it may then have no effect. A field with nothing around the caret yet says
     // nothing rather than something it cannot take back.
     if (text.empty()) {
+        pendingSurroundingText_.reset();
         return;
     }
 
@@ -75,7 +77,7 @@ void TextInputSession::recordDeleteSurroundingText(uint32_t beforeLength, uint32
 }
 
 std::vector<InputEvent> TextInputSession::applyDone(uint32_t serial) {
-    if (!enabledField_.has_value()) {
+    if (!enabledField_.has_value() || enabledField_ != focusedField_) {
         composition_.resetPending();
 
         return {};
@@ -93,7 +95,7 @@ std::vector<InputEvent> TextInputSession::applyDone(uint32_t serial) {
 
     needsStateResend_ = false;
 
-    return composition_.applyDone();
+    return tagImeEvents(composition_.applyDone());
 }
 
 std::vector<InputEvent> TextInputSession::applyDone() { return applyDone(commitRequestCount_); }
@@ -104,8 +106,7 @@ TextInputSessionBatch TextInputSession::takeBatch() {
 
     if (enabledField_.has_value() && enabledField_ != target) {
         batch.disable = true;
-        batch.events = composition_.reset();
-        enabledField_.reset();
+        batch.events = tagImeEvents(composition_.reset());
         forgetCompositorState();
         ++commitRequestCount_;
     }
@@ -140,6 +141,14 @@ TextInputSessionBatch TextInputSession::takeBatch() {
 bool TextInputSession::hasKeyboardFocus() const noexcept { return hasKeyboardFocus_; }
 
 bool TextInputSession::isEnabled() const noexcept { return enabledField_.has_value(); }
+
+std::vector<InputEvent> TextInputSession::tagImeEvents(std::vector<InputEvent> events) const {
+    for (InputEvent& event : events) {
+        event.imeFieldTag = enabledField_.value().identifier;
+    }
+
+    return events;
+}
 
 void TextInputSession::forgetCompositorState() {
     enabledField_.reset();

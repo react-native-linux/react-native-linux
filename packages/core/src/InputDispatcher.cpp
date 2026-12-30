@@ -2,6 +2,7 @@
 
 #include "SwitchComponent.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <folly/dynamic.h>
 #include <iostream>
@@ -348,7 +349,9 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
         }
 
         if (isImeEvent(event)) {
-            deliverImeEvent(event, textInputController_);
+            if (event.imeFieldTag == kNoTag || event.imeFieldTag == focusModel_.focusedTag()) {
+                deliverImeEvent(event, textInputController_);
+            }
 
             continue;
         }
@@ -368,16 +371,15 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
     }
 
     textInputController_.reconcileFields();
-    // focusField clears pending state, so report the field before publishing its surrounding text and caret.
-    updateTextInput();
-    textInputController_.publishFields();
-
-    if (textInputFocusSink_ != nullptr) {
-        textInputFocusSink_->flushTextInput();
-    }
 }
 
 void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands) {
+    if (std::ranges::none_of(commands, [](const SceneCommand& command) {
+            return command.name == kFocusCommandName || command.name == "blur" || command.name == "setTextAndSelection";
+        })) {
+        return;
+    }
+
     syncFocusables();
 
     for (const SceneCommand& command : commands) {
@@ -400,6 +402,16 @@ void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands
                                                : focusModel_.focusTag(command.tag, FocusOrigin::Keyboard);
 
         applyFocusTransition(transition, readPreventScroll(command.args));
+    }
+}
+
+void InputDispatcher::finishInputFrame() {
+    // focusField clears pending state, so report the field before publishing its surrounding text and caret.
+    updateTextInput();
+    textInputController_.publishFields();
+
+    if (textInputFocusSink_ != nullptr) {
+        textInputFocusSink_->flushTextInput();
     }
 }
 
@@ -801,6 +813,7 @@ void InputDispatcher::applyFocusTransition(const FocusTransition& transition, bo
     }
 
     if (transition.blurredTag != kNoTag && focusedNode_ != nullptr) {
+        textInputController_.publishPendingChange();
         emitFocusEvent(*focusedNode_, false);
     }
 

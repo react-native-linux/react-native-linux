@@ -1,0 +1,20 @@
+{
+  "name": "public-text-input-secure-reveal",
+  "bundle": "public-text-input-secure-reveal.tsx",
+  "ready": "public-text-input-secure-reveal: committed",
+  "frames": 180,
+  "windowFlags": ["--no-decorations"],
+  "steps": [
+    "click 90 40",
+    "await public-text-input-secure-reveal: focused",
+    "type p",
+    "await public-text-input-secure-reveal: selection reset after reveal",
+    "type q",
+    "await public-text-input-secure-reveal: change 2 \"q\""
+  ],
+  "expect": [
+    "public-text-input-secure-reveal: change 1 \"p\"",
+    "public-text-input-secure-reveal: selection reset after reveal",
+    "public-text-input-secure-reveal: change 2 \"q\""
+  ]
+}

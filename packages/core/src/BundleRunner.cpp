@@ -220,17 +220,13 @@ void deliverInputFrame(ReactHost& reactHost, FabricHost& fabricHost, const std::
     // That is what makes a golden rendered after a named number of frames describe a named angle.
     fabricHost.advanceControlAnimations(kInjectedFrameMilliseconds);
     fabricHost.dispatchInput(events);
+    fabricHost.advanceScroll(kInjectedFrameMilliseconds);
     fabricHost.induceEventBeat();
 
     // The headless counterpart of the window loop's tick, in the same place: after the frame's input has been
     // released onto the JavaScript thread and before the run settles, so whatever an animation frame hands back to
     // JavaScript is delivered by the drain that follows. See *Animation choreographer* in docs/cpp-toolchain.md.
     fabricHost.tickAnimations(std::chrono::steady_clock::now());
-
-    // The scroll half of the same frame, for the same reason: the window advances scroll on every frame, so a
-    // headless frame that did not would never apply a `scrollTo` command at all — the queue is drained here. With
-    // no input and nothing moving this costs one pass over an empty target list and changes no existing run.
-    fabricHost.advanceScroll(kInjectedFrameMilliseconds);
 
     if (!reactHost.runUntilQuiescent(kQuiescenceBudget)) {
         std::cerr << "[bundle-runner] gave up waiting for pending timers" << std::endl;
@@ -648,15 +644,7 @@ FabricRunResult runFocusCommandedFabricBundle(const std::string& bundlePath, fac
     // from a known starting point rather than guess how many that scheduled update needs to land in.
     fabricHost->injectFocusCommand(focusedTag);
 
-    // Two frames, and not one, because of where the event beat sits relative to `advanceScroll` rather than
-    // anything issue #248 could shrink further: `deliverInputFrame` induces the beat *before* `advanceScroll`
-    // runs, so the first frame's `advanceScroll` is what has to resolve the `focus` command and its own `scrollTo`
-    // together — the one guarantee `FabricHost::advanceScroll`'s second drain exists for — but the state write
-    // that `scrollTo` queues has no beat left to ride out on this frame, and rides the second frame's instead. A
-    // headless run that skipped the second-drain fix would need a third frame here rather than a second one: the
-    // first frame would recognise the `focus` command alone, the second would recognise the `scrollTo` it left
-    // behind, and only the third would carry the resulting state write out.
-    deliverInputFrame(reactHost, *fabricHost, {});
+    // A second frame would hide a missing follow-up drain for the scrollTo queued by focus (#248).
     deliverInputFrame(reactHost, *fabricHost, {});
 
     return finishFabricRun(reactHost, fabricHost);

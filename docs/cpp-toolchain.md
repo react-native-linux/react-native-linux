@@ -6062,8 +6062,8 @@ ring at all. `hello_react --focus-click <bundle> <output.png> <x> <y>` is the se
 `FabricHost::injectFocusCommand` synthesises a `focus` `dispatchCommand` for `tag` directly — the same way
 `--focus-click` synthesises the pointer events a click would have produced, rather than relying on the bundle's
 own `dispatchCommand` call, which schedules a rendering update on the runtime scheduler instead of queuing
-synchronously — and `runFocusCommandedFabricBundle` reads the scene back after exactly two frames, the fewest a
-correct `advanceScroll` can take. `packages/core/e2e/focus-shift-tab-scroll.json` is the same fixture's keyboard
+synchronously — and `runFocusCommandedFabricBundle` reads the scene back after exactly one frame.
+`packages/core/e2e/focus-shift-tab-scroll.json` is the same fixture's keyboard
 half under a real compositor: with nothing focused, Shift+Tab starts at the last focusable — the fixture's fifth
 row, offscreen at rest — so one Shift+Tab press has to both focus it and scroll it into view.
 `packages/core/e2e/focus-disabled-no-activation.json` is `focus.js`'s own disabled box, `delta`: `expectFailure`

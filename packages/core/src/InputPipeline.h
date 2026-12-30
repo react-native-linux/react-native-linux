@@ -86,6 +86,8 @@ struct InputEvent {
     int32_t preeditCursorEnd{0};
     uint32_t deleteBeforeLength{0};
     uint32_t deleteAfterLength{0};
+    /** The field that owned the IME session, or zero for an unbound injected event. */
+    int32_t imeFieldTag{0};
     ScrollAxisKind scrollAxis{ScrollAxisKind::Vertical};
     double scrollAmount{0.0};
     uint32_t eventTimeMilliseconds{0};
@@ -396,9 +398,8 @@ folly::dynamic makeActivationPayload(const InputEvent& event, facebook::react::P
  * `onImeCommit` is the only source of text on this path. A key event that arrives while a composition is active
  * is the compositor's business and not text; see *IME* in docs/cpp-toolchain.md.
  *
- * `TextInputController` is the implementation the input dispatcher routes to, and it delivers the composition to
- * whichever field holds focus, dropping it when none does. `rnl_window --ime-debug` is the second one, and it
- * consumes the frame's events itself rather than going through the dispatcher.
+ * The input dispatcher routes compositions through `TextInputController` only to the field that accepted them.
+ * `rnl_window --ime-debug` consumes the frame's events itself rather than going through the dispatcher.
  */
 class ImeSink {
 public:
