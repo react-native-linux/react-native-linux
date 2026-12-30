@@ -7,9 +7,9 @@
 #include "TextInputController.h"
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
-#include <unordered_map>
 #include <vector>
 
 #include <react/renderer/components/modal/ModalHostViewShadowNode.h>
@@ -151,6 +151,7 @@ private:
     void dispatchPointerEvent(const InputEvent& event);
     void dispatchContact(InputEvent event, const PointerTarget& downTarget = {});
     void cancelTouches();
+    void cancelUnmountedContacts(const std::shared_ptr<const facebook::react::ShadowNode>& root);
     void finishTouch(const InputEvent& event, const Contact& contact, facebook::react::PointerEvent pointer);
     void dispatchKeyEvent(const InputEvent& event);
     void emitKeyEvent(const InputEvent& event, bool isComposing) const;
@@ -205,7 +206,7 @@ private:
      */
     std::shared_ptr<const facebook::react::TouchEventEmitter> hoveredEmitter_;
 
-    std::unordered_map<int, Contact> contacts_;
+    std::map<int, Contact> contacts_;
 
     /**
      * The field tag and content purpose the last frame told the compositor's text input, so a trace line is

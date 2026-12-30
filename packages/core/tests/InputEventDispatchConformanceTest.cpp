@@ -130,9 +130,9 @@ protected:
     }
 
     void removeChild() {
-    const auto panel = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
-    const auto emptyPanel = panel->clone({.children = std::make_shared<const ChildList>()});
-    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{emptyPanel}));
+        const auto panel = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
+        const auto emptyPanel = panel->clone({.children = std::make_shared<const ChildList>()});
+        react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{emptyPanel}));
     }
 
     /** The whole of one primary-button press and release at a point, as one frame of compositor input. */
@@ -386,6 +386,17 @@ TEST_F(InputEventDispatchConformanceTest, CancellingAllContactsDoesNotEndTheMous
     EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
 }
 
+TEST_F(InputEventDispatchConformanceTest, RepeatedDownCancelsTheOldTargetBeforeRestartingItsSlot) {
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2},
+                           {.kind = InputEventKind::TouchDown, .surfacePoint = {10, 10}, .touchId = 2},
+                           {.kind = InputEventKind::TouchUp, .touchId = 2}});
+    EXPECT_EQ(recordedTypes(),
+              (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerCancel", "topTouchCancel",
+                                        "topPointerDown", "topTouchStart", "topPointerUp", "topClick", "topTouchEnd"}));
+    EXPECT_EQ(recordedEventOfType("topPointerCancel").tag, kChildTag);
+    EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
+}
+
 TEST_F(InputEventDispatchConformanceTest, RemovingThePressedChildCancelsThroughThePanelAndReleasesItsSlot) {
     const InputEvent down{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2};
     const InputEvent up{.kind = InputEventKind::TouchUp, .touchId = 2};
@@ -402,7 +413,8 @@ TEST_F(InputEventDispatchConformanceTest, RemovingThePressedChildCancelsThroughT
 
     recordedEvents_->clear();
     dispatcher_->dispatch({down, up});
-    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerUp", "topClick", "topTouchEnd"}));
+    EXPECT_EQ(recordedTypes(),
+              (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerUp", "topClick", "topTouchEnd"}));
     EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
 }
 

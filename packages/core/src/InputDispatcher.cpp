@@ -527,12 +527,45 @@ void InputDispatcher::cancelTouches() {
     }
 }
 
+void InputDispatcher::cancelUnmountedContacts(const std::shared_ptr<const facebook::react::ShadowNode>& root) {
+    for (auto current = contacts_.begin(); current != contacts_.end();) {
+        auto& [id, contact] = *current++;
+        if (root != nullptr && shadowNodeWithTag(root, contact.touch.target) != nullptr) {
+            continue;
+        }
+        if (id == 0) {
+            router_.cancelPress();
+        }
+        contact.emitter.reset();
+        const auto previous = syncedRoot_ == nullptr ? nullptr : shadowNodeWithTag(syncedRoot_, contact.touch.target);
+        if (previous != nullptr && root != nullptr) {
+            deepestAncestorMatching(*previous, *syncedRoot_, [&](const auto& ancestor) {
+                const auto live = shadowNodeWithTag(root, ancestor->getTag());
+                if (live == nullptr) {
+                    return false;
+                }
+                contact.emitter =
+                    std::dynamic_pointer_cast<const facebook::react::TouchEventEmitter>(live->getEventEmitter());
+                return contact.emitter != nullptr;
+            });
+        }
+        if (contact.emitter != nullptr) {
+            dispatchContact({.kind = InputEventKind::TouchCancel, .touchId = id});
+        } else {
+            contacts_.erase(id);
+        }
+    }
+}
+
 void InputDispatcher::dispatchContact(InputEvent event, const PointerTarget& downTarget) {
     const bool mouse = event.touchId == 0;
     const bool down = event.kind == InputEventKind::TouchDown;
     const bool move = event.kind == InputEventKind::TouchMove;
     const bool cancel = event.kind == InputEventKind::TouchCancel;
     if (down) {
+        if (!mouse && contacts_.contains(event.touchId)) {
+            dispatchContact({.kind = InputEventKind::TouchCancel, .touchId = event.touchId});
+        }
         if (downTarget.shadowNode == nullptr) {
             return;
         }
@@ -576,11 +609,9 @@ void InputDispatcher::dispatchContact(InputEvent event, const PointerTarget& dow
 
     facebook::react::Touches active;
     for (const auto& [id, contact] : contacts_) {
-        if (!cancel || mouse || id == 0) {
-            active.insert(contact.touch);
-        }
+        active.insert(contact.touch);
     }
-    auto payload = makeTouchEvent(touch, active, down || move);
+    auto payload = makeTouchEvent(touch, std::move(active), down || move);
     if (down) {
         emitter->onTouchStart(payload);
     } else if (move) {
@@ -789,6 +820,8 @@ void InputDispatcher::syncFocusables() {
     if (isOverlaySettling_) {
         return;
     }
+
+    cancelUnmountedContacts(root);
 
     // A press in progress beneath a `<Modal>` that is presenting ends: its touch as a cancel, and its click never,
     // even if the modal is dismissed before the button is released over the node it started on. An overlay

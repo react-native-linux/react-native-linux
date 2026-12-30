@@ -63,6 +63,7 @@ the Wayland connection separately over a socket pair.
 
 Dragging a finger does not scroll a `ScrollView` yet. Lifting inside a row can accidentally fire its
 `onPress` ([#942](https://github.com/react-native-linux/react-native-linux/issues/942)).
+React Native has one responder, so cancelling a touch can also end a held mouse press.
 Touchscreen pinch and rotation remain deferred. Physical touchpad and touchscreen verification, other controls,
 `shouldActivateOnStart` and the flagship board remain tracked in
 [#168](https://github.com/react-native-linux/react-native-linux/issues/168).

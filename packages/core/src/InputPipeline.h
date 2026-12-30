@@ -233,8 +233,8 @@ private:
 
 bool isTouchEvent(const InputEvent& event);
 facebook::react::PointerEvent makeTouchPointer(const InputEvent& event, facebook::react::Point offset, bool primary);
-facebook::react::TouchEvent makeTouchEvent(const facebook::react::Touch& changed,
-                                           const facebook::react::Touches& contacts, bool down);
+facebook::react::TouchEvent makeTouchEvent(const facebook::react::Touch& changed, facebook::react::Touches contacts,
+                                           bool down);
 
 enum class PointerDispatchType : uint8_t {
     Move,

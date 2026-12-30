@@ -3137,7 +3137,7 @@ sudo apt-get install -y build-essential git cmake ninja-build ccache python3 pkg
 export CC=clang-18 CXX=clang++-18
 
 # Unit tests, coverage and sanitizers
-sudo apt-get install -y libclang-rt-18-dev llvm-18 libsystemd-dev libxkbcommon-dev
+sudo apt-get install -y libclang-rt-18-dev llvm-18 libsystemd-dev libxkbcommon-dev libwayland-dev wayland-protocols
 export LLVM_COV=llvm-cov-18 LLVM_PROFDATA=llvm-profdata-18
 
 # Window and desktop integration
@@ -9025,7 +9025,8 @@ ctest --preset asan-tests
 or `tsan-tests` for the ThreadSanitizer build. Both presets carry the same 300-second per-test `execution.timeout`
 as `asan`, `tsan` and `dev`.
 
-**Keymaps in the unit tier (#487).** `rnl_core_tests` links `libxkbcommon`, and nothing else from the window stack.
+**Keymaps and touch in the unit tier (#487, #168).** `rnl_core_tests` links `libxkbcommon`, `libwayland-client`
+and `libwayland-server`. The touch fixture runs both endpoints over a socket pair without a desktop session.
 `KeymapLayoutTest` compiles a US and a French AZERTY keymap and presses evdev `KEY_Q` under each: `key` is `"q"`
 and `"a"`, `code` is `"KeyQ"` both times, as a browser reports it. The case needs a real `xkb_state` but no
 compositor, so it lives here rather than in the window job; the unit, native and window jobs install

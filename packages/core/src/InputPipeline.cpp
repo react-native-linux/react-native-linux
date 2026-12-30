@@ -496,14 +496,15 @@ void InputQueue::pushTouch(InputEvent event) {
     if (event.kind == InputEventKind::TouchCancel) {
         touchSlots_.clear();
     } else if (event.kind == InputEventKind::TouchDown) {
+        if (events_.size() >= kInputQueueCapacity) {
+            ++droppedEventCount_;
+            return;
+        }
         int slot = kMousePointerId + 1;
         while (std::ranges::any_of(touchSlots_, [slot](const auto& entry) { return entry.second == slot; })) {
             ++slot;
         }
-        if (!touchSlots_.emplace(event.touchId, slot).second) {
-            return;
-        }
-        event.touchId = slot;
+        event.touchId = touchSlots_.emplace(event.touchId, slot).first->second;
     } else {
         const auto found = touchSlots_.find(event.touchId);
         if (found == touchSlots_.end()) {
@@ -528,15 +529,15 @@ facebook::react::PointerEvent makeTouchPointer(const InputEvent& event, facebook
     return pointer;
 }
 
-facebook::react::TouchEvent makeTouchEvent(const facebook::react::Touch& changed,
-                                           const facebook::react::Touches& contacts, bool down) {
+facebook::react::TouchEvent makeTouchEvent(const facebook::react::Touch& changed, facebook::react::Touches contacts,
+                                           bool down) {
     facebook::react::TouchEvent event{};
     event.changedTouches.insert(changed);
-    for (const auto& contact : contacts) {
-        if (!down && contact.identifier == changed.identifier) {
-            continue;
-        }
-        event.touches.insert(contact);
+    if (!down) {
+        contacts.erase(changed);
+    }
+    event.touches = std::move(contacts);
+    for (const auto& contact : event.touches) {
         if (contact.target == changed.target) {
             event.targetTouches.insert(contact);
         }
