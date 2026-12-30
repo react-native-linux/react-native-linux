@@ -732,28 +732,71 @@ TEST(RetainedSceneTest, TransformsComposeFromAncestorToDescendant) {
     expectMatrix(snapshot[1].matrix, 2, 2, -10, -10);
 }
 
-TEST(RetainedSceneTest, OverflowHiddenClipsDescendantsToTheRoundedBorderBox) {
+TEST(RetainedSceneTest, OverflowHiddenClipsDescendantsToTheRoundedPaddingBox) {
     RetainedScene scene;
     const std::shared_ptr<ViewProps> clippingProps = propsWithBackground(blue());
 
     clippingProps->yogaStyle.setOverflow(yoga::Overflow::Hidden);
     clippingProps->borderRadii.all = ValueUnit{16.0F, UnitType::Point};
+    clippingProps->borderRadii.topLeft = ValueUnit{28.0F, UnitType::Point};
+    clippingProps->yogaStyle.setBorder(yoga::Edge::Left, yoga::StyleLength::points(6));
+    clippingProps->yogaStyle.setBorder(yoga::Edge::Top, yoga::StyleLength::points(10));
+    clippingProps->yogaStyle.setBorder(yoga::Edge::Right, yoga::StyleLength::points(4));
+    clippingProps->yogaStyle.setBorder(yoga::Edge::Bottom, yoga::StyleLength::points(2));
+    clippingProps->borderColors.all = blue();
 
     scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
     addChild(scene, kSurfaceTag, makeStyledView(2, makeRect(20, 30, 200, 150), clippingProps));
-    addChild(scene, 2, makePaintedView(3, makeRect(10, 10, 400, 400), red()));
+    addChild(scene, 2, makePaintedView(3, makeRect(-5, -5, 400, 400), red()));
 
     const SceneSnapshot snapshot = scene.snapshot();
 
     ASSERT_EQ(snapshot.size(), 2U);
     EXPECT_TRUE(snapshot[0].clips.empty());
     ASSERT_EQ(snapshot[1].clips.size(), 1U);
-    EXPECT_FLOAT_EQ(snapshot[1].clips[0].frame.origin.x, 20);
-    EXPECT_FLOAT_EQ(snapshot[1].clips[0].frame.origin.y, 30);
-    EXPECT_FLOAT_EQ(snapshot[1].clips[0].frame.size.width, 200);
-    EXPECT_FLOAT_EQ(snapshot[1].clips[0].frame.size.height, 150);
-    EXPECT_FLOAT_EQ(snapshot[1].clips[0].borderRadii.topLeft.horizontal, 16);
+    expectRect(snapshot[1].clips[0].frame, makeRect(26, 40, 190, 138));
+    EXPECT_FLOAT_EQ(snapshot[1].clips[0].borderRadii.topLeft.horizontal, 22);
+    EXPECT_FLOAT_EQ(snapshot[1].clips[0].borderRadii.topLeft.vertical, 18);
     expectMatrix(snapshot[1].clips[0].matrix, 1, 1, 0, 0);
+
+    EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 55, .y = 35}).tag, 2);
+    EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 29, .y = 41}).tag, 2);
+    EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 36, .y = 46}).tag, 3);
+    EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 24, .y = 34}).tag, kSurfaceTag);
+}
+
+TEST(RetainedSceneTest, OverflowHiddenClipsDescendantsToTheSquarePaddingBox) {
+    RetainedScene scene;
+    const std::shared_ptr<ViewProps> clippingProps = propsWithBackground(blue());
+
+    clippingProps->yogaStyle.setOverflow(yoga::Overflow::Hidden);
+    clippingProps->yogaStyle.setBorder(yoga::Edge::All, yoga::StyleLength::points(8));
+
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, makeStyledView(2, makeRect(20, 30, 100, 100), clippingProps));
+    addChild(scene, 2, makePaintedView(3, makeRect(0, 0, 100, 100), red()));
+
+    EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 27, .y = 37}).tag, 2);
+    EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 28, .y = 38}).tag, 3);
+}
+
+TEST(RetainedSceneTest, OverflowHiddenClipsAllDescendantContentWhenBordersConsumeTheView) {
+    RetainedScene scene;
+    const std::shared_ptr<ViewProps> clippingProps = propsWithBackground(blue());
+
+    clippingProps->yogaStyle.setOverflow(yoga::Overflow::Hidden);
+    clippingProps->yogaStyle.setBorder(yoga::Edge::All, yoga::StyleLength::points(30));
+
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, makeStyledView(2, makeRect(20, 30, 20, 40), clippingProps));
+    addChild(scene, 2, makePaintedView(3, makeRect(0, 0, 50, 50), red()));
+
+    const SceneSnapshot snapshot = scene.snapshot();
+
+    ASSERT_EQ(snapshot.size(), 2U);
+    ASSERT_EQ(snapshot[1].clips.size(), 1U);
+    expectRect(snapshot[1].clips[0].frame, makeRect(40, 60, 0, 0));
+    EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 30, .y = 50}).tag, 2);
 }
 
 TEST(RetainedSceneTest, AClipCarriesTheTransformOfTheClippingAncestor) {
