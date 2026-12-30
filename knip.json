@@ -42,6 +42,7 @@
         "@react-native-linux/enriched-markdown",
         "@react-native-linux/gesture-handler",
         "@react-native-linux/reanimated",
+        "@react-native-menu/menu",
         "@ungap/structured-clone",
         "deep-equal",
         "flow-enums-runtime",

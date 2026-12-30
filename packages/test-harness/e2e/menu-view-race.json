@@ -1,0 +1,23 @@
+{
+  "name": "menu-view-race",
+  "bundle": "menu-view.tsx",
+  "ready": "menu-view: ready",
+  "frames": 600,
+  "windowFlags": ["--no-decorations"],
+  "automation": {
+    "listErrorsMustBeEmpty": true
+  },
+  "steps": [
+    "click 110 32",
+    "await menu-view: open light 1",
+    "sleep 400",
+    "move 150 159",
+    "sleep 8",
+    "move 150 231",
+    "sleep 400",
+    "click 360 232",
+    "await menu-view: action light export-md"
+  ],
+  "expect": ["menu-view: ready 0,64 640x656", "menu-view: open light 1", "menu-view: action light export-md"],
+  "reject": ["shifted", "action light pin"]
+}

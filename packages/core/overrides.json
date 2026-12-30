@@ -120,6 +120,16 @@
       "type": "platform",
       "file": "src-linux/react-native-keyboard-controller/bindings.linux.ts",
       "issue": 279
+    },
+    {
+      "type": "platform",
+      "file": "src-linux/@react-native-menu/menu/menuModel.ts",
+      "issue": 646
+    },
+    {
+      "type": "platform",
+      "file": "src-linux/@react-native-menu/menu/UIMenuView.linux.tsx",
+      "issue": 646
     }
   ]
 }

@@ -12,6 +12,7 @@
     "@react-native-linux/enriched-markdown": "workspace:*",
     "@react-native-linux/gesture-handler": "workspace:*",
     "@react-native-linux/reanimated": "workspace:*",
+    "@react-native-menu/menu": "2.0.0",
     "gt-react-native": "11.4.27",
     "react": "19.3.1",
     "react-native": "0.88.2",

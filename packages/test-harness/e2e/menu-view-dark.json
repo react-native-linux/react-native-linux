@@ -1,0 +1,37 @@
+{
+  "name": "menu-view-dark",
+  "bundle": "menu-view.tsx",
+  "ready": "menu-view: ready",
+  "frames": 600,
+  "windowFlags": ["--no-decorations"],
+  "automation": {
+    "listErrorsMustBeEmpty": true
+  },
+  "steps": [
+    "click 750 32",
+    "await menu-view: open dark",
+    "sleep 450",
+    "click 790 114",
+    "await menu-view: pin state=on",
+    "sleep 200",
+    "move 790 231",
+    "sleep 300"
+  ],
+  "expect": [
+    "menu-view: ready 0,64 640x656",
+    "menu-view: open dark",
+    "menu-view: action dark pin",
+    "menu-view: pin state=on"
+  ],
+  "reject": ["shifted", "menu-view: close dark", "menu-view: action dark delete"],
+  "screenshot": {
+    "golden": "menu-view-dark.png",
+    "crop": {
+      "left": 640,
+      "top": 0,
+      "width": 560,
+      "height": 420
+    },
+    "maxDifferentPixels": 1
+  }
+}

@@ -21,6 +21,13 @@ const coreDirectory = path.dirname(createRequire(import.meta.url).resolve("@reac
  * something mounts it; the overlay's spec compares its exports with the library's `src/bindings.ts` to fail first.
  */
 const linuxPackageOverlayIndex: Readonly<Record<string, string>> = {
+  "@react-native-menu/menu/src/UIMenuView": path.join(
+    coreDirectory,
+    "src-linux",
+    "@react-native-menu",
+    "menu",
+    "UIMenuView.linux.tsx",
+  ),
   "expo-modules-core/build/polyfill/index": path.join(
     coreDirectory,
     "src-linux",

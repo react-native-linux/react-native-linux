@@ -1,0 +1,26 @@
+{
+  "name": "menu-view-disabled-row",
+  "bundle": "menu-view.tsx",
+  "ready": "menu-view: ready",
+  "frames": 600,
+  "windowFlags": ["--no-decorations"],
+  "automation": {
+    "listErrorsMustBeEmpty": true
+  },
+  "steps": [
+    "click 110 32",
+    "await menu-view: open light 1",
+    "sleep 400",
+    "click 150 195",
+    "sleep 250",
+    "key Down press",
+    "key Down release",
+    "sleep 200",
+    "key Return press",
+    "key Return release",
+    "sleep 200",
+    "await menu-view: action light"
+  ],
+  "expect": ["menu-view: ready 0,64 640x656", "menu-view: open light 1"],
+  "reject": ["shifted", "action light locked"]
+}
