@@ -1,3 +1,4 @@
+#include "BackdropProps.h"
 #include "RetainedScene.h"
 #include "SceneTestSupport.h"
 
@@ -210,6 +211,7 @@ void expectResetTo(const SceneNode& node, const SceneNode& reference) {
     EXPECT_EQ(node.childTags, reference.childTags);
     EXPECT_EQ(node.layoutMetrics, reference.layoutMetrics);
     EXPECT_EQ(node.backgroundColor, reference.backgroundColor);
+    EXPECT_FLOAT_EQ(node.backdropSigma, reference.backdropSigma);
     EXPECT_EQ(node.backgroundImage.size(), reference.backgroundImage.size());
     EXPECT_EQ(node.shadows.size(), reference.shadows.size());
     EXPECT_EQ(node.borderMetrics, reference.borderMetrics);
@@ -248,6 +250,7 @@ const std::vector<std::string>& comparedSceneNodeFields() {
                                                  "childTags",
                                                  "layoutMetrics",
                                                  "backgroundColor",
+                                                 "backdropSigma",
                                                  "backgroundImage",
                                                  "shadows",
                                                  "borderMetrics",
@@ -336,8 +339,12 @@ namespace {
  * had never held anything.
  */
 TEST(SceneNodeResetTest, RewritingATagWithABareViewLeavesNothingOfThePreviousComponentBehind) {
+    auto backdrop = std::make_shared<react_native_linux::BackdropProps>();
+    backdrop->backdropSigma = 8;
+
     const std::vector<std::pair<const char*, ShadowView>> previousOccupants{
         {"View", decoratedView()},
+        {"Backdrop", makeStyledView(kNodeTag, loadedFrame(), backdrop)},
         {"Paragraph", decoratedParagraph()},
         {"Image", decoratedImage()},
         {"ScrollView", decoratedScrollView()},
