@@ -35,6 +35,7 @@ const touchPanHandlerTag = 12;
 const touchTapHandlerTag = 13;
 const firstPointerId = 1;
 const secondPointerId = 2;
+const touchType = 0;
 const dragDistance = 50;
 const movesBeforeDetach = 1;
 const rect = { bottom: 100, left: 0, right: 100, top: 0 };
@@ -360,7 +361,6 @@ it("releases a cancelled touch for a tap and a fresh pan with the same identifie
     stateActive,
     stateEnd,
   ]);
-  const touchType = 0;
   for (const [event] of pan.mock.calls) {
     expect(propertyOf(propertyOf(event, "nativeEvent"), "pointerType")).toBe(touchType);
   }
