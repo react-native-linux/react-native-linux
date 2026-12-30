@@ -33,6 +33,8 @@ const UPDATE_FLAG = "--update";
 const COMMAND_ARGUMENTS_START = 2;
 const ACTIVATION_URL = "fresh://open";
 const HERMES_BYTECODE_MAGIC = "c61fbc03c103191f";
+const HERMES_BYTECODE_MAGIC_BYTES = 8;
+const BUNDLE_START = 0;
 const LAUNCH_SCRIPT = "launch:linux";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
@@ -157,7 +159,7 @@ const unpackBundle = (name: string): void => {
   run("pnpm", ["pack", "--out", archive], directory);
   run("tar", ["-xzf", archive], directory);
   const bundle = readFileSync(path.join(directory, "package", "build", "index.linux.bundle.js"));
-  if (!bundle.toString("hex").startsWith(HERMES_BYTECODE_MAGIC)) {
+  if (bundle.toString("hex", BUNDLE_START, HERMES_BYTECODE_MAGIC_BYTES) !== HERMES_BYTECODE_MAGIC) {
     throw new Error("the packed app's bundle is not Hermes bytecode");
   }
   if (!readFileSync(path.join(directory, "package", "build", "assets", "logo.png")).equals(readFileSync(image))) {

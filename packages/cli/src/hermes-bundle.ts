@@ -23,10 +23,10 @@ const packageDirectory = (name: string, from: string): string =>
   path.dirname(createRequire(path.join(from, "package.json")).resolve(`${name}/package.json`));
 
 const run = (command: string, commandArguments: readonly string[]): void => {
-  const { status } = spawnSync(command, commandArguments, { stdio: "inherit" });
+  const { status, error } = spawnSync(command, commandArguments, { stdio: "inherit" });
 
   if (status !== SUCCESSFUL_EXIT_STATUS) {
-    throw new Error(`${path.basename(command)} failed with exit status ${String(status)}`);
+    throw new Error(`${path.basename(command)} failed: ${error?.message ?? `exit status ${String(status)}`}`);
   }
 };
 
@@ -92,13 +92,13 @@ const writeHermesBundle = ({
 }: HermesBundle): void => {
   const reactNative = packageDirectory("react-native", projectRoot);
   const compiler = findCompiler(reactNative, host);
-  const temporaryPath = `${outputPath}.tmp`;
+  const scratch = path.join(path.dirname(bundlePath), path.basename(outputPath));
   const compilation = {
     bundlePath,
     compiler,
-    outputPath: temporaryPath,
+    outputPath: `${scratch}.tmp`,
     reactNative,
-    sourceMapPath: path.join(path.dirname(bundlePath), `${path.basename(outputPath)}.map`),
+    sourceMapPath: `${scratch}.map`,
   };
 
   rmSync(outputPath, { force: true });
@@ -108,7 +108,7 @@ const writeHermesBundle = ({
   } else {
     compile({ ...compilation, compiler });
   }
-  renameSync(temporaryPath, outputPath);
+  renameSync(compilation.outputPath, outputPath);
 };
 
 export { writeHermesBundle };

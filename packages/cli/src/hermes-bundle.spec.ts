@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { tmpdir } from "node:os";
@@ -56,7 +56,7 @@ describe("writeHermesBundle", () => {
     warn.mockRestore();
   });
 
-  it("stops the build and leaves no bundle under the final name when the compiler fails", () => {
+  it("stops the build and leaves nothing beside the bundle when the compiler fails", () => {
     const { bundlePath, outputPath } = bundle('print("ready");\n');
 
     writeHermesBundle({ bundlePath, outputPath, projectRoot });
@@ -64,8 +64,22 @@ describe("writeHermesBundle", () => {
 
     expect(() => {
       writeHermesBundle({ bundlePath, outputPath, projectRoot });
-    }).toThrow("hermesc failed with exit status");
-    expect(existsSync(outputPath)).toBe(false);
+    }).toThrow("hermesc failed: exit status");
+    expect(readdirSync(path.dirname(outputPath))).toStrictEqual([]);
+  });
+
+  it("says why hermesc could not start", () => {
+    const { bundlePath, outputPath } = bundle('print("ready");\n');
+    const emptyProject = path.dirname(bundlePath);
+
+    for (const name of ["react-native", "hermes-compiler"]) {
+      mkdirSync(path.join(emptyProject, "node_modules", name), { recursive: true });
+      writeFileSync(path.join(emptyProject, "node_modules", name, "package.json"), "{}");
+    }
+
+    expect(() => {
+      writeHermesBundle({ bundlePath, outputPath, projectRoot: emptyProject });
+    }).toThrow("hermesc failed: spawnSync");
   });
 });
 
