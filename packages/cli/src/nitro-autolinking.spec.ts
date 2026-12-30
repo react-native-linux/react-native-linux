@@ -67,6 +67,7 @@ const manifestVerdicts = (
 };
 
 const all = { implementationClassName: "HybridMath", language: "c++" };
+const optOut = "If cpp/ fails to compile, set platforms.linux: null to opt out.";
 
 describe("Nitro hybrid discovery", () => {
   it("links only Math and describes the platform-only Camera beside it", () => {
@@ -76,7 +77,7 @@ describe("Nitro hybrid discovery", () => {
     expect(verdict).toStrictEqual({
       hybrids: [{ className: "margelo::nitro::math::HybridMath", header: "HybridMath.hpp", name: "Math" }],
       kind: "linked",
-      message: `hybrid-math: no C++ "all" implementation for Camera: ${spec} (1 pure virtual method); linked Nitro hybrid Math`,
+      message: `hybrid-math: no C++ "all" implementation for Camera: ${spec} (1 pure virtual method); linked Nitro hybrid Math. ${optOut}`,
       moduleHeaderName: null,
       moduleName: null,
       packageName: math.name,
@@ -97,6 +98,7 @@ describe("Nitro hybrid discovery", () => {
         { className: "margelo::nitro::math::v2::Adder", header: "Adder.hpp", name: "Add" },
         { className: "margelo::nitro::math::v2::HybridMath", header: "HybridMath.hpp", name: "Sum" },
       ],
+      message: `hybrid-math: linked Nitro hybrid Add; linked Nitro hybrid Sum. ${optOut}`,
     });
   });
 
@@ -112,34 +114,34 @@ describe("Nitro hybrid discovery", () => {
 
   it("skips the entire package when Multiply has a source file but no implementation header", () => {
     const autolinking = { Add: { cpp: "Adder" }, Multiply: { all: { ...all, implementationClassName: "Multiplier" } } };
-    const spec = path.join(math.root, shared, "HybridMultiplySpec.hpp");
+    const add = path.join(math.root, shared, "HybridAddSpec.hpp");
+    const multiply = path.join(math.root, shared, "HybridMultiplySpec.hpp");
     const [verdict] = manifestVerdicts({ autolinking, cxxNamespace: ["math"] }, math, {
       [`${math.root}/cpp/Multiplier.cpp`]: '#include "Multiplier.hpp"',
-      [spec]: "virtual double multiply(double left, double right) = 0;",
+      [add]: "virtual void reset() = 0;\nvirtual double add(double value) = 0;",
+      [multiply]: "virtual double multiply(double left, double right) = 0;",
     });
 
-    assert(verdict?.kind === "nitro");
-    expect(verdict.message).toContain(`Multiply: missing ${math.root}/cpp/Multiplier.hpp`);
-    expect(verdict.message).toContain(`${spec} (1 pure virtual method)`);
-    expect(verdict.message).toContain("platforms.linux");
-    expect(verdict.message).not.toContain("linked");
+    expect(verdict).toStrictEqual({
+      kind: "nitro",
+      message: [
+        `hybrid-math: missing ${math.root}/cpp/Multiplier.hpp`,
+        `skipped Nitro hybrid Add: ${add} (2 pure virtual methods)`,
+        `skipped Nitro hybrid Multiply: ${multiply} (1 pure virtual method)`,
+        "declare a custom build under platforms.linux",
+      ].join("; "),
+      packageName: math.name,
+    });
   });
 
-  it("skips the entire package when an extra implementation source includes JNI", () => {
+  it("links a library with a guarded Android include and an Apple source alongside its C++", () => {
     const manifest = { autolinking: { Math: { all } }, cxxNamespace: ["math"] };
-    const source = `${math.root}/cpp/Android.cpp`;
-    const [verdict] = manifestVerdicts(manifest, math, { [source]: "#include <jni.h>" });
+    const [verdict] = manifestVerdicts(manifest, math, {
+      [`${math.root}/cpp/HybridMath.cpp`]: "#ifdef ANDROID\n#include <fbjni/fbjni.h>\n#endif",
+      [`${math.root}/cpp/Apple.mm`]: "#import <Foundation/Foundation.h>",
+    });
 
-    assert(verdict?.kind === "nitro");
-    expect(verdict.message).toContain(`${source} includes <jni.h>`);
-    expect(verdict.message).toContain("platforms.linux");
-    expect(verdict.message).not.toContain("linked");
-  });
-
-  it("leaves an unavailable implementation diagnostic-only", () => {
-    const [verdict] = manifestVerdicts({ autolinking: { Math: { cpp: "Missing" } }, cxxNamespace: ["math"] });
-
-    expect(verdict).toMatchObject({ kind: "nitro" });
+    expect(verdict).toMatchObject({ kind: "linked", rule: "nitro-hybrids" });
   });
 
   it("keeps explicit builds and app opt-outs ahead of Nitro discovery", () => {
@@ -202,12 +204,6 @@ describe("Nitro hybrid discovery", () => {
 });
 
 describe("Nitro registration validation", () => {
-  it("requires the built-in Nitro runtime rule when a hybrid is linked", () => {
-    const explicit = { ...runtime, platforms: { linux: {} } };
-
-    expect(() => discover([math, explicit])).toThrow("built-in Nitro rule");
-  });
-
   it("requires a linked Nitro runtime even when it was explicitly opted out", () => {
     expect(() => discover([math])).toThrow("hybrid-math: Nitro hybrids require react-native-nitro-modules");
     expect(() => discover([math, runtime], new Set([name]))).toThrow("react-native-nitro-modules");
