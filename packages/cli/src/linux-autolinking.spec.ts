@@ -170,33 +170,6 @@ describe("discoverLinuxAutolinking, an explicit platforms.linux descriptor", () 
 });
 
 describe("discoverLinuxAutolinking, Nitro", () => {
-  it("compiles every hybrid object with an all implementation and names the rest", () => {
-    const autolinking = {
-      HybridBroken: "not an object",
-      HybridCamera: { android: { language: "kotlin" }, ios: { language: "swift" } },
-      HybridMath: { all: { language: "c++" } },
-    };
-    const files = { "/node_modules/nitro-lib/nitro.json": JSON.stringify({ autolinking }) };
-
-    expect(discoverOne(packageAt("nitro-lib"), files)).toStrictEqual({
-      compiled: ["HybridMath"],
-      kind: "nitro",
-      message:
-        'nitro-lib: Nitro hybrid objects compiled: HybridMath; no "all" implementation in /node_modules/nitro-lib/nitro.json for HybridBroken, HybridCamera, which throw when created',
-      packageName: "nitro-lib",
-      unimplemented: ["HybridBroken", "HybridCamera"],
-    });
-  });
-
-  it("reads a nitro.json without an autolinking object as compiling nothing", () => {
-    const files = { "/node_modules/nitro-lib/nitro.json": "{}" };
-
-    expect(discoverOne(packageAt("nitro-lib"), files)).toMatchObject({
-      message: "nitro-lib: Nitro hybrid objects compiled: none",
-      unimplemented: [],
-    });
-  });
-
   it("fails loudly, naming the file, when a config is not a JSON object", () => {
     const files = { "/node_modules/nitro-lib/nitro.json": "[]" };
 

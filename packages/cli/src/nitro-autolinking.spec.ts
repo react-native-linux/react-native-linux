@@ -1,25 +1,31 @@
 import type { AutolinkingDependency, AutolinkingVerdict } from "./linux-autolinking-types.ts";
 import { assert, describe, expect, it } from "vitest";
-import { discoverLinuxAutolinking } from "./linux-autolinking.ts";
+import { discoverLinuxAutolinking, readNitroMethods } from "./linux-autolinking.ts";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { generateAutolinkingCMake } from "./autolinking-cmake.ts";
+import path from "node:path";
 
 const name = "react-native-nitro-modules";
 const root = `/node_modules/${name}`;
+const runtime = { name, platforms: {}, root };
+const harness = path.join(import.meta.dirname, "../../test-harness");
+const math = { name: "hybrid-math", platforms: {}, root: path.join(harness, "modules/hybrid-math") };
+const shared = "nitrogen/generated/shared/c++";
 const discover = (
-  platforms: AutolinkingDependency["platforms"],
+  dependencies: readonly AutolinkingDependency[],
   optedOutDependencyNames: ReadonlySet<string> = new Set(),
 ): readonly AutolinkingVerdict[] =>
   discoverLinuxAutolinking({
     applicationConfigPath: "/app/react-native.config.js",
-    dependencies: [{ name, platforms, root }],
-    listSourceFiles: () => [],
+    dependencies,
+    listSourceFiles: (directory) => readdirSync(directory).map((file) => path.join(directory, file)),
     optedOutDependencyNames,
-    readFile: () => null,
+    readFile: (file) => (existsSync(file) ? readFileSync(file, "utf8") : null),
   });
 
 describe("Nitro runtime discovery", () => {
   it("passes the package root to core without including Nitro's Android build", () => {
-    const [verdict] = discover({ android: {} });
+    const [verdict] = discover([{ ...runtime, platforms: { android: {} } }]);
 
     assert(verdict?.kind === "linked");
     const cmake = generateAutolinkingCMake([verdict], [], "/app/build/codegen");
@@ -29,9 +35,150 @@ describe("Nitro runtime discovery", () => {
   });
 
   it("respects the application's opt-out and an explicit Linux build", () => {
-    const platforms = { linux: { sourceDir: "/provider/linux" } };
+    const explicit = { ...runtime, platforms: { linux: { sourceDir: "/provider/linux" } } };
 
-    expect(discover(platforms)).toMatchObject([{ cmakeListsPath: "/provider/linux/CMakeLists.txt", rule: "explicit" }]);
-    expect(discover(platforms, new Set([name]))).toMatchObject([{ kind: "opted-out" }]);
+    expect(discover([explicit])).toMatchObject([
+      { cmakeListsPath: "/provider/linux/CMakeLists.txt", rule: "explicit" },
+    ]);
+    expect(discover([explicit], new Set([name]))).toMatchObject([{ kind: "opted-out" }]);
   });
+});
+
+const manifestVerdicts = (manifest: unknown, dependency: AutolinkingDependency = math): readonly AutolinkingVerdict[] =>
+  discoverLinuxAutolinking({
+    applicationConfigPath: "/app/react-native.config.js",
+    dependencies: [dependency, runtime],
+    listSourceFiles: () => [],
+    optedOutDependencyNames: new Set(),
+    readFile: (file) => (file === path.join(dependency.root, "nitro.json") ? JSON.stringify(manifest) : null),
+  });
+
+const all = { implementationClassName: "HybridMath", language: "c++" };
+
+describe("Nitro hybrid discovery", () => {
+  it("links only Math and describes the platform-only Camera beside it", () => {
+    const [verdict] = discover([runtime, math]);
+    const spec = path.join(math.root, shared, "HybridCameraSpec.hpp");
+
+    expect(verdict).toStrictEqual({
+      hybrids: [{ className: "margelo::nitro::math::HybridMath", header: "HybridMath.hpp", name: "Math" }],
+      kind: "linked",
+      message: `hybrid-math: no C++ "all" implementation for Camera: ${spec} (1 pure virtual method); linked Nitro hybrid Math`,
+      moduleHeaderName: null,
+      moduleName: null,
+      packageName: math.name,
+      root: math.root,
+      rule: "nitro-hybrids",
+    });
+  });
+
+  it("uses manifest names, sorted independently of the class and nested C++ namespace", () => {
+    const autolinking = Object.fromEntries([
+      ["Sum", { all }],
+      ["Add", { all: { ...all, implementationClassName: "Adder" } }],
+    ]);
+    const [verdict] = manifestVerdicts({ autolinking, cxxNamespace: ["math", "v2"] });
+
+    expect(verdict).toMatchObject({
+      hybrids: [
+        { className: "margelo::nitro::math::v2::Adder", header: "Adder.hpp", name: "Add" },
+        { className: "margelo::nitro::math::v2::HybridMath", header: "HybridMath.hpp", name: "Sum" },
+      ],
+    });
+  });
+
+  it("keeps explicit builds and app opt-outs ahead of Nitro discovery", () => {
+    const explicit = { ...math, platforms: { linux: {} } };
+
+    expect(discover([explicit])).toMatchObject([{ rule: "explicit" }]);
+    expect(discover([math], new Set([math.name]))).toMatchObject([{ kind: "opted-out" }]);
+  });
+
+  it("reports all six Unistyles specs without assuming a registration from a generated header", () => {
+    const packageName = "react-native-unistyles";
+    const directory = path.join(harness, "node_modules", packageName);
+    const [verdict] = discover([{ name: packageName, platforms: {}, root: directory }]);
+
+    assert(verdict?.kind === "nitro");
+    expect(verdict.message).toContain("missing nitro.json");
+    for (const [object, count] of Object.entries({
+      NativePlatform: 18,
+      UnistylesNavigationBar: 3,
+      UnistylesRuntime: 19,
+      UnistylesShadowRegistry: 0,
+      UnistylesStatusBar: 3,
+      UnistylesStyleSheet: 2,
+    })) {
+      const header = path.join(directory, shared, `Hybrid${object}Spec.hpp`);
+
+      expect(verdict.message).toContain(`${object}: ${header} (${count} pure virtual methods)`);
+    }
+  });
+
+  it("distinguishes an empty manifest from a missing manifest", () => {
+    const [verdict] = manifestVerdicts({});
+
+    expect(verdict).toMatchObject({ kind: "nitro", message: "hybrid-math: no registrations in nitro.json" });
+  });
+
+  it("keeps unavailable objects diagnostic-only and names each missing spec", () => {
+    const autolinking = { Broken: false, Camera: { ios: {} }, Other: { all: { language: "swift" } } };
+    const [verdict] = manifestVerdicts({ autolinking });
+
+    assert(verdict?.kind === "nitro");
+    for (const object of Object.keys(autolinking)) {
+      const spec = path.join(math.root, shared, `Hybrid${object}Spec.hpp`);
+
+      expect(verdict.message).toContain(`${object}: missing ${spec}`);
+    }
+  });
+
+  it("extracts pure virtual methods in declaration order, including callbacks", () => {
+    const declarations = [
+      "  virtual void observe(const std::function<void(int, int)>& callback) = 0;",
+      "  virtual void inherited();",
+      "  void loadHybridMethods() override;",
+      "  virtual double add(double left, double right)=0;",
+      "  virtual std::function<void()> subscribe() = 0; ",
+    ];
+
+    expect(readNitroMethods(declarations.join("\r\n"))).toStrictEqual(["observe", "add", "subscribe"]);
+  });
+});
+
+describe("Nitro registration validation", () => {
+  it("requires a linked Nitro runtime even when it was explicitly opted out", () => {
+    expect(() => discover([math])).toThrow("hybrid-math: Nitro hybrids require react-native-nitro-modules");
+    expect(() => discover([math, runtime], new Set([name]))).toThrow("react-native-nitro-modules");
+  });
+
+  it("rejects duplicate hybrid names across packages before generation", () => {
+    expect(() => discover([runtime, math, { ...math, name: "another" }])).toThrow(
+      "Duplicate Nitro hybrid Math in another and hybrid-math",
+    );
+  });
+
+  it("rejects path traversal even when looking up an unavailable spec", () => {
+    expect(() => manifestVerdicts({ autolinking: { "../Camera": {} } })).toThrow("invalid Nitro hybrid object name");
+  });
+
+  it.each([
+    { autolinking: { Math: { all } } },
+    { autolinking: { Math: { all } }, cxxNamespace: ["9math"] },
+    { autolinking: { Math: { all } }, cxxNamespace: ["math::other"] },
+    { autolinking: { Math: { all } }, cxxNamespace: [null] },
+    { autolinking: { Math: { all: { language: "c++" } } }, cxxNamespace: ["math"] },
+    { autolinking: { Math: { all: { ...all, implementationClassName: "../Hybrid" } } }, cxxNamespace: [] },
+  ])("rejects invalid C++ names in %j", (manifest) => {
+    expect(() => manifestVerdicts(manifest)).toThrow("invalid implementationClassName or cxxNamespace");
+  });
+
+  it.each([{ ...math, name: "math\nother" }, { ...math, root: '/app/"math' }])(
+    "rejects unsafe package metadata in %j",
+    (dependency) => {
+      const manifest = { autolinking: { Math: { all } }, cxxNamespace: ["math"] };
+
+      expect(() => manifestVerdicts(manifest, dependency)).toThrow("Unsafe Nitro package path or name");
+    },
+  );
 });

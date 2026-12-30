@@ -4,7 +4,8 @@ import type {
   AutolinkingVerdict,
   NativeBuildDescriptor,
 } from "./linux-autolinking-types.ts";
-import { documentScanner } from "./linux-autolinking-types.ts";
+import { classifyNitro, readNitroMethods, validateNitro } from "./nitro-autolinking.ts";
+import { documentScanner, isRecord } from "./linux-autolinking-types.ts";
 import path from "node:path";
 
 const linuxPlatformName = "linux";
@@ -17,9 +18,6 @@ const nonPortableIncludes = [
   { include: "#import", pattern: /^\s*#\s*import\b/mu },
   { include: "an Apple framework header", pattern: /^\s*#\s*include\s*<(?:AppKit|Foundation|UIKit)\//mu },
 ];
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const readJsonObject = (request: AutolinkingRequest, filePath: string): Record<string, unknown> | null => {
   const contents = request.readFile(filePath);
@@ -64,37 +62,6 @@ const linkExplicitly = (dependency: AutolinkingDependency, linux: NativeBuildDes
   return linked("explicit", { cmakeListsPath, descriptor: linux, packageName: dependency.name });
 };
 
-const describeUnimplemented = (unimplemented: readonly string[], configPath: string): string => {
-  const names = unimplemented.join(", ");
-
-  return names === "" ? "" : `; no "all" implementation in ${configPath} for ${names}, which throw when created`;
-};
-
-const classifyNitro = (
-  packageName: string,
-  configPath: string,
-  config: Record<string, unknown>,
-): AutolinkingVerdict => {
-  const { autolinking: declared } = config;
-  const autolinking = isRecord(declared) ? declared : {};
-  const hybridObjectNames = Object.keys(autolinking).toSorted();
-  const isPortable = (name: string): boolean => {
-    const entry = autolinking[name];
-
-    return isRecord(entry) && "all" in entry;
-  };
-  const compiled = hybridObjectNames.filter((name) => isPortable(name));
-  const unimplemented = hybridObjectNames.filter((name) => !isPortable(name));
-
-  return {
-    compiled,
-    kind: "nitro",
-    message: `${packageName}: Nitro hybrid objects compiled: ${compiled.join(", ") || "none"}${describeUnimplemented(unimplemented, configPath)}`,
-    packageName,
-    unimplemented,
-  };
-};
-
 const lacksLinuxPlatform = ({ platforms }: Record<string, unknown>): boolean =>
   !Array.isArray(platforms) || !platforms.includes(linuxPlatformName);
 
@@ -102,11 +69,10 @@ const classifyByConfigFile = (
   request: AutolinkingRequest,
   dependency: AutolinkingDependency,
 ): AutolinkingVerdict | null => {
-  const nitroConfigPath = path.join(dependency.root, "nitro.json");
-  const nitroConfig = readJsonObject(request, nitroConfigPath);
+  const nitro = classifyNitro(request, dependency, readJsonObject(request, path.join(dependency.root, "nitro.json")));
 
-  if (nitroConfig !== null) {
-    return classifyNitro(dependency.name, nitroConfigPath, nitroConfig);
+  if (nitro !== null) {
+    return nitro;
   }
 
   const expoConfigPath = path.join(dependency.root, "expo-module.config.json");
@@ -289,9 +255,13 @@ const readOptedOutDependencyNames = (applicationConfig: unknown): ReadonlySet<st
 };
 
 /** #146: one verdict per dependency (docs/research/ecosystem-compatibility.md §4.1), with opt-out first. */
-const discoverLinuxAutolinking = (request: AutolinkingRequest): readonly AutolinkingVerdict[] =>
-  request.dependencies
+const discoverLinuxAutolinking = (request: AutolinkingRequest): readonly AutolinkingVerdict[] => {
+  const verdicts = request.dependencies
     .toSorted((left, right) => left.name.localeCompare(right.name))
     .map((dependency) => classifyDependency(request, dependency));
 
-export { discoverLinuxAutolinking, parseReactNativeConfig, readOptedOutDependencyNames };
+  validateNitro(verdicts);
+  return verdicts;
+};
+
+export { discoverLinuxAutolinking, parseReactNativeConfig, readNitroMethods, readOptedOutDependencyNames };
