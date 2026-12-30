@@ -147,21 +147,16 @@ public:
     IoThreads& operator=(const IoThreads&) = delete;
     IoThreads& operator=(IoThreads&&) = delete;
 
-    ~IoThreads() {
-        closeAll("the process is exiting");
-        for (auto& ioThread : ioThreads_) {
-            ioThread.thread.join();
-        }
-    }
+    ~IoThreads() { closeAll("the process is exiting"); }
 
     void start(const std::shared_ptr<Connection>& connection) {
         std::list<IoThread> started;
-        auto& ioThread = started.emplace_back(IoThread{.connection = connection, .thread = {}, .isFinished = false});
+        auto& ioThread = started.emplace_back(IoThread{.connection = connection, .thread = {}});
         const std::scoped_lock lock{mutex_};
-        joinFinished();
-        ioThread.thread = std::thread([this, &ioThread]() {
+        std::erase_if(ioThreads_, [](const IoThread& finished) { return !finished.connection; });
+        ioThread.thread = std::jthread([this, &ioThread]() {
             ioThread.connection->run();
-            finish(ioThread);
+            release(ioThread);
         });
         ioThreads_.splice(ioThreads_.end(), started);
     }
@@ -184,31 +179,14 @@ public:
 private:
     struct IoThread {
         std::shared_ptr<Connection> connection;
-        std::thread thread;
-        bool isFinished{false};
+        std::jthread thread;
     };
 
     IoThreads() { OPENSSL_init_ssl(0, nullptr); }
 
-    /** Destroying a connection joins Asio's resolver thread, so the record is marked only afterwards. */
-    void finish(IoThread& ioThread) {
-        release(ioThread).reset();
-        const std::scoped_lock lock{mutex_};
-        ioThread.isFinished = true;
-    }
-
     std::shared_ptr<Connection> release(IoThread& ioThread) {
         const std::scoped_lock lock{mutex_};
         return std::exchange(ioThread.connection, nullptr);
-    }
-
-    void joinFinished() {
-        ioThreads_.remove_if([](IoThread& ioThread) {
-            if (ioThread.isFinished) {
-                ioThread.thread.join();
-            }
-            return ioThread.isFinished;
-        });
     }
 
     std::vector<std::shared_ptr<Connection>> liveConnections() {
@@ -564,13 +542,13 @@ void BeastWebSocketClient::close(const std::string& reason) {
 }
 
 void BeastWebSocketClient::send(const std::string& message) {
-    if (const auto connection = Connection::lock(connection_)) {
+    if (const auto connection = connection_.lock()) {
         connection->send(message);
     }
 }
 
 void BeastWebSocketClient::ping() {
-    if (const auto connection = Connection::lock(connection_)) {
+    if (const auto connection = connection_.lock()) {
         connection->ping();
     }
 }

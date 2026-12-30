@@ -35,19 +35,20 @@ boost::asio::ssl::context makeWebSocketTlsContext();
  * the end of an open connection reaches the closed callback once. A connect that fails reports only its failure.
  *
  * Threading contract: the owner sets callbacks before connecting, connects once, and calls every member from outside
- * the I/O thread. This object is only a handle: from `connect` on, the I/O thread alone owns the connection and frees
- * it as soon as it ends. `close` and the destructor, which closes, never wait for the peer or for a DNS lookup. `close`
- * reports the close, and the failure of a connect still in progress, on the caller's thread. The I/O thread then sends
- * what was queued and the close frame, and drops a peer that has not finished after `handshakeTimeout`.
+ * the I/O thread, except that callbacks may call `send` and `ping`. This object is only a handle: from `connect` on,
+ * the I/O thread owns the connection and frees it as soon as it ends; the handle holds it only for the length of a
+ * call. `close` and the destructor, which closes, never wait for the peer or for a DNS lookup. `close` reports the
+ * close, and the failure of a connect still in progress, on the caller's thread. The I/O thread then sends what was
+ * queued and the close frame, and drops a peer that has not finished after `handshakeTimeout`.
  *
  * An open connection has no deadline, so a peer that vanishes without closing TCP is noticed only by the next `close`
  * or by the kernel. That includes a peer that goes silent after a malformed frame, which Beast answers by itself.
  *
  * One recursive lock per connection is held while a callback runs, so once `close` returns no callback is running or
- * will run. That makes two demands on callbacks. They may only post work, never wait for the thread that closes; those
- * `WebSocketModule` installs lock a weak reference and post through `CallInvoker::invokeAsync`. And because such a
- * callback briefly owns its module, the host calls `closeAll` before it releases its modules and runtime; otherwise
- * the I/O thread could be the one to destroy the module, after its runtime.
+ * will run. That makes two demands on callbacks. They may only post work, never wait for the thread that closes or own
+ * a client; those `WebSocketModule` installs lock a weak reference and post through `CallInvoker::invokeAsync`. And
+ * because such a callback briefly owns its module, the host calls `closeAll` before it releases its modules and
+ * runtime; otherwise the I/O thread could be the one to destroy the module, after its runtime.
  *
  * At process exit a static destructor calls `closeAll` and joins every I/O thread before OpenSSL cleans up.
  * `kTeardownGrace` bounds that wait, except for a DNS lookup already in flight, which cannot be interrupted.

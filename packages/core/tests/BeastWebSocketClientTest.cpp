@@ -38,22 +38,29 @@ namespace {
 
 constexpr std::string_view kSlowHost = "rnl-slow-lookup.invalid";
 
-/** Holds a lookup of `kSlowHost` until released, the way an unreachable name server would. */
+/** While it lives, holds a lookup of `kSlowHost` until released, the way an unreachable name server would. */
 struct SlowLookup {
+    SlowLookup() { active = this; }
+
+    SlowLookup(const SlowLookup&) = delete;
+    SlowLookup(SlowLookup&&) = delete;
+    SlowLookup& operator=(const SlowLookup&) = delete;
+    SlowLookup& operator=(SlowLookup&&) = delete;
+
+    ~SlowLookup() { active = nullptr; }
+
+    static inline std::atomic<SlowLookup*> active{nullptr};
     std::promise<void> started;
     std::promise<void> released;
 };
-
-std::atomic<SlowLookup*> slowLookup{nullptr};
 
 } // namespace
 
 /** Shadows libc's lookup in this binary. */
 extern "C" int getaddrinfo(const char* node, const char* service, const addrinfo* hints, addrinfo** results) {
-    if (node != nullptr && node == kSlowHost) {
-        SlowLookup& lookup = *slowLookup.load();
-        lookup.started.set_value();
-        lookup.released.get_future().wait();
+    if (auto* lookup = SlowLookup::active.load(); lookup != nullptr && node != nullptr && node == kSlowHost) {
+        lookup->started.set_value();
+        lookup->released.get_future().wait_for(std::chrono::seconds{5});
         return EAI_NONAME;
     }
     static const auto libcLookup = reinterpret_cast<decltype(&getaddrinfo)>(dlsym(RTLD_NEXT, "getaddrinfo"));
@@ -289,11 +296,11 @@ TEST(BeastWebSocketClientTest, AnInvalidUrlsCallbackMayDestroyTheClient) {
     EXPECT_EQ(client, nullptr);
 }
 
+/** Neither `close` nor the join of finished threads in the next `connect` may wait for a lookup in flight. */
 TEST(BeastWebSocketClientTest, ASlowLookupDelaysNeitherCloseNorTheNextConnect) {
     const auto threads = countEntries(kThreads);
     const auto refusedUrl = refusedWebSocketUrl();
     SlowLookup lookup;
-    slowLookup = &lookup;
     EventLog slowLog;
     EventLog nextLog;
     auto slow = std::make_unique<BeastWebSocketClient>();
@@ -415,11 +422,12 @@ TEST(BeastWebSocketClientTest, PingsFromTheOpenCallbackDoNotBlockCloseAfterATcpD
     EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
 }
 
-void closeDuringStalledWrite(bool halfClose) {
+/** Runs `close` once the client's write has filled the socket buffers, then expects the connection to end. */
+void closeDuringStalledWrite(std::chrono::milliseconds timeout, auto close) {
     const auto threads = countEntries(kThreads);
     boost::asio::io_context ioContext;
     EventLog log;
-    BeastWebSocketClient client{halfClose ? 5s : 200ms};
+    BeastWebSocketClient client{timeout};
     websocket::stream<tcp::socket> peer{ioContext};
     auto& socket = peer.next_layer();
     ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log, socket, "ws://127.0.0.1", 4096));
@@ -442,22 +450,34 @@ void closeDuringStalledWrite(bool halfClose) {
 
     client.ping();
     client.ping();
-    client.close("done");
-    if (halfClose) {
-        EXPECT_EQ(log.waitFor(2, 1s), (Events{"open", "closed"}));
-        boost::system::error_code error;
-        peer.write(boost::asio::buffer(std::string{"late"}), error);
-        EXPECT_FALSE(error);
-        socket.shutdown(tcp::socket::shutdown_send, error);
-        EXPECT_FALSE(error);
-    }
-    EXPECT_TRUE(returnsTo(kThreads, threads));
+    close(client, peer);
+    EXPECT_EQ(log.waitFor(2, 1s), (Events{"open", "closed"}));
+    EXPECT_TRUE(returnsTo(kThreads, threads, 3s));
     EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
 }
 
-TEST(BeastWebSocketClientTest, OverlappingPingsBehindAStalledWriteDoNotBlockClose) { closeDuringStalledWrite(false); }
+TEST(BeastWebSocketClientTest, OverlappingPingsBehindAStalledWriteDoNotBlockClose) {
+    closeDuringStalledWrite(200ms, [](auto& client, auto&) { client.close("done"); });
+}
 
-TEST(BeastWebSocketClientTest, AHalfCloseDuringCloseAbortsAStalledWrite) { closeDuringStalledWrite(true); }
+TEST(BeastWebSocketClientTest, AHalfCloseDuringCloseAbortsAStalledWrite) {
+    closeDuringStalledWrite(1min, [](auto& client, auto& peer) {
+        client.close("done");
+        boost::system::error_code error;
+        peer.write(boost::asio::buffer(std::string{"late"}), error);
+        EXPECT_FALSE(error);
+        peer.next_layer().shutdown(tcp::socket::shutdown_send, error);
+        EXPECT_FALSE(error);
+    });
+}
+
+TEST(BeastWebSocketClientTest, ACloseFrameFromThePeerDoesNotExtendTheDeadlineOfACloseUnderWay) {
+    closeDuringStalledWrite(1min, [](auto&, auto& peer) {
+        BeastWebSocketClient::closeAll("teardown");
+        constexpr std::array<unsigned char, 2> closeFrame{0x88, 0};
+        boost::asio::write(peer.next_layer(), boost::asio::buffer(closeFrame));
+    });
+}
 
 void closeDuringText(BeastWebSocketClient& client, EventLog& log, auto& transport, unsigned char payload,
                      std::ptrdiff_t threads) {
@@ -548,6 +568,7 @@ TEST(BeastWebSocketClientTest, MessagesQueuedBeforeTheClientIsDestroyedReachARes
     client->send(large);
     client->send("last");
     client->close("done");
+    client->send("sent after close");
     client.reset();
 
     boost::beast::flat_buffer buffer;
