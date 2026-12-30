@@ -29,7 +29,7 @@ const encodeSurface = (height: number): Buffer => {
   image.data.fill(BACKGROUND);
   image.data.fill(TOAST, MAIN_SCREEN_HEIGHT * SURFACE_WIDTH * CHANNELS_PER_PIXEL);
 
-  return PNG.sync.write(image);
+  return PNG.sync.write(image, { deflateLevel: 1, filterType: 0 });
 };
 
 let workspace = "";

@@ -460,14 +460,18 @@ jobs:
       # application's react-native.config.js; its entry is the one `react-native config` prints for that declaration.
       # #684: T3 Code's own modules/t3-highlights at a pinned commit, with the fixture's linux/ added, so the lexer
       # the TurboModule calls is the C that iOS and Android run.
-      - name: Scaffold and autolink the C++ libraries
+      # The t3code job reuses this checkout at build/t3code/checkout.
+      - &autolink_cpp_libraries
+        name: Scaffold and autolink the C++ libraries
         run: |
           set -euo pipefail
+          shopt -s inherit_errexit
           library="$GITHUB_WORKSPACE/packages/cli/test-fixtures/cpp-library"
           scaffolded_library="$GITHUB_WORKSPACE/build/scaffolded-cpp-library"
           registry_library() {
             local name=$1 version=$2 sha256=$3 directory="$GITHUB_WORKSPACE/build/$1"
-            curl -sSfL -o "/tmp/rnl-$name.tgz" "https://registry.npmjs.org/$name/-/$name-$version.tgz"
+            curl -sSfL --retry 3 --max-time 60 \
+              -o "/tmp/rnl-$name.tgz" "https://registry.npmjs.org/$name/-/$name-$version.tgz"
             echo "$sha256  /tmp/rnl-$name.tgz" | sha256sum -c - >&2
             mkdir -p "$directory"
             tar -xzf "/tmp/rnl-$name.tgz" -C "$directory" --strip-components=1
@@ -480,11 +484,12 @@ jobs:
           screens=$(registry_library react-native-screens 4.30.1 \
             04593f281d706615907e8df114288daa5145c4f5360c4743356dd460e979d23a)
           t3_native_controls="$GITHUB_WORKSPACE/packages/test-harness/modules/t3-native-controls"
-          t3code="$GITHUB_WORKSPACE/build/t3code"
+          revision=$(node --input-type=module -e 'import { T3CODE_REVISION } from "./scripts/e2e/t3code.ts"; console.log(T3CODE_REVISION)')
+          t3code="$GITHUB_WORKSPACE/build/t3code/checkout"
           git init -q "$t3code"
           git -C "$t3code" remote add origin https://github.com/pingdotgg/t3code
           git -C "$t3code" sparse-checkout set --no-cone /apps/mobile/modules/t3-highlights/
-          git -C "$t3code" fetch -q --depth 1 --filter=blob:none origin 238678951ac4945969b8203ae2996b5891b6ffce
+          git -C "$t3code" fetch -q --depth 1 --filter=blob:none origin "$revision"
           git -C "$t3code" checkout -q FETCH_HEAD
           t3_highlights="$t3code/apps/mobile/modules/t3-highlights"
           cp -r packages/test-harness/modules/t3-highlights/linux "$t3_highlights/"
@@ -520,7 +525,7 @@ jobs:
               "cxxModuleCMakeListsModuleName": "t3-highlights",
               "cxxModuleHeaderName": "T3Highlights"}}}}}
           EOF
-          node scripts/autolink.ts /tmp/rnl-autolink-config.json "build/autolinking-$RNL_PRESET"
+          node scripts/autolink.ts /tmp/rnl-autolink-config.json "build/autolinking-${RNL_PRESET:-harness}"
 
       # RNL_ENABLE_WINDOW is left ON deliberately. Neither wayland-client nor a Vulkan loader is installed,
       # so configure has to print "rnl_window is disabled, missing: ..." and carry on; a fatal error there is
@@ -768,7 +773,7 @@ jobs:
         if: matrix.skia == 'ON'
         run: node packages/test-harness/scripts/fantom.ts
 
-  # The only job that reaches SkiaVulkanRenderer: a real swapchain on a real wl_surface, drawn by lavapipe under
+  # Exercises SkiaVulkanRenderer with a real swapchain on a real wl_surface, drawn by lavapipe under
   # a headless weston. It is deliberately separate from native (dev), which proves the opposite thing — that a
   # configure with no Wayland and no Vulkan loader disables rnl_window and carries on. Installing the graphics
   # stack there would delete that test.
@@ -776,18 +781,20 @@ jobs:
     name: window
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    env:
+    env: &window_env
       CC: clang-18
       CXX: clang++-18
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
-      - name: Free disk space
+      - &window_free_disk
+        name: Free disk space
         run: |
           set -euo pipefail
           sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
 
-      - name: Checkout
+      - &window_checkout
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -796,7 +803,8 @@ jobs:
       # wayland-protocols for the xdg-shell client, libxkbcommon-dev for the keymap, libvulkan-dev for the loader
       # and headers, mesa-vulkan-drivers for the lavapipe ICD, weston for the headless compositor, and libsystemd-dev
       # for the window's sd-bus half (portals, activation, keyring, notifications, sharing), which the e2e scenarios exercise.
-      - name: Install build prerequisites
+      - &window_build_prerequisites
+        name: Install build prerequisites
         run: |
           set -euo pipefail
           sudo apt-get update || (sudo rm -f /etc/apt/sources.list.d/google-chrome.list && sudo apt-get update)
@@ -834,58 +842,68 @@ jobs:
           dpkg -L mesa-vulkan-drivers | grep -iE "lvp|icd" || true
           ls /usr/share/vulkan/icd.d
 
-      - name: Set up Bun
+      - &window_setup_bun
+        name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
           no-cache: true
 
-      - name: Set up Node
+      - &window_setup_node
+        name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc
 
-      - name: Restore Bun's install cache
+      - &window_restore_bun_cache
+        name: Restore Bun's install cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
 
-      - name: Install dependencies
+      - &window_install_dependencies
+        name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Cache vendored React Native
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - &window_cache_react_native
+        name: Restore vendored React Native
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/react-native
           key: rnl-vendor-react-native-ubuntu-24.04-${{ hashFiles('scripts/vendor.lock.json', 'scripts/vendor-react-native.ts') }}
 
-      - name: Vendor React Native
+      - &window_vendor_react_native
+        name: Vendor React Native
         run: node scripts/vendor-react-native.ts
 
-      - name: Cache vendored Skia
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - &window_cache_skia
+        name: Restore vendored Skia
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/skia
           key: rnl-vendor-skia-ubuntu-24.04-${{ hashFiles('scripts/skia.lock.json', 'scripts/vendor-skia.ts') }}
 
-      - name: Vendor Skia
+      - &window_vendor_skia
+        name: Vendor Skia
         run: node scripts/vendor-skia.ts
 
-      # Neither window fixture draws text, but the Linux TextLayoutManager is linked either way and the fonts are
-      # what keep a future text fixture reproducible.
-      - name: Cache vendored fonts
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Use the same fonts for the window and T3 Code golden comparisons.
+      - &window_cache_fonts
+        name: Restore vendored fonts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages/core/fonts
           key: rnl-vendor-fonts-ubuntu-24.04-${{ hashFiles('scripts/fonts.lock.json', 'scripts/vendor-fonts.ts', 'scripts/vendor-fonts/**') }}
 
-      - name: Vendor fonts
+      - &window_vendor_fonts
+        name: Vendor fonts
         run: node scripts/vendor-fonts.ts
 
       # Restore optimized Debug objects from earlier window jobs. The native dev cache uses different C++ flags.
-      - name: Restore ccache
+      - &window_restore_ccache
+        name: Restore ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -894,7 +912,8 @@ jobs:
             rnl-ccache-ubuntu-24.04-clang-18-window-o2-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'packages/core/CMakeLists.txt', 'scripts/vendor.lock.json', 'scripts/skia.lock.json') }}-
             rnl-ccache-ubuntu-24.04-clang-18-window-o2-
 
-      - name: Configure ccache
+      - &window_configure_ccache
+        name: Configure ccache
         run: |
           set -euo pipefail
           mkdir -p "$CCACHE_DIR"
@@ -907,7 +926,8 @@ jobs:
         run: node scripts/autolink-harness.ts build/autolinking-harness
 
       # Measure scrolling with optimized C++ alongside the optimized Hermes build (#814), keeping Debug assertions.
-      - name: Configure
+      - &window_configure
+        name: Configure
         run: >-
           cmake --preset dev -DCMAKE_CXX_FLAGS_DEBUG='-O2 -g'
           -DRNL_AUTOLINKING_CMAKE="$GITHUB_WORKSPACE/build/autolinking-harness/rnl_autolinking.cmake"
@@ -915,7 +935,8 @@ jobs:
       # This is also the assertion that the window half configured: RNL_ENABLE_WINDOW skips the target rather
       # than failing when Wayland or Vulkan is missing, so an incomplete apt list shows up here as an unknown
       # target rather than as a silent skip.
-      - name: Build rnl_window
+      - &window_build
+        name: Build rnl_window
         run: cmake --build build/dev --target rnl_window
 
       - name: Report ccache and disk usage
@@ -997,7 +1018,8 @@ jobs:
       # WLR_BACKENDS, and runs the window as its own child. See *E2E driver (#7)* in docs/cpp-toolchain.md.
       # wlr-randr sets the headless output's refresh rate for the outputRefreshHz scenarios (#20). wl-clipboard is the
       # second client the clipboard steps copy and paste through (#60).
-      - name: Install cage
+      - &window_install_cage
+        name: Install cage
         run: sudo apt-get install -y cage wlr-randr wl-clipboard
 
       # rnl_fake_notifications is the notification daemon the expo-notifications e2e runs on a private bus (#274).
@@ -1037,3 +1059,56 @@ jobs:
         with:
           path: build/mesa-shader-cache
           key: rnl-mesa-shader-cache-${{ steps.lavapipe.outputs.version }}-${{ github.run_id }}
+
+  t3code:
+    name: t3code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: *window_env
+    steps:
+      - *window_free_disk
+      - *window_checkout
+      - *window_build_prerequisites
+      - *window_setup_bun
+      - *window_setup_node
+      - *window_restore_bun_cache
+      - *window_install_dependencies
+      - *window_cache_react_native
+      - *window_vendor_react_native
+      - *window_cache_skia
+      - *window_vendor_skia
+      - *window_cache_fonts
+      - *window_vendor_fonts
+      - *window_restore_ccache
+      - *window_configure_ccache
+      - *autolink_cpp_libraries
+      - *window_configure
+      - *window_build
+      - *window_install_cage
+
+      - name: Prepare the pinned T3 Code checkout
+        working-directory: build/t3code/checkout
+        run: |
+          set -euo pipefail
+          git sparse-checkout disable
+          corepack enable pnpm
+
+      - name: Install T3 Code dependencies
+        working-directory: build/t3code/checkout
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter '@t3tools/mobile...' --filter 't3...'
+
+      - name: Check the T3 Code main screen
+        run: |
+          set -eo pipefail
+          # Headless serve prints the token, pairing links and QR code together after the startup diagnostics.
+          bun run e2e:t3code build/t3code/checkout 2>&1 | sed -E \
+            -e '/^Token: /,$d' \
+            -e 's~((https?|t3code)://|(pairingUrl|token)(=|%3d))[^[:space:]]+~<url>~gI'
+
+      - name: Upload the T3 Code failure evidence
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: t3code-main-screen
+          path: build/e2e/t3code-main-screen/screenshot-cropped.png
+          if-no-files-found: ignore
