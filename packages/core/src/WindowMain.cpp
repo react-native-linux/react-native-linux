@@ -1079,9 +1079,6 @@ void paintDecoratedFrame(SkCanvas& canvas, const WindowChrome& chrome, const rea
     canvas.scale(scale, scale);
     canvas.save();
     canvas.translate(0.0F, chrome.content.topOffset);
-    if (chrome.content.topOffset > 0) {
-        canvas.clipRect(SkRect::MakeIWH(chrome.content.width, chrome.content.height));
-    }
     paint(canvas, contentDamage);
     canvas.restore();
 

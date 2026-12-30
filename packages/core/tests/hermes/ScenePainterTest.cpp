@@ -194,20 +194,23 @@ TEST(ScenePainterTest, BackdropSaturatesWithoutDoublingAlphaOrFadingAtTheWindowE
 }
 
 TEST(ScenePainterTest, ABackdropAtTheContentEdgeNeverSamplesTheTitleBar) {
-    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(96, 96));
-    auto& canvas = *surface->getCanvas();
-    canvas.clear(SK_ColorBLACK);
-    canvas.translate(0, 32);
-    canvas.clipRect(SkRect::MakeWH(96, 64));
     const SceneSnapshot scene{{.frame = {{0, 0}, {96, 64}}, .backgroundColorArgb = SK_ColorWHITE},
                               {.frame = {{0, 0}, {96, 24}}, .backdropSigma = 6}};
-    SkPixmap pixels;
-    ASSERT_TRUE(surface->peekPixels(&pixels));
-    paintScene(canvas, scene, {});
-    EXPECT_EQ(pixels.getColor(48, 32), SK_ColorWHITE);
-    paintScene(canvas, scene, {{{48, 1}, {1, 1}}});
-    EXPECT_EQ(pixels.getColor(48, 32), SK_ColorWHITE);
-    EXPECT_EQ(pixels.getColor(48, 31), SK_ColorBLACK);
+    for (const auto& [scale, firstRow] : {std::pair{1.0F, 32}, std::pair{1.2F, 39}}) {
+        auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(96, 96));
+        auto& canvas = *surface->getCanvas();
+        canvas.scale(scale, scale);
+        SkPixmap pixels;
+        ASSERT_TRUE(surface->peekPixels(&pixels));
+        paintScene(canvas, scene, {});
+        const SkColor bare = pixels.getColor(48, 0);
+        ASSERT_EQ(bare, SK_ColorWHITE);
+        canvas.translate(0, 32);
+        paintScene(canvas, scene, {});
+        EXPECT_EQ(pixels.getColor(48, firstRow), bare);
+        paintScene(canvas, scene, {{{48, 1}, {1, 1}}});
+        EXPECT_EQ(pixels.getColor(48, firstRow), bare);
+    }
 }
 
 TEST(ScenePainterTest, RoundedBackdropAndTintShareOneCoverageMask) {

@@ -25,6 +25,7 @@
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkRegion.h"
 #include "include/core/SkSamplingOptions.h"
+#include "include/core/SkScalar.h"
 #include "include/core/SkShader.h"
 #include "include/core/SkTileMode.h"
 #include "include/effects/SkColorMatrix.h"
@@ -32,6 +33,7 @@
 #include "include/effects/SkImageFilters.h"
 #include "modules/skparagraph/include/Paragraph.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -790,7 +792,11 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
         std::erase_if(paragraphCache, [](const auto& entry) { return entry.second.attributedString.expired(); });
     }
 
-    const SkIRect content = canvas.getDeviceClipBounds();
+    // Every matrix in a snapshot is absolute, so the canvas matrix is replaced rather than concatenated. The
+    // surface's own matrix is preserved as the base so a scaled or translated canvas still composes correctly.
+    const SkMatrix baseMatrix = canvas.getLocalToDeviceAs3x3();
+    SkIRect content = canvas.getDeviceClipBounds();
+    content.fTop = std::max(content.fTop, SkScalarCeilToInt(baseMatrix.getTranslateY()));
     const SkAutoCanvasRestore damageRestore(&canvas, true);
 
     if (!damage.empty()) {
@@ -798,10 +804,6 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
     }
 
     canvas.clear(isBackgroundTransparent ? SK_ColorTRANSPARENT : kSceneBackgroundColor);
-
-    // Every matrix in a snapshot is absolute, so the canvas matrix is replaced rather than concatenated. The
-    // surface's own matrix is preserved as the base so a scaled or translated canvas still composes correctly.
-    const SkMatrix baseMatrix = canvas.getLocalToDeviceAs3x3();
 
     for (const ScenePrimitive& primitive : scene) {
         // #105: a translucent subtree is one layer, composited once at its alpha, as React Native does.
