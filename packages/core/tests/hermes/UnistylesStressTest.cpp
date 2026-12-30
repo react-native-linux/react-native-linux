@@ -46,6 +46,26 @@ globalThis.toggleTheme = () => {
   themes.setTheme(themes.themeName === 'day' ? 'night' : 'day');
   return themes.themeName === 'night';
 };
+globalThis.checkRegistry = () => {
+  const report = registry.verify();
+  if (report.linked !== 1 || report.checked !== 1 || report.errors.length || report.mismatches.length) {
+    throw new Error(JSON.stringify(report));
+  }
+  if (!registry.takeCommittedInstanceHandles().includes(globalThis.handle)) throw new Error('Missing panel handle');
+  if (registry.takeCommittedInstanceHandles().length !== 0) throw new Error('Handles were not drained');
+  registry.refreshReactNodes([view], true);
+  if (registry.refreshReactNodes([view], false).length !== 0) throw new Error('Unpromoted panel');
+  registry.suspend(view);
+  if (registry.verify().suspended !== 1) throw new Error('Panel was not suspended');
+  registry.setScopedTheme(themes.themeName);
+  registry.link(view, [panel]);
+  registry.setScopedTheme(undefined);
+  if (registry.verify().pendingUpdates !== 1) throw new Error('Missing scoped update');
+  registry.flush();
+  if (registry.verify().pendingUpdates !== 0) throw new Error('Scoped update was not flushed');
+  registry.unlink(view);
+  if (registry.verify().linked !== 0) throw new Error('Panel was not unlinked');
+};
 )JAVASCRIPT";
 
 struct CommittedPanel {
@@ -116,6 +136,11 @@ TEST_F(UnistylesStressTest, ResizingDuringThemeCommitsLeavesTheMountedViewAtTheF
     const auto& panel = mounted.at(kPanelTag);
     EXPECT_EQ(panel.layoutMetrics.frame, committed.frame);
     EXPECT_EQ(panel.opacity, committed.opacity);
+
+    onJavaScriptThread<bool>(host_, [](facebook::jsi::Runtime& runtime) {
+        EXPECT_NO_THROW(runtime.global().getPropertyAsFunction(runtime, "checkRegistry").call(runtime));
+        return true;
+    });
 }
 
 } // namespace
