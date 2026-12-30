@@ -32,7 +32,7 @@ const unistylesTest = "packages/test-harness/e2e/unistyles-dark.json";
 
 const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "^1.49.0", issue: 167, packageName: "lucide-react-native", state: "in progress" },
-  { flagshipVersion: "^0.37.1", issue: 153, packageName: "react-native-nitro-modules", state: "in progress" },
+  { flagshipVersion: "^0.37.1", issue: 970, packageName: "react-native-nitro-modules", state: "in progress" },
   { flagshipVersion: "^12.3.1", packageName: "react-native-share", state: "works", test: shareTest },
   { flagshipVersion: "^5.1.3", issue: 144, packageName: "reanimated-color-picker", state: "blocked" },
   { flagshipVersion: "~3.2.1", issue: 168, packageName: "react-native-gesture-handler", state: "in progress" },
@@ -83,7 +83,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "58.0.22", issue: 155, packageName: "expo-modules-jsi", state: "blocked" },
   { flagshipVersion: "0.29.0", issue: 155, packageName: "expo-modules-macros", state: "blocked" },
   { flagshipVersion: "58.0.1", issue: 155, packageName: "expo-updates-interface", state: "blocked" },
-  { flagshipVersion: "0.37.2", issue: 153, packageName: "nitro-core", state: "in progress" },
+  { flagshipVersion: "0.37.2", issue: 970, packageName: "nitro-core", state: "in progress" },
   { flagshipVersion: "^3.44.0", issue: 167, packageName: "@tabler/icons-react-native", state: "in progress" },
   { flagshipVersion: "~58.0.13", issue: 269, packageName: "expo-file-system", state: "blocked" },
   {
