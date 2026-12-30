@@ -478,8 +478,7 @@ void TextInputController::publishPendingChange() {
 
     if (field->editor.mostRecentEventCount() != field->emittedEventCount) {
         publish(*field);
-    } else if (field->hasEmittedContentSize) {
-        // Selection changes do not advance the event count. The first content size must wait for layout.
+    } else {
         emitEvents(*field);
     }
 }
@@ -719,7 +718,7 @@ void TextInputController::emitEvents(TextInputField& field) {
     const bool hasChanged = text != field.emittedText || eventCount != field.emittedEventCount;
     const bool hasSelectionChanged =
         selectionBegin != field.emittedSelectionBegin || selectionEnd != field.emittedSelectionEnd;
-    const bool hasContentSizeChanged = !field.hasEmittedContentSize || !(field.contentSize == field.emittedContentSize);
+    const bool hasContentSizeChanged = field.contentSize != field.emittedContentSize;
     const bool hasScrolled = field.scrollOffsetY != field.emittedScrollOffsetY;
 
     field.emittedText = text;
@@ -727,7 +726,6 @@ void TextInputController::emitEvents(TextInputField& field) {
     field.emittedSelectionBegin = selectionBegin;
     field.emittedSelectionEnd = selectionEnd;
     field.emittedContentSize = field.contentSize;
-    field.hasEmittedContentSize = true;
     field.emittedScrollOffsetY = field.scrollOffsetY;
 
     if (!hasChanged && !hasSelectionChanged && !hasContentSizeChanged && !hasScrolled) {
@@ -796,7 +794,7 @@ facebook::react::TextInputEventEmitter::Metrics TextInputController::makeMetrics
         .selectionRange =
             facebook::react::AttributedString::Range{.location = static_cast<int>(selectionBegin),
                                                      .length = static_cast<int>(selectionEnd - selectionBegin)},
-        .contentSize = field.contentSize,
+        .contentSize = field.contentSize.value_or(containerSize),
         .contentOffset = facebook::react::Point{.x = field.scrollOffsetX, .y = field.scrollOffsetY},
         .contentInset = {},
         .containerSize = containerSize,

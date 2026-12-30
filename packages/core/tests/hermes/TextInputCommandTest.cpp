@@ -20,7 +20,7 @@ constexpr char kField[] = R"JAVASCRIPT(
 const fabric = globalThis.nativeFabricUIManager;
 const handle = { stateNode: { node: null } };
 const field = fabric.createNode(2, 'TextInput', 1, {
-  accessible: true, width: 240, height: 48, text: 'sample',
+  accessible: true, width: 240, height: 48, text: 'abc',
 }, handle);
 handle.stateNode.node = field;
 const children = fabric.createChildSet();
@@ -86,6 +86,48 @@ TEST(TextInputCommandTest, AClearQueuedDuringFocusReachesTheFieldBeforeTheOnlyFl
     fabricHost->dispatchInput({});
     fabricHost->advanceScroll(kFrameMilliseconds);
     EXPECT_EQ(sink.flushCount, 2);
+
+    fabricHost->stopSurface();
+    reactHost.drainJavaScriptThread();
+    fabricHost.reset();
+    EXPECT_FALSE(reactHost.hasReportedFatalError());
+}
+
+TEST(TextInputCommandTest, FirstFrameSelectionPrecedesEnterAndContentSizeWaitsForLayout) {
+    ReactHost reactHost;
+    auto fabricHost = std::make_unique<FabricHost>(reactHost, kSurfaceSize);
+    const std::string script = std::string(kField) + R"JAVASCRIPT(
+globalThis.events = '';
+fabric.registerEventHandler((handle, type, payload) => {
+  if (type === 'topKeyDown') {
+    globalThis.events += payload.key + ' ';
+  } else if (type === 'topKeyPress') {
+    globalThis.events += 'press:' + payload.key;
+  } else if (type === 'topSelectionChange' && payload.selection.start === 2) {
+    globalThis.events += 'selection 2..' + payload.selection.end + ' ';
+  } else if (type === 'topContentSizeChange') {
+    const {width, height} = payload.contentSize;
+    globalThis.events += width > 0 && height > 0 ? ' measured' : ' empty';
+  }
+});
+)JAVASCRIPT";
+    reactHost.loadScript(std::make_unique<facebook::react::JSBigStdString>(script), "TextInputCommandTest.js");
+    reactHost.drainJavaScriptThread();
+
+    const auto events = [&fabricHost, &reactHost]() {
+        fabricHost->induceEventBeat();
+        reactHost.drainJavaScriptThread();
+
+        return onJavaScriptThread<std::string>(reactHost, [](facebook::jsi::Runtime& runtime) {
+            return runtime.global().getProperty(runtime, "events").getString(runtime).utf8(runtime);
+        });
+    };
+    fabricHost->dispatchInput({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab"},
+                               InputEvent{.kind = InputEventKind::KeyPress, .key = "ArrowLeft"},
+                               InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter"}});
+    EXPECT_EQ(events(), "ArrowLeft selection 2..2 Enter press:Enter");
+    fabricHost->advanceScroll(kFrameMilliseconds);
+    EXPECT_EQ(events(), "ArrowLeft selection 2..2 Enter press:Enter measured");
 
     fabricHost->stopSurface();
     reactHost.drainJavaScriptThread();
