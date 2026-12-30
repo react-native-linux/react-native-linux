@@ -32,6 +32,7 @@ const opaque: Painting = {
   triangle: "vec4f(250.0 / 255.0, 50.0 / 255.0, 0.0, 1.0)",
 };
 
+const opaqueBgra: Painting = { ...opaque, format: "bgra8unorm" };
 const staleClear: GPUColorDict = { r: 1, g: 0, b: 1, a: 1 };
 
 const report = (line: string): void => console.log(`webgpu-canvas: ${line}`);
@@ -188,6 +189,7 @@ const reloadWithPendingWork = (device: GPUDevice | null): void => {
 const WebGPUCanvasScene = (): React.JSX.Element => {
   const translucentCanvas = useRef<CanvasRef>(null);
   const opaqueCanvas = useRef<CanvasRef>(null);
+  const opaqueBgraCanvas = useRef<CanvasRef>(null);
   const effectRuns = useRef(0);
   const drawnDevice = useRef<GPUDevice | null>(null);
   const [opaqueStage, setOpaqueStage] = useState<OpaqueStage>("oversized");
@@ -213,6 +215,9 @@ const WebGPUCanvasScene = (): React.JSX.Element => {
       device.pushErrorScope("validation");
       const translucentContext = contextOf(translucentCanvas.current);
       paint(device, translucentContext, prepare(device, translucentContext, translucent), translucent.clear, 1);
+
+      const bgraContext = contextOf(opaqueBgraCanvas.current);
+      paint(device, bgraContext, prepare(device, bgraContext, opaqueBgra), opaqueBgra.clear, 1);
 
       const context = RNWebGPU.MakeWebGPUCanvasContext(opaqueCanvas.current?.getContextId() ?? 0, 1, 1);
       await expectUnsupported(device, context);
@@ -244,8 +249,9 @@ const WebGPUCanvasScene = (): React.JSX.Element => {
         throw new Error(validationError.message);
       }
 
-      await publishPending(device, [translucentContext, context]);
-      await publishPending(device, [translucentContext, context]);
+      const contexts = [translucentContext, context, bgraContext];
+      await publishPending(device, contexts);
+      await publishPending(device, contexts);
 
       if (isCurrent) {
         drawnDevice.current = device;
@@ -282,6 +288,9 @@ const WebGPUCanvasScene = (): React.JSX.Element => {
       >
         <Canvas ref={opaqueCanvas} style={opaqueStage === "oversized" ? styles.oversized : styles.canvas} />
       </View>
+      <View style={[styles.frame, styles.opaqueBgraFrame]}>
+        <Canvas ref={opaqueBgraCanvas} style={styles.canvas} />
+      </View>
     </View>
   );
 };
@@ -292,6 +301,7 @@ const styles = StyleSheet.create({
   frame: { borderRadius: 32, height: 120, overflow: "hidden", position: "absolute", top: 20, width: 160 },
   translucentFrame: { left: 20 },
   opaqueFrame: { left: 220, opacity: 0.6 },
+  opaqueBgraFrame: { left: 420, opacity: 0.6 },
   canvas: { flex: 1 },
   oversized: { flex: 1, width: 2 ** 31 },
   compact: { height: 80, width: 120 },

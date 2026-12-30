@@ -114,7 +114,20 @@
 
 --- a/rnwgpu/api/GPUAdapter.cpp
 +++ b/rnwgpu/api/GPUAdapter.cpp
-@@ -342,6 +342,11 @@
+@@ -38,6 +38,12 @@
+   // the capability; the first import then reports what is missing.
+   {
+     auto native = nativeFrameImportFeatures();
++#ifdef RNL_ENABLE_WEBGPU_SHARING
++    using Feature = wgpu::FeatureName;
++    if (_instance.HasFeature(Feature::SharedTextureMemoryOpaqueFD) && _instance.HasFeature(Feature::SharedFenceSyncFD)) {
++      native = {Feature::SharedTextureMemoryOpaqueFD, Feature::SharedFenceSyncFD};
++    }
++#endif
+     if (!native.empty()) {
+       wgpu::SupportedFeatures supported;
+       _instance.GetFeatures(&supported);
+@@ -342,6 +348,11 @@
                  return;
                }
 
@@ -126,7 +139,7 @@
                device.SetLoggingCallback(
                    [](wgpu::LoggingType type, wgpu::StringView msg,
                       jsi::Runtime *creationRuntime) {
-@@ -374,6 +379,7 @@
+@@ -374,6 +385,7 @@
                      }
                    },
                    creationRuntime);

@@ -1,24 +1,38 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <utility>
+#include <vector>
 
 namespace wgpu {
+class Device;
 class Texture;
 struct SurfaceConfiguration;
 } // namespace wgpu
 
 namespace react_native_linux {
 struct DecodedImageFrames;
+struct WebGPUDevice;
+struct WebGPUSharedImage;
+void setWebGPUDevice(WebGPUDevice device);
+void clearWebGPUDevice();
+void pollWebGPUFrames();
 using PublishCanvas = std::function<void(std::shared_ptr<const DecodedImageFrames>)>;
 void attachWebGPUCanvas(int contextId, int width, int height, PublishCanvas publish);
 void resizeWebGPUCanvas(int contextId, int width, int height);
 void detachWebGPUCanvas(int contextId);
 
 // SurfaceInfo stages on the presenting runtime. Attach runs at mount, completion inline or on Dawn's waiter.
+// The frame thread polls and drops borrowed images. Device or publication lock precedes the canvas lock.
+// The frame thread keeps each image alive through retirement until its last scene snapshot releases the token.
+// Only the publication lock crosses into the scene so device teardown cannot clear a newer readback.
 class WebGPUReadback : public std::enable_shared_from_this<WebGPUReadback> {
 public:
     void configure(const wgpu::SurfaceConfiguration& config);
@@ -27,6 +41,9 @@ public:
     void retire(std::function<void()> schedule = {}) {
         std::lock_guard lock(mutex_);
         ++generation_;
+        shared_.discard();
+        route_ = Probe;
+        announced_ = Probe;
         owed_ = {};
         schedule_ = std::move(schedule);
     }
@@ -39,6 +56,9 @@ public:
     void attach(PublishCanvas publish) {
         std::lock_guard lock(mutex_);
         publish_ = std::move(publish);
+        if (!publish_) {
+            shared_.discard();
+        }
         retry();
     }
 
@@ -52,27 +72,137 @@ public:
 
     void submit() {
         std::unique_lock lock(mutex_);
-        if (!publish_ || busy_ || !owed_)
+        retryPosted_ = false;
+        if (!canSubmit()) {
             return;
+        }
         busy_ = true;
         auto generation = generation_;
         auto copy = std::exchange(owed_, {});
+        shared_.latest = {};
+        if (route_ != Readback) {
+            submitting_ = copy;
+        }
         lock.unlock();
         copy(generation);
     }
 
 private:
     friend class WebGPUReadbackTest;
+    friend class WebGPUAsyncTestDevice;
+    friend void setWebGPUDevice(WebGPUDevice);
+    friend void pollWebGPUFrames();
+    friend void clearWebGPUDevice();
+    static inline std::mutex deviceMutex_;
+    static inline std::set<std::shared_ptr<WebGPUReadback>> activeCanvases_;
+    static void publishReady(std::unique_lock<std::mutex>& deviceLock, std::shared_ptr<void> (*poll)(WebGPUReadback&));
+    bool share(const wgpu::Device& device, const wgpu::Texture& texture, bool opaque, uint64_t generation);
+
+    enum Route { Probe, Sharing, Readback };
+
+    bool fallback(const char* reason, Route next = Readback) {
+        if (std::exchange(announced_, Readback) != Readback) {
+            std::fprintf(stderr, "[WebGPU] route=readback reason=%s\n", reason);
+        }
+        if (!busy_ && !owed_) {
+            owed_ = std::move(shared_.latest);
+        }
+        shared_.discard();
+        route_ = next;
+        return false;
+    }
+
+    struct Slot {
+        enum { Free, Pending, Discarded, Borrowed } state = Free;
+
+        std::shared_ptr<WebGPUSharedImage> resource;
+        std::shared_ptr<void> image;
+        std::weak_ptr<void> token;
+    };
+
+    struct {
+        std::array<Slot, 3> slots;
+        std::vector<Slot*> pending;
+        std::function<void(uint64_t)> latest;
+
+        Slot* freeSlot() {
+            auto slot = std::ranges::find(slots, Slot::Free, &Slot::state);
+            return slot == slots.end() ? nullptr : &*slot;
+        }
+
+        void discard() {
+            latest = {};
+            for (auto* slot : pending) {
+                slot->state = Slot::Discarded;
+            }
+            pending.clear();
+        }
+    } shared_;
+
+    void push(Slot& slot) {
+        slot.state = Slot::Pending;
+        shared_.pending.push_back(&slot);
+        shared_.latest = std::move(submitting_);
+    }
+
+    std::shared_ptr<void> pollShared(auto producerReady, auto acquire, auto released, auto acquireComplete) {
+        for (auto& slot : shared_.slots) {
+            if (slot.state == Slot::Discarded && producerReady(slot)) {
+                slot.state = Slot::Free;
+            }
+            if (slot.state == Slot::Borrowed) {
+                if (slot.token.expired()) {
+                    slot.image.reset();
+                }
+                const auto completion = acquireComplete(slot);
+                if (!completion.has_value() && route_ != Readback) {
+                    fallback("fence");
+                }
+                if (!slot.image && completion.value_or(false) && released(slot)) {
+                    slot.state = Slot::Free;
+                }
+            }
+        }
+        auto& pending = shared_.pending;
+        Slot* newest = nullptr;
+        while (!pending.empty() && producerReady(*pending.front())) {
+            if (newest) {
+                newest->state = Slot::Free;
+            }
+            newest = pending.front();
+            pending.erase(pending.begin());
+        }
+        if (!newest) {
+            retry();
+            return {};
+        }
+        newest->state = Slot::Borrowed;
+        newest->image = acquire(*newest);
+        if (!newest->image) {
+            fallback("acquire");
+            retry();
+            return {};
+        }
+        std::shared_ptr<void> token(newest->image.get(), [](void*) {});
+        newest->token = token;
+        return token;
+    }
 
     void offer(auto& texture, auto copy) {
         std::lock_guard lock(mutex_);
         owed_ = std::bind_front(std::move(copy), std::exchange(texture, {}));
     }
 
-    void finish(uint64_t generation, std::shared_ptr<const DecodedImageFrames> frame) {
+    void finish(uint64_t generation, std::shared_ptr<const DecodedImageFrames> frame, bool shared = false) {
+        std::lock_guard publication(publication_);
         std::unique_lock lock(mutex_);
         poll_ = {};
+        submitting_ = {};
+        if (shared_.pending.empty()) {
+            shared_.latest = {};
+        }
         if (generation == generation_ && publish_ && frame) {
+            sharedFrame_ = shared;
             auto publish = publish_;
             lock.unlock();
             publish(std::move(frame));
@@ -82,14 +212,23 @@ private:
         retry();
     }
 
+    bool canSubmit() { return publish_ && !busy_ && owed_ && (route_ == Readback || shared_.freeSlot()); }
+
     void retry() {
-        if (publish_ && !busy_ && owed_)
+        if (canSubmit() && !std::exchange(retryPosted_, true)) {
             schedule_();
+        }
     }
 
     std::mutex mutex_;
+    std::mutex publication_;
+
+    Route route_ = Probe, announced_ = Probe;
+
+    bool sharedFrame_{};
+    bool retryPosted_{};
     std::function<void()> poll_, schedule_;
-    std::function<void(uint64_t)> owed_;
+    std::function<void(uint64_t)> owed_, submitting_;
     PublishCanvas publish_;
     uint64_t generation_{};
     bool busy_{};

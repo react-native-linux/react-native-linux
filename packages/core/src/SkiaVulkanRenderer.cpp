@@ -4,6 +4,10 @@
 #include "SurfacePresentationPolicy.h"
 #include "TextRasterizationPolicySkia.h"
 #include "VulkanResultPolicy.h"
+#ifdef RNL_ENABLE_WEBGPU_SHARING
+#include "WebGPUReadback.h"
+#include "WebGPUSharedImage.h"
+#endif
 #include "include/core/SkAlphaType.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColorSpace.h"
@@ -60,8 +64,10 @@ constexpr std::array<const char*, 2> kInstanceExtensions{
     VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME,
 };
 
-constexpr std::array<const char*, 1> kDeviceExtensions{
+constexpr std::array<const char*, 3> kDeviceExtensions{
     VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+    VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
+    VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME,
 };
 
 constexpr uint32_t kUndefinedExtent = std::numeric_limits<uint32_t>::max();
@@ -174,16 +180,19 @@ SkiaVulkanRenderer::SkiaVulkanRenderer(wl_display* waylandDisplay, wl_surface* w
     createWaylandSurface();
     selectPhysicalDevice();
     createDevice();
-    createDirectContext();
-    createSwapchain();
 }
 
 SkiaVulkanRenderer::~SkiaVulkanRenderer() noexcept {
-    if (device_ != VK_NULL_HANDLE) {
-        vkDeviceWaitIdle(device_);
+    if (device_ != VK_NULL_HANDLE && directContext_ != nullptr) {
+        if (vkDeviceWaitIdle(device_) == VK_SUCCESS) {
+            directContext_->releaseResourcesAndAbandonContext();
+        } else {
+            directContext_->abandonContext();
+        }
     }
 
     destroyBackbuffers();
+    dropDeviceOwnedResource(GpuCachedResource::WebGPUSharedImages);
     directContext_.reset();
 
     if (swapchain_ != VK_NULL_HANDLE) {
@@ -521,6 +530,8 @@ void SkiaVulkanRenderer::recreateDevice() {
         }
     }
 
+    directContext_.reset();
+
     if (swapchain_ != VK_NULL_HANDLE) {
         vkDestroySwapchainKHR(device_, swapchain_, nullptr);
         swapchain_ = VK_NULL_HANDLE;
@@ -529,14 +540,10 @@ void SkiaVulkanRenderer::recreateDevice() {
     vkDestroyDevice(device_, nullptr);
     device_ = VK_NULL_HANDLE;
     queue_ = VK_NULL_HANDLE;
+    extensions_ = {};
 
     selectPhysicalDevice();
     createDevice();
-    createDirectContext();
-
-    // A fresh swapchain seeds every image's damage list with the whole surface, so the frame after a device loss
-    // is a full repaint and nothing is carried over from the images the lost device held.
-    createSwapchain();
 }
 
 void SkiaVulkanRenderer::dropDeviceOwnedResource(GpuCachedResource resource) {
@@ -545,12 +552,16 @@ void SkiaVulkanRenderer::dropDeviceOwnedResource(GpuCachedResource resource) {
         // Abandoned rather than released: releasing would free through a device that is already gone, and
         // abandoning is what stops Ganesh issuing any further Vulkan call, including from the surfaces below.
         directContext_->abandonContext();
-        directContext_.reset();
 
         return;
     case GpuCachedResource::SwapchainImageSurfaces:
         destroyBackbuffers();
 
+        return;
+    case GpuCachedResource::WebGPUSharedImages:
+#ifdef RNL_ENABLE_WEBGPU_SHARING
+        clearWebGPUDevice();
+#endif
         return;
     case GpuCachedResource::RetainedSceneDecodedImagePixels:
     case GpuCachedResource::TextPipelineParagraphLayouts:
@@ -649,6 +660,12 @@ void SkiaVulkanRenderer::createDevice() {
         .queueCount = 1,
         .pQueuePriorities = &queuePriority,
     };
+    uint32_t extensionCount = 1;
+#ifdef RNL_ENABLE_WEBGPU_SHARING
+    if (webGPUDeviceExtensions(physicalDevice_)) {
+        extensionCount = kDeviceExtensions.size();
+    }
+#endif
     const VkDeviceCreateInfo deviceCreateInfo{
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .pNext = nullptr,
@@ -657,20 +674,23 @@ void SkiaVulkanRenderer::createDevice() {
         .pQueueCreateInfos = &queueCreateInfo,
         .enabledLayerCount = 0,
         .ppEnabledLayerNames = nullptr,
-        .enabledExtensionCount = static_cast<uint32_t>(kDeviceExtensions.size()),
+        .enabledExtensionCount = extensionCount,
         .ppEnabledExtensionNames = kDeviceExtensions.data(),
         .pEnabledFeatures = &deviceFeatures_,
     };
 
     checkVulkanResult(vkCreateDevice(physicalDevice_, &deviceCreateInfo, nullptr, &device_), "vkCreateDevice");
     vkGetDeviceQueue(device_, queueFamilyIndex_, 0, &queue_);
+    extensions_.init(resolveVulkanProc, instance_, physicalDevice_, static_cast<uint32_t>(kInstanceExtensions.size()),
+                     kInstanceExtensions.data(), extensionCount, kDeviceExtensions.data());
+    createDirectContext();
+    createSwapchain();
+#ifdef RNL_ENABLE_WEBGPU_SHARING
+    setWebGPUDevice({physicalDevice_, device_, queue_, queueFamilyIndex_, directContext_.get()});
+#endif
 }
 
 void SkiaVulkanRenderer::createDirectContext() {
-    extensions_.init(resolveVulkanProc, instance_, physicalDevice_, static_cast<uint32_t>(kInstanceExtensions.size()),
-                     kInstanceExtensions.data(), static_cast<uint32_t>(kDeviceExtensions.size()),
-                     kDeviceExtensions.data());
-
     skgpu::VulkanBackendContext backendContext;
     backendContext.fInstance = instance_;
     backendContext.fPhysicalDevice = physicalDevice_;

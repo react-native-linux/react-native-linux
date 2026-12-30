@@ -192,7 +192,8 @@ endif()
 
 if(RNL_WEBGPU_CPP)
     target_sources(rnl_core_hermes_tests PRIVATE WebGPUAsyncTest.cpp)
-    set_source_files_properties(WebGPUAsyncTest.cpp PROPERTIES COMPILE_DEFINITIONS RNL_ENABLE_WEBGPU
+    set_source_files_properties(WebGPUAsyncTest.cpp PROPERTIES
+        COMPILE_DEFINITIONS "RNL_ENABLE_WEBGPU;$<$<TARGET_EXISTS:rnl_window>:RNL_ENABLE_WEBGPU_SHARING>"
         INCLUDE_DIRECTORIES "${RNL_WEBGPU_CPP}/rnwgpu;${RNL_WEBGPU_CPP}/jsi;${dawn_SOURCE_DIR}/include")
 endif()
 

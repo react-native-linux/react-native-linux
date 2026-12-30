@@ -1047,6 +1047,14 @@ jobs:
       - name: Run the e2e scenarios
         run: bun run e2e
 
+      - name: Require WebGPU readback on lavapipe
+        run: |
+          trace=build/e2e/webgpu-canvas/trace.log
+          grep -E '\[WebGPU\] route=readback reason=(missing-shared-features|incompatible-device)( |$)' "$trace"
+          if grep -F '[WebGPU] route=shared' "$trace"; then
+            exit 1
+          fi
+
       # Always, not only on failure: build/e2e carries the wp_presentation frame logs of #7, and a passing run's
       # numbers are the baseline the next run's budget is judged against. It is also where the picture the
       # pressable scenario's screenshot golden gets blessed from comes out.
