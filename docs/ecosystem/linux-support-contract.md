@@ -48,6 +48,8 @@ Compile new library-specific native code only when an application links the libr
   [safe area scenario](../../packages/test-harness/e2e/safe-area-provider.json).
 - **Expo modules.** Use the module's own native names and read the module table for existing support.
   [Expo module table](../../packages/expo/README.md)
+- **Unistyles.** Resize updates dimensions, breakpoints, orientation and pixel ratio. Appearance updates the color scheme.
+  Insets and bars measure zero. Content size is `Default`. IME events, bar controls, root color and immersive mode are unsupported.
 - **Overlays.** Follow the [overlay workflow](upstream-streaming.md#creating-an-overlay) when the ADR calls
   for vendoring and patches.
 
@@ -95,8 +97,8 @@ List the complete native contract from the installed package at its pinned versi
 methods and events, and Fabric component props, events and commands. For modules without React Native
 codegen specs, use a source in the package that describes the surface or explain why the list is maintained
 by hand. Give every entry one classification. Today the [checker](../../scripts/library-coverage/check.ts) reads
-Codegen specs and op-sqlite's named JSI types and direct calls. For the first library of another kind, such as
-an Expo module or a Nitro library, extend the checker in the same PR.
+Codegen specs, op-sqlite's named JSI types and direct calls, and Unistyles' raw JSI registrations and pure
+virtual methods in shared Nitro `Hybrid*Spec.hpp` headers. Extend the checker for other contract types in the same PR.
 The [View coverage list](../prop-coverage.md) covers props inherited from `ViewProps`.
 
 | Classification | What to record |

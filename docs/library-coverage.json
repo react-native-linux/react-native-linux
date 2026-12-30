@@ -1029,5 +1029,101 @@
         "issue": "#170"
       }
     ]
+  },
+  "react-native-unistyles": {
+    "version": "3.8.1",
+    "entries": [
+      {
+        "owners": ["NativePlatform"],
+        "members": [
+          "method.getColorScheme",
+          "method.getFontScale",
+          "method.getInsets",
+          "method.getMiniRuntime",
+          "method.getNavigationBarDimensions",
+          "method.getOrientation",
+          "method.getPixelRatio",
+          "method.getPrefersRtlDirection",
+          "method.getScreenDimensions",
+          "method.getStatusBarDimensions",
+          "method.registerPlatformListener",
+          "method.unregisterPlatformListeners"
+        ],
+        "state": "implemented",
+        "test": "packages/core/tests/UnistylesTest.cpp"
+      },
+      {
+        "owners": ["NativePlatform"],
+        "members": [
+          "method.registerImeListener",
+          "method.setImmersiveMode",
+          "method.setNavigationBarHidden",
+          "method.setRootViewBackgroundColor",
+          "method.setStatusBarHidden"
+        ],
+        "state": "not-implemented",
+        "issue": "#162"
+      },
+      {
+        "owners": ["UnistylesNavigationBar"],
+        "members": ["method.setHidden"],
+        "state": "not-implemented",
+        "issue": "#162"
+      },
+      {
+        "owners": ["UnistylesRuntime"],
+        "members": [
+          "method.getBreakpoint",
+          "method.getBreakpoints",
+          "method.getColorScheme",
+          "method.getFontScale",
+          "method.getHasAdaptiveThemes",
+          "method.getInsets",
+          "method.getIsLandscape",
+          "method.getIsPortrait",
+          "method.getMiniRuntime",
+          "method.getOrientation",
+          "method.getPixelRatio",
+          "method.getRtl",
+          "method.getScreen",
+          "method.getThemeName",
+          "method.setAdaptiveThemes",
+          "method.setTheme"
+        ],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/UnistylesTest.cpp"
+      },
+      {
+        "owners": ["UnistylesRuntime"],
+        "members": ["method.nativeSetRootViewBackgroundColor", "method.setImmersiveModeNative"],
+        "state": "not-implemented",
+        "issue": "#162"
+      },
+      {
+        "owners": ["UnistylesNavigationBar", "UnistylesStatusBar"],
+        "members": ["method.getHeight", "method.getWidth"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/UnistylesTest.cpp"
+      },
+      {
+        "owners": ["NativePlatform", "UnistylesRuntime"],
+        "members": ["method.getContentSizeCategory"],
+        "state": "deviating",
+        "reason": "Linux reports Default because the desktop exposes no mobile content size category.",
+        "issue": "#162"
+      },
+      {
+        "owners": ["UnistylesStatusBar"],
+        "members": ["method.setHiddenNative"],
+        "state": "not-implemented",
+        "issue": "#162"
+      },
+      {
+        "owners": ["UnistylesStyleSheet"],
+        "members": ["method.addChangeListener", "method.getHairlineWidth"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/UnistylesTest.cpp"
+      }
+    ]
   }
 }
