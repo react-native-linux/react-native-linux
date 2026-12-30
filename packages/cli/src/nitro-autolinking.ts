@@ -141,9 +141,7 @@ const validateNitro = (verdicts: readonly AutolinkingVerdict[]): void => {
       throw new TypeError(`Unsafe Nitro package path for ${packageName}`);
     }
     if (!runtime) {
-      throw new Error(
-        `${packageName}: Nitro hybrids require react-native-nitro-modules via the built-in Nitro rule; remove its platforms.linux override or opt-out`,
-      );
+      throw new Error(`${packageName}: Nitro hybrids require react-native-nitro-modules to be linked`);
     }
     for (const { name } of hybrids) {
       const owner = owners.get(name);

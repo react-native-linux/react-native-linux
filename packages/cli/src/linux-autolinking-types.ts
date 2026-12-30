@@ -49,7 +49,7 @@ const documentScanner = {
 } as const;
 
 type AutolinkingVerdict =
-  | typeof documentScanner
+  | (Omit<typeof documentScanner, "message"> & VerdictMessage)
   | ({ readonly kind: "linked"; readonly rule: "cxx-fallback" | "explicit" } & LinkedLibrary & VerdictMessage)
   | ({
       readonly kind: "linked";

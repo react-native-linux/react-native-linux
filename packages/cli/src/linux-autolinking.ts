@@ -127,8 +127,12 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
   }
 
   const { linux = null } = dependency.platforms;
+  const nitroRuntime = dependency.name === "react-native-nitro-modules";
 
   if (linux !== null) {
+    if (nitroRuntime) {
+      throw new Error(`${dependency.name}: remove the platforms.linux descriptor to use the built-in Nitro rule`);
+    }
     return linkExplicitly(dependency, linux);
   }
 
@@ -136,7 +140,7 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
     return documentScanner;
   }
 
-  if (dependency.name === "@op-engineering/op-sqlite" || dependency.name === "react-native-nitro-modules") {
+  if (dependency.name === "@op-engineering/op-sqlite" || nitroRuntime) {
     return {
       kind: "linked",
       message: `${dependency.name}: Linux C++ core root set to ${dependency.root}`,
@@ -144,7 +148,7 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
       moduleName: null,
       packageName: dependency.name,
       root: dependency.root,
-      rule: dependency.name === "react-native-nitro-modules" ? "nitro" : "op-sqlite",
+      rule: nitroRuntime ? "nitro" : "op-sqlite",
     };
   }
 
@@ -156,13 +160,10 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
   }
   const fallback = classifyExpo(request, dependency) ?? classifyByPlatforms(request, dependency);
 
-  if (nitro === null) {
-    return fallback;
+  if (nitro === null || fallback.kind === "no-native-code") {
+    return nitro ?? fallback;
   }
-  if ("cmakeListsPath" in fallback || fallback.kind === "rejected" || fallback.kind === "expo-module") {
-    return { ...fallback, message: `${fallback.message}; ${nitro.message}` };
-  }
-  return nitro;
+  return { ...fallback, message: `${fallback.message}; ${nitro.message}` };
 };
 
 const descriptorKeys = [
