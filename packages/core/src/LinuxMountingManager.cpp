@@ -380,7 +380,7 @@ void LinuxMountingManager::executeMount(facebook::react::SurfaceId /*surfaceId*/
         maintainedScrollOffsets_.push_back(maintained);
     }
 
-    std::ranges::move(scene_.takeImageLoadSubscriptions(), std::back_inserter(mountEvents_));
+    std::ranges::move(scene_.takeImageLoadSubscriptions(), std::back_inserter(mountFollowUps_));
 
     for (auto& [tag, provider] : safeAreaProviders_) {
         if (scene_.nodes().at(tag).layoutMetrics.frame.size == facebook::react::Size{}) {
@@ -391,7 +391,7 @@ void LinuxMountingManager::executeMount(facebook::react::SurfaceId /*surfaceId*/
 
         if (frame && provider.lastFrame != frame) {
             provider.lastFrame = frame;
-            mountEvents_.emplace_back([emitter = provider.emitter, metrics = safeAreaMetrics(*frame)] {
+            mountFollowUps_.emplace_back([emitter = provider.emitter, metrics = safeAreaMetrics(*frame)] {
                 emitter->dispatchEvent("insetsChange", folly::dynamic(metrics));
             });
         }
@@ -402,23 +402,25 @@ void LinuxMountingManager::executeMount(facebook::react::SurfaceId /*surfaceId*/
     }
 }
 
-void LinuxMountingManager::sendMountEvents() {
+void LinuxMountingManager::finishMount(std::function<void()> reportMount) {
     std::unique_lock<std::mutex> lock(sceneMutex_);
 
-    if (isSendingMountEvents_) {
+    mountFollowUps_.push_back(std::move(reportMount));
+
+    if (isFinishingMounts_) {
         return;
     }
 
-    isSendingMountEvents_ = true;
-    SCOPE_EXIT { isSendingMountEvents_ = false; };
+    isFinishingMounts_ = true;
+    SCOPE_EXIT { isFinishingMounts_ = false; };
 
-    while (!mountEvents_.empty()) {
-        const std::function<void()> send = std::move(mountEvents_.front());
+    while (!mountFollowUps_.empty()) {
+        const std::function<void()> followUp = std::move(mountFollowUps_.front());
 
-        mountEvents_.pop_front();
+        mountFollowUps_.pop_front();
         lock.unlock();
         SCOPE_EXIT { lock.lock(); };
-        send();
+        followUp();
     }
 }
 

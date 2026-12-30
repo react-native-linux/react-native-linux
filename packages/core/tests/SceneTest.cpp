@@ -1595,7 +1595,7 @@ TEST(RetainedSceneImageTest, AListenerForAnAlreadyDecodedImageMayWriteAView) {
 
     mountChildAndTakeFrame(mountingManager, makeLoadedImage(std::make_shared<facebook::react::ImageEventEmitter>(
                                                 nullptr, eventDispatcher)));
-    mountingManager.sendMountEvents();
+    mountingManager.finishMount([] {});
 
     EXPECT_EQ(mountingManager.visualTreeNodes().at(2).opacity, 0.5F);
 }

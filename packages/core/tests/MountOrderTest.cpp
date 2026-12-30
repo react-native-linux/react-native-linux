@@ -21,6 +21,7 @@
 // Commits from the JavaScript and frame threads must reach the scene in revision order (#843).
 namespace {
 
+using facebook::react::ShadowTreeRevision;
 using react_native_linux::LinuxMountingManager;
 using react_native_linux::PassThroughShadowTreeDelegate;
 using ChildList = std::vector<std::shared_ptr<const ShadowNode>>;
@@ -98,7 +99,7 @@ protected:
         resizeTo(kInitialSurfaceWidth);
         commitView(kInitialViewHeight);
         mountPending();
-        mountingManager_->sendMountEvents();
+        mountingManager_->finishMount([] {});
     }
 
     void resizeTo(float width) {
@@ -153,6 +154,28 @@ protected:
         olderThread.join();
     }
 
+    /** Mounts a resize on another thread and, while its event or report is held in `holdOnce_`, a newer one here. */
+    void mountDuringAFollowUp(facebook::react::SchedulerDelegate& delegate) {
+        std::latch olderIsHeld{1};
+        std::latch newerIsMounted{1};
+
+        holdOnce_ = [&] {
+            olderIsHeld.count_down();
+            newerIsMounted.wait();
+        };
+
+        std::thread olderThread([&] {
+            resizeTo(kResizedSurfaceWidth);
+            render(delegate);
+        });
+
+        olderIsHeld.wait();
+        resizeTo(kInitialSurfaceWidth);
+        render(delegate);
+        newerIsMounted.count_down();
+        olderThread.join();
+    }
+
     Size mountedViewSize() const { return mountingManager_->visualTreeNodes().at(kViewTag).layoutMetrics.frame.size; }
 
     void expectViewIsGone() const {
@@ -164,6 +187,7 @@ protected:
     std::shared_ptr<const ContextContainer> contextContainer_{std::make_shared<ContextContainer>()};
     std::function<void(double)> onInsetsChange_{[](double) {}};
     std::vector<double> reportedWidths_;
+    std::function<void()> holdOnce_;
     std::shared_ptr<const EventDispatcher> eventDispatcher_{
         react_native_linux::makeListeningEventDispatcher([this](const facebook::react::RawEvent& event) {
             onInsetsChange_(event.eventPayload->extractValue({"frame", "width"}).value_or(-1));
@@ -181,7 +205,7 @@ protected:
     std::shared_ptr<const MountingCoordinator> coordinator_{shadowTree_.getMountingCoordinator()};
     std::shared_ptr<LinuxMountingManager> mountingManager_{std::make_shared<LinuxMountingManager>()};
     react_native_linux::SerializedSchedulerDelegate eventSendingDelegate_{
-        mountingManager_, [this](SurfaceId) { mountingManager_->sendMountEvents(); }};
+        mountingManager_, [this](SurfaceId) { mountingManager_->finishMount([] {}); }};
 };
 
 // The case of https://github.com/facebook/react-native/pull/59468, driven through `ShadowTree`.
@@ -277,30 +301,32 @@ TEST_F(MountOrderTest, AnInsetsListenerMayWriteAViewAndMountACommit) {
 }
 
 TEST_F(MountOrderTest, AnEventMountedWhileAnotherThreadSendsIsSentAfterIt) {
-    std::latch olderIsBeingSent{1};
-    std::latch newerIsMounted{1};
-    std::function<void()> holdOnce = [&] {
-        olderIsBeingSent.count_down();
-        newerIsMounted.wait();
-    };
-
     onInsetsChange_ = [&](double width) {
-        std::exchange(holdOnce, [] {})();
+        std::exchange(holdOnce_, [] {})();
         reportedWidths_.push_back(width);
     };
-
-    std::thread olderThread([&] {
-        resizeTo(kResizedSurfaceWidth);
-        render(eventSendingDelegate_);
-    });
-
-    olderIsBeingSent.wait();
-    resizeTo(kInitialSurfaceWidth);
-    render(eventSendingDelegate_);
-    newerIsMounted.count_down();
-    olderThread.join();
+    mountDuringAFollowUp(eventSendingDelegate_);
 
     EXPECT_EQ(reportedWidths_, (std::vector<double>{kResizedSurfaceWidth / 2, kInitialSurfaceWidth / 2}));
+}
+
+// `UIManager::reportMount` reads the mounted tree and then runs the hooks with it, so an overlapping report could hand
+// them an older tree last (#965).
+TEST_F(MountOrderTest, OverlappingMountsReportTheNewestTreeLast) {
+    std::vector<ShadowTreeRevision::Number> reportedRevisions;
+    const auto reportMount = [&] {
+        const ShadowTreeRevision::Number mountedRevision = coordinator_->getBaseRevision().number;
+
+        std::exchange(holdOnce_, [] {})();
+        reportedRevisions.push_back(mountedRevision);
+    };
+    react_native_linux::SerializedSchedulerDelegate delegate{
+        mountingManager_, [&](SurfaceId) { mountingManager_->finishMount(reportMount); }};
+    const ShadowTreeRevision::Number firstRevision = coordinator_->getBaseRevision().number;
+
+    mountDuringAFollowUp(delegate);
+
+    EXPECT_EQ(reportedRevisions, (std::vector<ShadowTreeRevision::Number>{firstRevision + 1, firstRevision + 2}));
 }
 
 TEST_F(MountOrderTest, EventsBehindAThrowingListenerAreSentByTheNextCall) {
@@ -310,10 +336,10 @@ TEST_F(MountOrderTest, EventsBehindAThrowingListenerAreSentByTheNextCall) {
     resizeTo(kInitialSurfaceWidth);
     mountPending();
 
-    EXPECT_THROW(mountingManager_->sendMountEvents(), std::runtime_error);
+    EXPECT_THROW(mountingManager_->finishMount([] {}), std::runtime_error);
 
     onInsetsChange_ = [this](double width) { reportedWidths_.push_back(width); };
-    mountingManager_->sendMountEvents();
+    mountingManager_->finishMount([] {});
 
     EXPECT_EQ(reportedWidths_, std::vector<double>{kInitialSurfaceWidth / 2});
 }

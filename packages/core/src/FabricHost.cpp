@@ -262,8 +262,7 @@ FabricHost::FabricHost(ReactHost& reactHost, facebook::react::Size surfaceSize, 
 
     schedulerDelegate_ =
         std::make_unique<SerializedSchedulerDelegate>(mountingManager_, [this](facebook::react::SurfaceId surfaceId) {
-            mountingManager_->sendMountEvents();
-            scheduler_->reportMount(surfaceId);
+            mountingManager_->finishMount([this, surfaceId] { scheduler_->reportMount(surfaceId); });
         });
     scheduler_ = std::make_unique<facebook::react::Scheduler>(schedulerToolbox, nullptr, schedulerDelegate_.get());
     schedulerDelegate_->setUIManager(scheduler_->getUIManager());

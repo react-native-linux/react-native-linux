@@ -262,19 +262,21 @@ public:
                          const folly::dynamic& args) override;
 
     /**
-     * Sends the events the applied transactions queued, `onLoad` and `insetsChange`, in mount order. The host calls
-     * it after each mount with no lock held, because a listener runs inside the send and may write a view or commit
-     * (#969).
+     * Sends the events the applied transactions queued, `onLoad` and `insetsChange`, then calls `reportMount`, all in
+     * mount order. The host calls it after each mount with no lock held, because an event listener or a mount hook
+     * runs inside it and may write a view or commit (#969).
      *
-     * Threading contract: any thread that mounts. One thread sends at a time, and a call made meanwhile, from
-     * another thread or from a listener, returns at once and leaves its events to the sender. If a listener throws,
-     * the events behind it stay queued for the next call.
+     * Threading contract: any thread that mounts. One thread runs the queue at a time, and a call made meanwhile,
+     * from another thread, a listener or a hook, returns at once and leaves its events and report to that thread.
+     * Reports therefore never overlap, and the last one sees the newest mounted tree (#965). If a listener throws,
+     * what is queued behind it waits for the next call.
      *
-     * A queued event owns its emitter or image request and refers to neither the scene nor this object. One sent
-     * after its surface stopped or the scheduler died reaches no component, because its emitter is disabled or has no
-     * dispatcher. Events still queued when the host dies are destroyed unsent.
+     * A queued event owns its emitter or image request and refers to neither the scene nor this object. One sent after
+     * its surface stopped or the scheduler died reaches no component, because its emitter is disabled or has no
+     * dispatcher. A report refers to what its caller captured, and runs only inside a call to this. What is still
+     * queued when the host dies is destroyed without running.
      */
-    void sendMountEvents();
+    void finishMount(std::function<void()> reportMount);
 
     /**
      * The non-layout fast path: the props an animation frame changed, applied straight to the retained scene with
@@ -323,8 +325,8 @@ private:
 
     std::vector<PendingShow> unpaintedOverlays_;
     std::vector<PendingShow> paintedOverlays_;
-    std::deque<std::function<void()>> mountEvents_;
-    bool isSendingMountEvents_{false};
+    std::deque<std::function<void()>> mountFollowUps_;
+    bool isFinishingMounts_{false};
     MountDiagnostics diagnostics_;
     facebook::react::MountingTransaction::Number lastTransactionNumber_{0};
     bool hasPendingDamage_{false};

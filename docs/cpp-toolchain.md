@@ -186,9 +186,10 @@ The JavaScript and frame threads both commit and mount, so an older tree could r
   second thread cannot pull and apply a newer transaction in between.
 
 `onLoad` and `insetsChange` are queued while a transaction is applied and sent once both locks are released (#969),
-because a listener runs inside the send and may write a view or commit. `LinuxMountingManager::sendMountEvents` lets
-one thread send at a time, so events keep the order of their mounts; a thread that finds another one sending leaves its
-events to it. Native Animated ignores an event sent from a thread that never ran an animation frame, so a native-driven
+because a listener runs inside the send and may write a view or commit. `LinuxMountingManager::finishMount` sends them
+and then reports the mount. One thread runs that queue at a time, so events keep the order of their mounts and the last
+report hands the mount hooks the newest tree (#965); a thread that finds another one running it leaves its events and
+report to it. Native Animated ignores an event sent from a thread that never ran an animation frame, so a native-driven
 `Animated.event` misses those the JavaScript thread sends: the ones it mounted, and any it sends for the frame thread.
 
 ### Follow-ups
