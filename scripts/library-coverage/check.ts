@@ -12,7 +12,7 @@ const sqliteOwners = ["OPSQLiteProxy", "_InternalDB", "PreparedStatement"];
 // The Effect adapter uses @op-engineering/op-sqlite as its native implementation.
 const javascriptWrappers = new Set(["@effect/sql-sqlite-react-native"]);
 // Existing native works rows are tracked in #913 until their contract lists land.
-const pendingContracts = new Set([
+const pendingContracts = [
   "expo-crypto",
   "expo-device",
   "expo-font",
@@ -21,7 +21,7 @@ const pendingContracts = new Set([
   "expo-sharing",
   "gt-react-native",
   "react-native-safe-area-context",
-]);
+];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -86,7 +86,7 @@ const sqliteDirectCalls = (sourceDirectory: string): string[] =>
     .flatMap(({ name }) => {
       const source = readFileSync(path.join(sourceDirectory, name), "utf8");
       return Array.from(
-        source.matchAll(/\bNativeModules\.OPSQLite(?:\?\.|\.)([$A-Z_a-z][$\w]*)/gu),
+        source.matchAll(/\bNativeModules\.OPSQLite\??\.([$A-Z_a-z][$\w]*)/gu),
         ([, member]) => `OPSQLite.method.${member}`,
       );
     });
@@ -94,40 +94,29 @@ const sqliteDirectCalls = (sourceDirectory: string): string[] =>
 const isIssue = (value: unknown): boolean => typeof value === "string" && /^#[1-9]\d*$/u.test(value);
 type CoverageState = "implemented" | "deviating" | "not-implemented";
 
-const provenState = (entry: unknown): CoverageState | null => {
-  if (!isRecord(entry)) {
-    return null;
-  }
-  const { state, test, reason, issue } = entry;
-  if (state === "implemented" && nonemptyText(test)) {
-    return state;
-  }
-  if (state === "deviating" && nonemptyText(reason) && isIssue(issue)) {
-    return state;
-  }
-  return state === "not-implemented" && isIssue(issue) ? state : null;
-};
-
 const declaredNames = (repositoryRoot: string, packageName: string, version: string): Set<string> => {
   const packageRoot = path.join(repositoryRoot, "packages/test-harness/node_modules", packageName);
   const manifest = readFileSync(path.join(packageRoot, "package.json"), "utf8");
   if (field(JSON.parse(manifest), "version") !== version) {
     throw new Error(`installed version differs from contract version ${version}`);
   }
-  const codegenMembers = readCodegenMembers(packageRoot, manifest);
-  if (packageName !== sqlitePackage) {
-    return new Set(codegenMembers);
+  const members = readCodegenMembers(packageRoot, manifest);
+  if (packageName === sqlitePackage) {
+    const types = readAst(path.join(packageRoot, "src/types.ts"));
+    members.push(...sqliteTypeMembers(types));
+    members.push(...sqliteDirectCalls(path.join(packageRoot, "src")));
   }
-  const types = readAst(path.join(packageRoot, "src/types.ts"));
-  const calls = sqliteDirectCalls(path.join(packageRoot, "src"));
-  return new Set([...codegenMembers, ...sqliteTypeMembers(types), ...calls]);
+  return new Set(members);
 };
 
-const checkNames = (declared: Set<string>, classified: readonly string[]): void => {
+const checkNames = (declared: Set<string>, entries: readonly ContractEntry[]): void => {
   if (declared.size === EMPTY) {
     throw new Error("no native contract members found");
   }
   const seen = new Set<string>();
+  const classified = entries.flatMap(({ owners, members }) =>
+    owners.flatMap((owner) => members.map((member) => `${owner}.${member}`)),
+  );
   const problems = classified.flatMap((name) => {
     if (seen.has(name)) {
       return [`duplicate classification for ${name}`];
@@ -144,27 +133,22 @@ const checkNames = (declared: Set<string>, classified: readonly string[]): void 
 };
 
 const isTestPath = (file: string): boolean =>
-  /(?:^|\/)(?:tests|test-bundles|e2e)\//u.test(file) || file.endsWith(".spec.ts");
+  !path.isAbsolute(file) &&
+  !file.startsWith("../") &&
+  (/(?:^|\/)(?:tests|test-bundles|e2e)\//u.test(file) || file.endsWith(".spec.ts"));
 
 const checkProof = (root: string, proof: string, { owners, members }: ContractEntry): void => {
-  const relative = path.relative(realpathSync(root), realpathSync(path.resolve(root, proof)));
-  if (
-    path.isAbsolute(proof) ||
-    relative.startsWith("../") ||
-    path.isAbsolute(relative) ||
-    !isTestPath(proof) ||
-    !isTestPath(relative)
-  ) {
+  const realProof = realpathSync(path.resolve(root, proof));
+  const relative = path.relative(realpathSync(root), realProof);
+  if (!isTestPath(proof) || !isTestPath(relative)) {
     throw new Error(`${proof}: expected a repository test path`);
   }
-  const tokens = new Set(readFileSync(path.join(root, relative), "utf8").match(/[$\w]+/gu));
+  const tokens = new Set(readFileSync(realProof, "utf8").match(/[$\w]+/gu));
   const missing = owners.flatMap((owner) =>
-    members
-      .filter(
-        (member) =>
-          !tokens.has(member === "component" ? owner : member.slice(member.lastIndexOf(".") + NEXT_CHARACTER)),
-      )
-      .map((member) => `${owner}.${member}`),
+    members.flatMap((member) => {
+      const identifier = member === "component" ? owner : member.slice(member.indexOf(".") + NEXT_CHARACTER);
+      return tokens.has(identifier) ? [] : [`${owner}.${member}`];
+    }),
   );
   if (missing.length > EMPTY) {
     throw new Error(`${proof} lacks proof identifiers for ${missing.join(", ")}`);
@@ -178,24 +162,21 @@ interface ContractEntry {
   readonly proof: string | null;
 }
 
-const readEntry = (entry: unknown): ContractEntry => {
-  const owners = elements(field(entry, "owners"));
-  const members = elements(field(entry, "members"));
-  const state = provenState(entry);
-  if (
-    state === null ||
-    owners.length === EMPTY ||
-    members.length === EMPTY ||
-    !owners.every((owner) => nonemptyText(owner)) ||
-    !members.every((member) => nonemptyText(member))
-  ) {
-    throw new TypeError(`invalid contract entry or missing proof (${JSON.stringify(entry)})`);
-  }
-  return { members, owners, proof: state === "implemented" ? String(field(entry, "test")) : null, state };
-};
+const isNames = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.length > EMPTY && value.every((name: unknown) => nonemptyText(name));
 
-const qualifiedNames = ({ owners, members }: ContractEntry): string[] =>
-  owners.flatMap((owner) => members.map((member) => `${owner}.${member}`));
+const readEntry = (entry: unknown): ContractEntry => {
+  const { owners, members, state, test, reason, issue } = isRecord(entry) ? entry : {};
+  if (isNames(owners) && isNames(members)) {
+    if (state === "implemented" && nonemptyText(test)) {
+      return { members, owners, proof: test, state };
+    }
+    if (isIssue(issue) && (state === "not-implemented" || (state === "deviating" && nonemptyText(reason)))) {
+      return { members, owners, proof: null, state };
+    }
+  }
+  throw new TypeError(`invalid contract entry or missing proof (${JSON.stringify(entry)})`);
+};
 
 const proveEntries = (root: string, entries: readonly ContractEntry[]): Record<CoverageState, number> => {
   const counts = { deviating: 0, implemented: 0, "not-implemented": 0 };
@@ -216,10 +197,7 @@ const checkPackage = (root: string, packageName: string, contract: unknown): str
   }
   const declared = declaredNames(root, packageName, version);
   const classifications = entries.map((entry: unknown) => readEntry(entry));
-  checkNames(
-    declared,
-    classifications.flatMap((entry) => qualifiedNames(entry)),
-  );
+  checkNames(declared, classifications);
   const counts = proveEntries(root, classifications);
   return `${packageName} ${version}: ${counts.implemented} implemented, ${counts.deviating} deviating, ${counts["not-implemented"]} not-implemented`;
 };
@@ -232,22 +210,18 @@ const checkLibraryCoverage = (
   if (!isRecord(contracts)) {
     return { problems: ["Expected the library coverage inventory to be an object"], summaries: [] };
   }
-  const problems = matrix
-    .filter(
-      ({ packageName, state }) =>
-        state === "works" &&
-        !javascriptWrappers.has(packageName) &&
-        !pendingContracts.has(packageName) &&
-        !Object.hasOwn(contracts, packageName),
-    )
-    .map(({ packageName }) => `${packageName}: works requires a native contract list`);
-  for (const packageName of pendingContracts) {
-    if (
-      Object.hasOwn(contracts, packageName) ||
-      !matrix.some((row) => row.packageName === packageName && row.state === "works")
-    ) {
-      problems.push(`${packageName}: stale native contract exemption`);
-    }
+  const required = new Set(
+    matrix.flatMap(({ packageName, state }) =>
+      state === "works" && !javascriptWrappers.has(packageName) && !Object.hasOwn(contracts, packageName)
+        ? [packageName]
+        : [],
+    ),
+  );
+  const problems = pendingContracts.flatMap((name) =>
+    required.delete(name) ? [] : [`${name}: stale native contract exemption`],
+  );
+  for (const name of required) {
+    problems.push(`${name}: works requires a native contract list`);
   }
   const summaries = Object.entries(contracts).flatMap(([packageName, contract]) => {
     try {
