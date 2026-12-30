@@ -1,6 +1,7 @@
 #include "ExpoSQLite.h"
 #include "OnJavaScriptThread.h"
 #include "ReactHost.h"
+#include "StubMessageQueue.h"
 
 #include <cxxreact/JSBigString.h>
 #include <filesystem>
@@ -22,9 +23,24 @@ namespace {
  */
 constexpr char kUpstreamCalls[] = R"JAVASCRIPT(
 var module = globalThis.nativeModuleProxy.ExpoSQLite;
-var ExpoSQLite = { ...module.getConstants(), ensureDatabasePathExistsAsync: module.ensureDatabasePathExistsAsync };
+var ExpoSQLite = {
+  ...module.getConstants(),
+  ensureDatabasePathExistsAsync: module.ensureDatabasePathExistsAsync,
+  ensureDatabasePathExistsSync: module.ensureDatabasePathExistsSync,
+};
 var trace = [];
 
+var openDatabaseSync = (path = ':memory:') => {
+  ExpoSQLite.ensureDatabasePathExistsSync(path);
+  const database = new ExpoSQLite.NativeDatabase(path, {});
+  database.initSync();
+  return database;
+};
+var prepareSync = (database, source) => {
+  const statement = new ExpoSQLite.NativeStatement();
+  database.prepareSync(statement, source);
+  return statement;
+};
 var openDatabaseAsync = async (name) => {
   const databasePath = `${ExpoSQLite.defaultDatabaseDirectory}/${name}`;
   await ExpoSQLite.ensureDatabasePathExistsAsync(databasePath);
@@ -180,10 +196,9 @@ TEST(SQLiteModuleTest, UpstreamsCallsWriteInTransactionsAndTheNextInstanceReadsT
                   "ExpoSQLite: the statement is finalized | "
                   "Exception in HostFunction: ExpoSQLite: not a NativeDatabase or a NativeStatement | "
                   "Exception in HostFunction: ExpoSQLite: argument 0 is missing | "
-                  "Exception in HostFunction: ExpoSQLite: deserializing a database is not supported on Linux | "
-                  "Exception in HostFunction: ExpoSQLite: the open option enableChangeListener is not supported on "
-                  "Linux | resolved | "
-                  "ExpoSQLite: the database is closed");
+                  "Exception in HostFunction: ExpoSQLite: NativeDatabase: deserializing a database is not supported on "
+                  "Linux | Exception in HostFunction: ExpoSQLite: NativeDatabase: the open option enableChangeListener "
+                  "is not supported on Linux | resolved | ExpoSQLite: the database is closed");
         EXPECT_FALSE(reactHost.hasReportedFatalError());
     }
 
@@ -195,6 +210,191 @@ TEST(SQLiteModuleTest, UpstreamsCallsWriteInTransactionsAndTheNextInstanceReadsT
     EXPECT_EQ(awaitGlobalString(reloaded, "sqliteTrace"), R"([{"label":"first"},{"label":"second"}])");
     EXPECT_FALSE(reloaded.hasReportedFatalError());
     std::filesystem::remove_all(directory);
+}
+
+void expectProbe(const char* probe, const char* expected) {
+    ReactHost reactHost;
+
+    loadProbe(reactHost, probe, "SQLiteSync.js");
+    EXPECT_EQ(awaitGlobalString(reactHost, "sqliteTrace"), expected);
+    EXPECT_FALSE(reactHost.hasReportedFatalError());
+}
+
+TEST(SQLiteModuleTest, SyncStatementsReturnTheFirstRowThenTheRestAndAnAbsentKey) {
+    expectProbe(R"JAVASCRIPT(
+finish(async () => {
+  const database = openDatabaseSync();
+  database.execSync('BEGIN; CREATE TABLE entries (id INTEGER PRIMARY KEY, label TEXT)');
+  trace.push(database.isInTransactionSync());
+  const insert = prepareSync(database, 'INSERT INTO entries (label) VALUES (?), (?)');
+  const written = insert.runSync(database, ...normalize(['one', 'two']));
+  trace.push(written.lastInsertRowId, written.changes, JSON.stringify(written.firstRowValues));
+  insert.finalizeSync(database);
+  database.execSync('COMMIT');
+  trace.push(database.isInTransactionSync());
+  const statement = prepareSync(database, 'SELECT label FROM entries WHERE id >= $id ORDER BY id');
+  const names = statement.getColumnNamesSync();
+  const { firstRowValues } = statement.runSync(database, { $id: 1 }, {}, false);
+  trace.push(JSON.stringify(composeRow(names, firstRowValues)), JSON.stringify(statement.getAllSync(database)));
+  statement.resetSync(database);
+  trace.push(JSON.stringify(statement.stepSync(database)));
+  const missing = statement.runSync(database, { $id: 3 }, {}, false);
+  trace.push(JSON.stringify(missing.firstRowValues), statement.stepSync(database) == null);
+  statement.finalizeSync(database);
+  database.closeSync();
+});
+)JAVASCRIPT",
+                R"(true | 2 | 2 | [] | false | {"label":"one"} | [["two"]] | ["one"] | [] | true)");
+}
+
+TEST(SQLiteModuleTest, MixedSyncAndAsyncCallsOnOneConnectionRunInSubmissionOrder) {
+    expectProbe(R"JAVASCRIPT(
+finish(async () => {
+  const database = openDatabaseSync();
+  const pending = database.execAsync("CREATE TABLE entries (label TEXT); INSERT INTO entries VALUES ('first')");
+  database.execSync("INSERT INTO entries VALUES ('second')");
+  await pending;
+  const statement = prepareSync(database, 'SELECT label FROM entries ORDER BY rowid');
+  const first = statement.runAsync(database, ...normalize([]));
+  const rest = statement.getAllSync(database);
+  trace.push(JSON.stringify((await first).firstRowValues), JSON.stringify(rest));
+  statement.finalizeSync(database);
+  await database.closeAsync();
+});
+)JAVASCRIPT",
+                R"(["first"] | [["second"]])");
+}
+
+TEST(SQLiteModuleTest, ExecSyncReportsBusyUnderAnExclusiveLockAndSucceedsAfterRollback) {
+    const auto directory = std::filesystem::temp_directory_path() / ("rnl-sqlite-busy-" + std::to_string(::getpid()));
+    ReactHost reactHost;
+
+    std::filesystem::remove_all(directory);
+    reactHost.sqliteDatabases().setDirectory(directory.string());
+    loadProbe(reactHost, R"JAVASCRIPT(
+finish(async () => {
+  const path = `${ExpoSQLite.defaultDatabaseDirectory}/busy.db`;
+  const database = openDatabaseSync(path);
+  database.execSync('PRAGMA journal_mode = DELETE; CREATE TABLE entries (id INTEGER PRIMARY KEY)');
+  const other = openDatabaseSync(path);
+  other.execSync('BEGIN EXCLUSIVE');
+  const insert = 'INSERT INTO entries VALUES (1)';
+  const start = nativePerformanceNow();
+  try {
+    database.execSync(insert);
+  } catch (error) {
+    globalThis.busyMilliseconds = String(nativePerformanceNow() - start);
+    trace.push(error.message);
+  }
+  other.execSync('ROLLBACK');
+  database.execSync(insert);
+  trace.push(JSON.stringify(await getFirstAsync(database, 'SELECT id FROM entries')));
+  other.closeSync();
+  database.closeSync();
+});
+)JAVASCRIPT",
+              "SQLiteBusy.js");
+
+    EXPECT_EQ(awaitGlobalString(reactHost, "sqliteTrace"),
+              R"(Exception in HostFunction: ExpoSQLite: database is locked | {"id":1})");
+    RecordProperty("busyMilliseconds", awaitGlobalString(reactHost, "busyMilliseconds"));
+    EXPECT_FALSE(reactHost.hasReportedFatalError());
+    std::filesystem::remove_all(directory);
+}
+
+TEST(SQLiteModuleTest, SyncCallInsideAJavaScriptAsyncCallbackUsesTheSameTransaction) {
+    expectProbe(R"JAVASCRIPT(
+finish(async () => {
+  const database = openDatabaseSync();
+  await database.execAsync('BEGIN').then(() => {
+    trace.push(database.isInTransactionSync());
+    database.execSync('ROLLBACK');
+  });
+  trace.push(await database.isInTransactionAsync());
+  database.closeSync();
+});
+)JAVASCRIPT",
+                "true | false");
+}
+
+TEST(SQLiteModuleTest, SyncExceptionsPreserveSQLiteErrorsAndLeaveTheWorkerUsable) {
+    expectProbe(R"JAVASCRIPT(
+finish(async () => {
+  const database = openDatabaseSync();
+  const statement = prepareSync(database, "SELECT x'00'");
+  const failure = (call) => {
+    try { call(); } catch (error) { return error.message; }
+    return 'did not throw';
+  };
+  trace.push(failure(() => statement.runSync(database, {}, { 0: new Uint8Array(1) }, true)));
+  trace.push(failure(() => statement.runSync(database, ...normalize([]))));
+  statement.finalizeSync(database);
+  trace.push(failure(() => statement.stepSync(database)));
+  trace.push(failure(() => database.execSync('NOT SQL')));
+  trace.push(JSON.stringify(await getFirstAsync(database, 'SELECT 42 AS answer')));
+  database.closeSync();
+  trace.push(failure(() => database.isInTransactionSync()));
+});
+)JAVASCRIPT",
+                "Exception in HostFunction: ExpoSQLite: BLOB parameters are not supported on Linux | "
+                "Exception in HostFunction: ExpoSQLite: BLOB columns are not supported on Linux | "
+                "Exception in HostFunction: ExpoSQLite: the statement is finalized | "
+                "Exception in HostFunction: ExpoSQLite: near \"NOT\": syntax error | "
+                R"({"answer":42} | )"
+                "Exception in HostFunction: ExpoSQLite: the database is closed");
+}
+
+TEST(SQLiteModuleTest, UnsupportedCallsNameTheNativeFunction) {
+    expectProbe(R"JAVASCRIPT(
+finish(async () => {
+  const database = openDatabaseSync();
+  const unsupported = (name, call) => {
+    try { call(); } catch (error) {
+      if (error.message.includes(`ExpoSQLite: ${name} is not supported on Linux`)) return;
+      throw error;
+    }
+    throw new Error(`${name} unexpectedly returned`);
+  };
+  for (const name of ['deleteDatabaseSync', 'deleteDatabaseAsync', 'backupDatabaseSync', 'backupDatabaseAsync',
+                      'importAssetDatabaseAsync']) {
+    unsupported(name, () => ExpoSQLite[name]());
+  }
+  for (const name of ['serializeSync', 'serializeAsync', 'createSessionSync', 'createSessionAsync',
+                      'loadExtensionSync', 'loadExtensionAsync', 'interruptSync']) {
+    unsupported(name, () => database[name]());
+  }
+  unsupported('NativeSession', () => new ExpoSQLite.NativeSession());
+  database.closeSync();
+  trace.push(JSON.stringify(ExpoSQLite.bundledExtensions));
+});
+)JAVASCRIPT",
+                "{}");
+}
+
+TEST(SQLiteModuleTest, TeardownDrainsAPendingSyncCall) {
+    double answer = 0;
+    {
+        ReactHost reactHost{std::make_shared<StubMessageQueue>()};
+
+        loadProbe(reactHost, R"JAVASCRIPT(
+const database = openDatabaseSync();
+database.execSync('CREATE TABLE entries (answer INTEGER)');
+const statement = prepareSync(database, 'SELECT answer FROM entries');
+globalThis.read = () => {
+  database.execAsync('INSERT INTO entries VALUES (42)');
+  return statement.runSync(database, ...normalize([])).firstRowValues[0];
+};
+)JAVASCRIPT",
+                  "SQLiteTeardown.js");
+        reactHost.drainJavaScriptThread();
+        ASSERT_FALSE(reactHost.hasReportedFatalError());
+        reactHost.reactInstance().getBufferedRuntimeExecutor()([&answer](facebook::jsi::Runtime& runtime) {
+            answer = runtime.global().getPropertyAsFunction(runtime, "read").call(runtime).getNumber();
+        });
+        EXPECT_EQ(answer, 0);
+    }
+
+    EXPECT_EQ(answer, 42);
 }
 
 /** A host with no application directory answers none, so upstream's `createDatabasePath` names the problem. */

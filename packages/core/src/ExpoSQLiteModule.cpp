@@ -4,11 +4,14 @@
 #include <ReactCommon/TurboModule.h>
 #include <cstddef>
 #include <functional>
+#include <future>
+#include <initializer_list>
 #include <jsi/jsi.h>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -50,15 +53,14 @@ namespace {
  * expo-modules-core's `requireNativeModule` reaches it through `createTurboModuleToExpoProxy`, which copies the
  * methods and spreads `getConstants()` onto the module object. Upstream's JavaScript then runs unmodified over it.
  * The constants are `defaultDatabaseDirectory`, `bundledExtensions` (none) and the two classes T3 Code's calls
- * reach, `NativeDatabase` and `NativeStatement`, with the asynchronous half of their upstream surface. On Android and
+ * reach, `NativeDatabase` and `NativeStatement`, with sync and async methods. On Android and
  * iOS those are Expo `SharedObject`s; nothing in expo-sqlite's JavaScript uses the `SharedObject` API, so here each
  * instance is a plain object carrying its `SQLiteDatabases` handle as JSI native state, with its methods on the
- * class prototype. The synchronous half, sessions, serialization, extensions, backups, deletion and the change
- * listener are absent, so a call to one fails as a call to an undefined function.
+ * class prototype.
  *
  * Threading contract: every method reads its arguments on the JavaScript thread and posts the database work to
- * `SQLiteDatabases`' worker, which settles the `AsyncPromise` it was handed back through the call invoker (#77). The
- * functions hold the databases by reference because `TurboModuleRegistry` owns them and outlives every JavaScript
+ * the same SQLite worker. Sync calls wait for a native result. Async calls settle through the call invoker (#77).
+ * The functions hold the databases by reference because `TurboModuleRegistry` owns them and outlives every JavaScript
  * call: `ReactHost` destroys it only after its JavaScript thread has quit.
  */
 class LinuxSQLiteModule final : public facebook::react::TurboModule {
@@ -68,15 +70,8 @@ public:
         methodMap_["getConstants"] = {0, [](Runtime& runtime, TurboModule& turboModule, const Value*, size_t) {
                                           return static_cast<LinuxSQLiteModule&>(turboModule).constants(runtime);
                                       }};
-        methodMap_["ensureDatabasePathExistsAsync"] = {
-            1, [](Runtime& runtime, TurboModule& turboModule, const Value* arguments, size_t count) {
-                auto& module = static_cast<LinuxSQLiteModule&>(turboModule);
-
-                return schedule<>(runtime, module.context(),
-                                  [databasePath = text(runtime, arguments, count, 0)](SQLiteDatabases&) {
-                                      SQLiteDatabases::ensureDirectoryExists(databasePath);
-                                  });
-            }};
+        methodMap_["ensureDatabasePathExistsAsync"] = {1, &ensureDatabasePathExists<false>};
+        methodMap_["ensureDatabasePathExistsSync"] = {1, &ensureDatabasePathExists<true>};
     }
 
 private:
@@ -94,11 +89,35 @@ private:
     struct Context {
         std::shared_ptr<facebook::react::CallInvoker> jsInvoker;
         SQLiteDatabases& databases;
+        bool synchronous;
     };
 
     using Method = std::function<Value(Runtime&, const Context&, const Handle&, const Value*, size_t)>;
 
-    Context context() { return {jsInvoker_, databases_}; }
+    Context context(bool synchronous) { return {jsInvoker_, databases_, synchronous}; }
+
+    template <bool synchronous>
+    static Value ensureDatabasePathExists(Runtime& runtime, TurboModule& turboModule, const Value* arguments,
+                                          size_t count) {
+        auto& module = static_cast<LinuxSQLiteModule&>(turboModule);
+        return schedule<>(runtime, module.context(synchronous),
+                          [databasePath = text(runtime, arguments, count, 0)](SQLiteDatabases&) {
+                              SQLiteDatabases::ensureDirectoryExists(databasePath);
+                          });
+    }
+
+    static void addUnsupported(Runtime& runtime, const facebook::jsi::Object& object,
+                               std::initializer_list<const char*> names) {
+        for (const char* name : names) {
+            object.setProperty(runtime, name,
+                               facebook::jsi::Function::createFromHostFunction(
+                                   runtime, facebook::jsi::PropNameID::forAscii(runtime, name), 0,
+                                   [name](Runtime&, const Value&, const Value*, size_t) -> Value {
+                                       throw std::invalid_argument(std::string("ExpoSQLite: ") + name +
+                                                                   " is not supported on Linux");
+                                   }));
+        }
+    }
 
     Value constants(Runtime& runtime) {
         facebook::jsi::Object constants(runtime);
@@ -108,8 +127,18 @@ private:
                               directory.empty() ? Value::null()
                                                 : Value(facebook::jsi::String::createFromUtf8(runtime, directory)));
         constants.setProperty(runtime, "bundledExtensions", facebook::jsi::Object(runtime));
+        addUnsupported(runtime, constants,
+                       {"deleteDatabaseAsync", "deleteDatabaseSync", "backupDatabaseAsync", "backupDatabaseSync",
+                        "importAssetDatabaseAsync"});
+        constants.setProperty(
+            runtime, "NativeSession",
+            makeClass(runtime, "NativeSession", {}, [](Runtime&, const Value*, size_t) -> std::string {
+                throw std::invalid_argument("ExpoSQLite: NativeSession is not supported on Linux");
+            }));
         constants.setProperty(runtime, "NativeDatabase",
-                              makeClass(runtime, "NativeDatabase", databaseMethods(), databasePathOf));
+                              makeClass(runtime, "NativeDatabase", databaseMethods(), databasePathOf,
+                                        {"serializeAsync", "serializeSync", "createSessionAsync", "createSessionSync",
+                                         "loadExtensionAsync", "loadExtensionSync", "interruptSync"}));
         constants.setProperty(runtime, "NativeStatement",
                               makeClass(runtime, "NativeStatement", statementMethods(),
                                         [](Runtime&, const Value*, size_t) { return std::string(); }));
@@ -124,7 +153,8 @@ private:
      */
     static std::string databasePathOf(Runtime& runtime, const Value* arguments, size_t count) {
         if (count > 2 && !arguments[2].isUndefined()) {
-            throw std::invalid_argument("ExpoSQLite: deserializing a database is not supported on Linux");
+            throw std::invalid_argument(
+                "ExpoSQLite: NativeDatabase: deserializing a database is not supported on Linux");
         }
 
         if (count > 1 && arguments[1].isObject()) {
@@ -137,7 +167,8 @@ private:
                 const bool enabled = value.isBool() ? value.getBool() : !value.isUndefined() && !value.isNull();
 
                 if (enabled && name != "useNewConnection" && name != "finalizeUnusedStatementsBeforeClosing") {
-                    throw std::invalid_argument("ExpoSQLite: the open option " + name + " is not supported on Linux");
+                    throw std::invalid_argument("ExpoSQLite: NativeDatabase: the open option " + name +
+                                                " is not supported on Linux");
                 }
             }
         }
@@ -151,18 +182,25 @@ private:
      */
     facebook::jsi::Function makeClass(Runtime& runtime, const char* name,
                                       const std::vector<std::pair<const char*, Method>>& methods,
-                                      std::function<std::string(Runtime&, const Value*, size_t)> databasePathOf) {
+                                      std::function<std::string(Runtime&, const Value*, size_t)> databasePathOf,
+                                      std::initializer_list<const char*> unsupported = {}) {
         facebook::jsi::Object prototype(runtime);
+        addUnsupported(runtime, prototype, unsupported);
 
-        for (const auto& [methodName, method] : methods) {
-            prototype.setProperty(runtime, methodName,
-                                  facebook::jsi::Function::createFromHostFunction(
-                                      runtime, facebook::jsi::PropNameID::forAscii(runtime, methodName), 0,
-                                      [method, context = context()](Runtime& methodRuntime, const Value& thisValue,
-                                                                    const Value* arguments, size_t count) {
-                                          return method(methodRuntime, context, *handleOf(methodRuntime, thisValue),
-                                                        arguments, count);
-                                      }));
+        for (const auto& [baseName, method] : methods) {
+            for (const bool synchronous : {false, true}) {
+                const auto property = facebook::jsi::PropNameID::forAscii(
+                    runtime, std::string(baseName) + (synchronous ? "Sync" : "Async"));
+                prototype.setProperty(
+                    runtime, property,
+                    facebook::jsi::Function::createFromHostFunction(
+                        runtime, property, 0,
+                        [method, context = context(synchronous)](Runtime& methodRuntime, const Value& thisValue,
+                                                                 const Value* arguments, size_t count) {
+                            return method(methodRuntime, context, *handleOf(methodRuntime, thisValue), arguments,
+                                          count);
+                        }));
+            }
         }
 
         const facebook::jsi::Function initialize = facebook::jsi::Function::createFromHostFunction(
@@ -197,31 +235,31 @@ private:
 
     static std::vector<std::pair<const char*, Method>> databaseMethods() {
         return {
-            {"initAsync",
+            {"init",
              [](Runtime& runtime, const Context& context, const Handle& database, const Value*, size_t) {
                  return schedule<>(runtime, context,
                                    [handle = database.handle, databasePath = database.databasePath](
                                        SQLiteDatabases& databases) { databases.open(handle, databasePath); });
              }},
-            {"isInTransactionAsync",
+            {"isInTransaction",
              [](Runtime& runtime, const Context& context, const Handle& database, const Value*, size_t) {
                  return schedule<bool>(runtime, context, [handle = database.handle](SQLiteDatabases& databases) {
                      return databases.isInTransaction(handle);
                  });
              }},
-            {"closeAsync",
+            {"close",
              [](Runtime& runtime, const Context& context, const Handle& database, const Value*, size_t) {
                  return schedule<>(runtime, context,
                                    [handle = database.handle](SQLiteDatabases& databases) { databases.close(handle); });
              }},
-            {"execAsync",
+            {"exec",
              [](Runtime& runtime, const Context& context, const Handle& database, const Value* arguments,
                 size_t count) {
                  return schedule<>(runtime, context,
                                    [handle = database.handle, sql = text(runtime, arguments, count, 0)](
                                        SQLiteDatabases& databases) { databases.exec(handle, sql); });
              }},
-            {"prepareAsync",
+            {"prepare",
              [](Runtime& runtime, const Context& context, const Handle& database, const Value* arguments,
                 size_t count) {
                  return schedule<>(runtime, context,
@@ -236,7 +274,7 @@ private:
 
     static std::vector<std::pair<const char*, Method>> statementMethods() {
         return {
-            {"runAsync",
+            {"run",
              [](Runtime& runtime, const Context& context, const Handle& statement, const Value* arguments,
                 size_t count) {
                  return schedule<SQLiteRunResult>(
@@ -244,31 +282,31 @@ private:
                      [handle = statement.handle, parameters = parametersOf(runtime, arguments, count)](
                          SQLiteDatabases& databases) { return databases.run(handle, parameters); });
              }},
-            {"stepAsync",
+            {"step",
              [](Runtime& runtime, const Context& context, const Handle& statement, const Value*, size_t) {
                  return schedule<std::optional<SQLiteRow>>(
                      runtime, context,
                      [handle = statement.handle](SQLiteDatabases& databases) { return databases.step(handle); });
              }},
-            {"getAllAsync",
+            {"getAll",
              [](Runtime& runtime, const Context& context, const Handle& statement, const Value*, size_t) {
                  return schedule<std::vector<SQLiteRow>>(
                      runtime, context,
                      [handle = statement.handle](SQLiteDatabases& databases) { return databases.stepAll(handle); });
              }},
-            {"resetAsync",
+            {"reset",
              [](Runtime& runtime, const Context& context, const Handle& statement, const Value*, size_t) {
                  return schedule<>(runtime, context, [handle = statement.handle](SQLiteDatabases& databases) {
                      databases.reset(handle);
                  });
              }},
-            {"getColumnNamesAsync",
+            {"getColumnNames",
              [](Runtime& runtime, const Context& context, const Handle& statement, const Value*, size_t) {
                  return schedule<std::vector<std::string>>(
                      runtime, context,
                      [handle = statement.handle](SQLiteDatabases& databases) { return databases.columnNames(handle); });
              }},
-            {"finalizeAsync",
+            {"finalize",
              [](Runtime& runtime, const Context& context, const Handle& statement, const Value*, size_t) {
                  return schedule<>(runtime, context, [handle = statement.handle](SQLiteDatabases& databases) {
                      databases.finalize(handle);
@@ -279,6 +317,19 @@ private:
 
     template <typename... Result, typename Work>
     static Value schedule(Runtime& runtime, const Context& context, Work work) {
+        if (context.synchronous) {
+            using NativeResult = std::invoke_result_t<Work, SQLiteDatabases&>;
+            auto task = std::make_shared<std::packaged_task<NativeResult(SQLiteDatabases&)>>(std::move(work));
+            auto result = task->get_future();
+            context.databases.post([task](SQLiteDatabases& databases) { (*task)(databases); });
+            if constexpr (sizeof...(Result) == 0) {
+                result.get();
+                return Value::undefined();
+            } else {
+                return facebook::react::bridging::toJs(runtime, result.get(), context.jsInvoker);
+            }
+        }
+
         facebook::react::AsyncPromise<Result...> promise(runtime, context.jsInvoker);
         Value promiseObject = promise.get(runtime);
 
