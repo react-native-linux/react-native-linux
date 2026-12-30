@@ -129,11 +129,12 @@ const libraryLines = (library: AutolinkedLibrary): readonly string[] => {
   if ("root" in library) {
     const variable = library.rule === "nitro" ? "RNL_NITRO_ROOT" : "RNL_OP_SQLITE_ROOT";
 
-    return ["", `set(${variable} "${library.root}")`];
+    return ["", `# ${library.packageName}: ${library.rule}`, `set(${variable} "${library.root}")`];
   }
 
   return [
     "",
+    `# ${library.packageName}: ${library.rule}`,
     `add_subdirectory("${path.dirname(library.cmakeListsPath)}" "${cmakeVariable("CMAKE_BINARY_DIR")}/autolinking/${library.packageName}")`,
     ...(library.moduleName === null ? [] : [`list(APPEND RNL_AUTOLINKED_TARGETS ${library.moduleName})`]),
   ];
