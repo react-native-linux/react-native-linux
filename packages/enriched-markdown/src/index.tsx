@@ -1,20 +1,26 @@
 import type { MarkdownFlavor, MarkdownLinkOccurrence } from "./lex.ts";
+import type { MarkdownImageResolver, MarkdownRenderers, TaskListItemPressEvent } from "./slots.ts";
 import type { MarkdownStyle, ResolvedStyle } from "./styles.ts";
 import { lexAppended, linksOf, nothingLexed } from "./lex.ts";
 import { noMarkdownStyle, resolveStyle, restyle, spanStyles } from "./styles.ts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Block } from "./blocks.tsx";
-import type { MarkdownHandlers } from "./slots.ts";
 import type { SharedContext } from "./blocks.tsx";
 import { View } from "react-native";
 
-interface EnrichedMarkdownTextProps extends MarkdownHandlers {
+interface EnrichedMarkdownTextProps {
   readonly containerStyle?: React.ComponentProps<typeof View>["style"];
+  readonly enableTaskListItemToggle?: boolean;
   readonly flavor?: MarkdownFlavor;
   readonly markdown: string;
   readonly markdownStyle?: MarkdownStyle;
   readonly md4cFlags?: { readonly hardSoftBreaks?: boolean };
+  readonly onImagePress?: ((event: { readonly altText: string; readonly url: string }) => void) | undefined;
+  readonly onLinkPress?: ((event: { readonly url: string }) => void) | undefined;
   readonly onLinksChange?: (links: readonly MarkdownLinkOccurrence[]) => void;
+  readonly onTaskListItemPress?: ((event: TaskListItemPressEvent) => void) | undefined;
+  readonly renderers?: MarkdownRenderers;
+  readonly resolveImageSource?: MarkdownImageResolver;
   readonly selectable?: boolean;
 }
 
@@ -26,61 +32,90 @@ const useLatest = <Value,>(value: Value): { readonly current: Value } => {
   return latest;
 };
 
-const useRenderContext = (
-  props: EnrichedMarkdownTextProps,
-  callbacks: { readonly current: EnrichedMarkdownTextProps },
-  isGitHub: boolean,
-): SharedContext => {
-  const [style, setStyle] = useState<ResolvedStyle>(() => resolveStyle(props.markdownStyle ?? noMarkdownStyle));
-  const resolved = restyle(style, props.markdownStyle ?? noMarkdownStyle);
+const useResolvedStyle = (markdownStyle: MarkdownStyle): ResolvedStyle => {
+  const [style, setStyle] = useState<ResolvedStyle>(() => resolveStyle(markdownStyle));
+  const resolved = restyle(style, markdownStyle);
   if (resolved !== style) {
     setStyle(resolved);
   }
+  return resolved;
+};
+
+const useRenderContext = (
+  props: EnrichedMarkdownTextProps,
+  pressHandlers: { readonly current: EnrichedMarkdownTextProps },
+  isGitHub: boolean,
+): SharedContext => {
+  const style = useResolvedStyle(props.markdownStyle ?? noMarkdownStyle);
   const hardSoftBreaks = props.md4cFlags?.hardSoftBreaks === true;
+  const enableTaskListItemToggle = props.enableTaskListItemToggle !== false;
+  const hasImagePress = Boolean(props.onImagePress);
+  const renderCode = isGitHub ? (props.renderers?.code ?? null) : null;
+  const renderImage = isGitHub ? (props.renderers?.image ?? null) : null;
+  const resolveImageSource = isGitHub ? (props.resolveImageSource ?? null) : null;
   const selectable = props.selectable === true;
-  const capabilities = [
-    props.enableTaskListItemToggle !== false,
-    typeof props.onImagePress === "function",
-    isGitHub && typeof props.renderers?.code === "function",
-    isGitHub && typeof props.renderers?.image === "function",
-    isGitHub && typeof props.resolveImageSource === "function",
-  ].join(",");
   return useMemo<SharedContext>(
     () => ({
       breaks: { hardbreak: "\n", softbreak: hardSoftBreaks ? "\n" : " " },
-      callbacks,
-      capabilities,
-      isGitHub,
+      enableTaskListItemToggle,
+      hasImagePress,
+      pressHandlers,
+      renderCode,
+      renderImage,
+      resolveImageSource,
       selectable,
-      spans: spanStyles(resolved),
-      style: resolved,
+      spans: spanStyles(style),
+      style,
     }),
-    [callbacks, capabilities, hardSoftBreaks, isGitHub, resolved, selectable],
+    [
+      enableTaskListItemToggle,
+      hardSoftBreaks,
+      hasImagePress,
+      pressHandlers,
+      renderCode,
+      renderImage,
+      resolveImageSource,
+      selectable,
+      style,
+    ],
   );
+};
+
+const useReportLinks = (
+  tokens: ReturnType<typeof lexAppended>,
+  latest: { readonly current: EnrichedMarkdownTextProps },
+  enabled: boolean,
+): void => {
+  const reported = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!enabled) {
+      reported.current = null;
+      return;
+    }
+    const links = linksOf(tokens);
+    const key = JSON.stringify(links);
+    if (key !== reported.current) {
+      reported.current = key;
+      latest.current.onLinksChange?.(links);
+    }
+  }, [enabled, latest, tokens]);
 };
 
 /** The Linux `EnrichedMarkdownText` (#639): markdown drawn as React Native `Text` and `View`. */
 const EnrichedMarkdownText = (props: EnrichedMarkdownTextProps): React.ReactNode => {
-  const callbacks = useLatest(props);
+  const latest = useLatest(props);
   const flavor = props.flavor ?? "commonmark";
-  const context = useRenderContext(props, callbacks, flavor === "github");
-  const [lexed, setLexed] = useState({ flavor, markdown: "", tokens: nothingLexed });
+  const isGitHub = flavor === "github";
+  const context = useRenderContext(props, latest, isGitHub);
+  const [lexed, setLexed] = useState({ markdown: "", tokens: nothingLexed });
   const current =
-    lexed.markdown === props.markdown && lexed.flavor === flavor
+    lexed.markdown === props.markdown && lexed.tokens.flavor === flavor
       ? lexed
-      : { flavor, markdown: props.markdown, tokens: lexAppended(lexed.tokens, props.markdown, flavor) };
+      : { markdown: props.markdown, tokens: lexAppended(lexed.tokens, props.markdown, flavor) };
   if (current !== lexed) {
     setLexed(current);
   }
-  const reportedLinks = useRef("");
-  useLayoutEffect(() => {
-    const links = typeof callbacks.current.onLinksChange === "function" ? linksOf(current.tokens) : null;
-    const key = JSON.stringify(links);
-    if (links !== null && key !== reportedLinks.current) {
-      callbacks.current.onLinksChange?.(links);
-    }
-    reportedLinks.current = key;
-  }, [callbacks, current.tokens]);
+  useReportLinks(current.tokens, latest, isGitHub && Boolean(props.onLinksChange));
   return (
     <View style={props.containerStyle}>
       {current.tokens.blocks.map((block, index) => (
@@ -90,15 +125,5 @@ const EnrichedMarkdownText = (props: EnrichedMarkdownTextProps): React.ReactNode
   );
 };
 
-export type { MarkdownFlavor, MarkdownLinkOccurrence } from "./lex.ts";
-export type {
-  MarkdownCodeBlock,
-  MarkdownImageBlock,
-  MarkdownImageOccurrence,
-  MarkdownImageSource,
-  MarkdownRenderers,
-  TaskListItemPressEvent,
-} from "./slots.ts";
-export type { MarkdownStyle } from "./styles.ts";
 export type { EnrichedMarkdownTextProps };
 export { EnrichedMarkdownText };

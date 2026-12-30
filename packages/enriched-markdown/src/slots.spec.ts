@@ -1,21 +1,11 @@
-import { codeBlockSlot, imageBlock, imageOccurrence, renderSlot, standaloneImageOf } from "./slots.ts";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { codeBlockSlot, imageOccurrence, renderSlot, standaloneImageOf } from "./slots.ts";
 import { lexAppended, nothingLexed } from "./lex.ts";
-import type { MarkdownBlock } from "./lex.ts";
 import type { MarkdownRenderers } from "./slots.ts";
+import { createElement } from "react";
 
 const FIRST = 0;
-const SECOND = 1;
 const ONCE = 1;
-const REACT_ELEMENT = Symbol.for("react.element");
-const REACT_TRANSITIONAL_ELEMENT = Symbol.for("react.transitional.element");
-
-const fakeElement = (type: unknown, children?: unknown): object => ({
-  $$typeof: REACT_ELEMENT,
-  key: null,
-  props: { children },
-  type,
-});
 
 const fenceCases: readonly { readonly closed: boolean; readonly markdown: string; readonly name: string }[] = [
   { closed: false, markdown: "```ts\nconst x = 1;", name: "unclosed fence at end" },
@@ -28,6 +18,11 @@ const fenceCases: readonly { readonly closed: boolean; readonly markdown: string
   { closed: false, markdown: "```ts", name: "empty unclosed fence" },
   { closed: true, markdown: "    indented()", name: "indented code block" },
 ];
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("openFence", () => {
   it("detects unclosed fences and all markdown-it closing fence forms without a second parser", () => {
@@ -97,13 +92,9 @@ describe("standaloneImageOf and imageBlockSlot", () => {
 
     const image = standalone ? standaloneImageOf(standalone.node) : null;
 
-    const occurrence = image ? imageOccurrence(image, "0", "root") : null;
-
-    expect(occurrence && imageBlock(occurrence, "0", "root")).toStrictEqual({
+    expect(image && imageOccurrence(image, "0", "root")).toStrictEqual({
       altText: "alt text",
-      id: "image:0",
-      kind: "image",
-      occurrenceId: "img:0",
+      id: "img:0",
       placement: "root",
       title: "Title",
       url: "https://example.com/a.png",
@@ -127,6 +118,10 @@ describe("standaloneImageOf and imageBlockSlot", () => {
   });
 });
 
+const throwingRenderer = (): never => {
+  throw new Error("boom");
+};
+
 describe("renderSlot", () => {
   const sampleCode = {
     code: "",
@@ -137,60 +132,26 @@ describe("renderSlot", () => {
     placement: "root",
   } as const;
 
-  it("accepts React elements and falls back to null on non-elements or thrown errors", () => {
-    const view = fakeElement("View");
-    const transitional = { $$typeof: REACT_TRANSITIONAL_ELEMENT, key: null, props: {}, type: "View" };
+  it("accepts React elements and falls back to null on non-elements", () => {
+    const view = createElement("View");
     const emptyRenderers: MarkdownRenderers = {};
 
     expect(renderSlot(emptyRenderers.code, sampleCode)).toBeNull();
     expect(renderSlot(() => view, sampleCode)).toBe(view);
-    expect(renderSlot(() => transitional, sampleCode)).toBe(transitional);
     expect(renderSlot(() => null, sampleCode)).toBeNull();
     expect(renderSlot(() => "bare string", sampleCode)).toBeNull();
-    expect(
-      renderSlot(() => {
-        throw new Error("boom");
-      }, sampleCode),
-    ).toBeNull();
   });
-});
 
-const streamSteps = [
-  "```ts\nconst a = 1;\n```\n\nFirst",
-  "```ts\nconst a = 1;\n```\n\nFirst paragraph",
-  "```ts\nconst a = 1;\n```\n\nFirst paragraph\n\nSecond",
-  "```ts\nconst a = 1;\n```\n\nFirst paragraph\n\nSecond paragraph grows",
-];
-
-const renderCodeBlockIfChanged = (
-  block: MarkdownBlock | undefined,
-  memoised: WeakSet<MarkdownBlock>,
-  renderCode: () => object,
-): void => {
-  if (block && !memoised.has(block)) {
-    memoised.add(block);
-    const slot = codeBlockSlot(block.node, {
-      isComplete: block.openFence === null,
-      placement: "root",
-      slotKey: String(FIRST),
+  it("falls back to null on thrown errors and logs under __DEV__", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {
+      // Silences expected dev diagnostic in test output.
     });
 
-    expect(renderSlot(renderCode, slot)).not.toBeNull();
-  }
-};
+    expect(renderSlot(throwingRenderer, sampleCode)).toBeNull();
+    expect(consoleError).not.toHaveBeenCalled();
 
-describe("streaming block reuse with custom renderers", () => {
-  it("renders a finished custom code block once while the tail continues to grow", () => {
-    const renderCode = vi.fn(() => fakeElement("CodeCard"));
-    const memoisedBlocks = new WeakSet<MarkdownBlock>();
-    let lexed = nothingLexed;
-
-    for (const step of streamSteps) {
-      lexed = lexAppended(lexed, step);
-      renderCodeBlockIfChanged(lexed.blocks[FIRST], memoisedBlocks, renderCode);
-    }
-
-    expect(renderCode).toHaveBeenCalledTimes(ONCE);
-    expect(lexed.blocks[SECOND]?.source.trim()).toBe("First paragraph");
+    vi.stubGlobal("__DEV__", true);
+    expect(renderSlot(throwingRenderer, sampleCode)).toBeNull();
+    expect(consoleError).toHaveBeenCalledTimes(ONCE);
   });
 });

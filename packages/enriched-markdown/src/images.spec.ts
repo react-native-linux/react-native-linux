@@ -1,9 +1,11 @@
 import type { MarkdownImageOccurrence, MarkdownImageSource } from "./slots.ts";
-import { describe, expect, it } from "vitest";
-import { imageOccurrence, resolveImageRequest, standaloneImageOf } from "./slots.ts";
-import { lexAppended, nothingLexed } from "./lex.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { imageOccurrence, pickSource, resolveImageRequest, standaloneImageOf } from "./slots.ts";
+import { lexAppended, linksOf, nothingLexed } from "./lex.ts";
 
 const FIRST = 0;
+const ONCE = 1;
+const TWO = 2;
 const omitted: { readonly source?: MarkdownImageSource } = {};
 
 const flushMicrotasks = async (): Promise<void> => {
@@ -29,31 +31,47 @@ const asyncFailure = (message: string) => async (): Promise<MarkdownImageSource>
   throw new Error(message);
 };
 
-describe("imageOccurrence and imagePlacement", () => {
-  it("builds image occurrence metadata and resolves inline placements", () => {
-    const block = lexAppended(nothingLexed, '![alt](https://example.com/pic.png "Cap")').blocks[FIRST];
-    const image = block ? standaloneImageOf(block.node) : null;
+const silenceConsoleError = (): ReturnType<typeof vi.spyOn> =>
+  vi.spyOn(console, "error").mockImplementation(() => {
+    // Silences expected dev diagnostics in test output.
+  });
 
-    expect(image && imageOccurrence(image, "0", "inline")).toStrictEqual({
-      altText: "alt",
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("image URLs and imageOccurrence", () => {
+  it("preserves image URLs as written and admits file: images and links, as the library does", () => {
+    const fileImage = lexAppended(nothingLexed, '![screenshot_1-final.png](file:///tmp/pic.png "Cap")', "github");
+    const spaceImage = lexAppended(nothingLexed, "![pic](</tmp/my pic.png>)", "github").blocks[FIRST];
+    const links = lexAppended(nothingLexed, "[notes](file:///tmp/notes.txt) [bad](javascript:void)", "github");
+    const [fileBlock] = fileImage.blocks;
+    const fileNode = fileBlock ? standaloneImageOf(fileBlock.node) : null;
+    const spaceNode = spaceImage ? standaloneImageOf(spaceImage.node) : null;
+
+    expect(fileNode && imageOccurrence(fileNode, "0", "inline")).toStrictEqual({
+      altText: "screenshot_1-final.png",
       id: "img:0",
       placement: "inline",
       title: "Cap",
-      url: "https://example.com/pic.png",
+      url: "file:///tmp/pic.png",
     });
+    expect(spaceNode && imageOccurrence(spaceNode, "0", "root").url).toBe("/tmp/my pic.png");
+    expect(linksOf(links)).toStrictEqual([{ label: "notes", title: "", url: "file:///tmp/notes.txt" }]);
   });
 });
 
-describe("resolveImageRequest (sync)", () => {
-  it("handles missing resolver, synchronous results, empty uris and thrown errors", () => {
+describe("pickSource and resolveImageRequest (sync)", () => {
+  it("handles fallback urls, synchronous results and empty uris", () => {
     const results: (MarkdownImageSource | null)[] = [];
     const record = (source: MarkdownImageSource | null): void => {
       results.push(source);
     };
     const pic = sampleOccurrence();
 
-    resolveImageRequest(pic, null, record)();
-    resolveImageRequest(sampleOccurrence(""), null, record)();
+    expect(pickSource("https://example.com/pic.png")).toStrictEqual({ uri: "https://example.com/pic.png" });
+    expect(pickSource("")).toBeNull();
     resolveImageRequest(pic, () => omitted.source, record);
     resolveImageRequest(
       pic,
@@ -61,44 +79,64 @@ describe("resolveImageRequest (sync)", () => {
       record,
     );
     resolveImageRequest(pic, () => ({ uri: "" }), record);
-    resolveImageRequest(
-      pic,
-      () => {
-        throw new Error("network");
-      },
-      record,
-    );
 
     expect(results).toStrictEqual([
       { uri: "https://example.com/pic.png" },
-      null,
-      { uri: "https://example.com/pic.png" },
       { headers: { authorization: "Bearer x" }, uri: "https://cdn.example/a.png" },
-      null,
       null,
     ]);
   });
+
+  it("falls back to null on thrown resolver errors and logs under __DEV__", () => {
+    const consoleError = silenceConsoleError();
+    const results: (MarkdownImageSource | null)[] = [];
+    vi.stubGlobal("__DEV__", true);
+    resolveImageRequest(
+      sampleOccurrence(),
+      () => {
+        throw new Error("network");
+      },
+      (source) => results.push(source),
+    );
+
+    expect(results).toStrictEqual([null]);
+    expect(consoleError).toHaveBeenCalledTimes(ONCE);
+  });
 });
 
-describe("resolveImageRequest (async)", () => {
-  it("resolves async sources and turns rejections into null", async () => {
+describe("resolveImageRequest (async resolve & reject)", () => {
+  it("resolves async sources and handles already-rejected promises without unhandledRejection", async () => {
+    vi.stubGlobal("__DEV__", true);
+    const consoleError = silenceConsoleError();
     const results: (MarkdownImageSource | null)[] = [];
     const record = (source: MarkdownImageSource | null): void => {
       results.push(source);
     };
-
-    resolveImageRequest(
-      sampleOccurrence("https://example.com/1.png"),
-      asyncSource("https://cdn.example/fresh.png"),
-      record,
-    );
-    resolveImageRequest(sampleOccurrence("https://example.com/2.png"), asyncFailure("404"), record);
+    const requests = [
+      [sampleOccurrence("https://example.com/1.png"), asyncSource("https://cdn.example/fresh.png")],
+      [
+        sampleOccurrence("https://example.com/1b.png"),
+        (): Promise<MarkdownImageSource | undefined> => Promise.resolve(omitted.source),
+      ],
+      [
+        sampleOccurrence("https://example.com/2.png"),
+        (): Promise<MarkdownImageSource> => Promise.reject(new Error("already")),
+      ],
+      [sampleOccurrence("https://example.com/3.png"), asyncFailure("404")],
+    ] as const;
+    for (const [image, resolver] of requests) {
+      resolveImageRequest(image, resolver, record);
+    }
     await flushMicrotasks();
     await flushMicrotasks();
-
-    expect(results).toStrictEqual([null, null, { uri: "https://cdn.example/fresh.png" }, null]);
+    expect([results, consoleError.mock.calls.length]).toStrictEqual([
+      [null, null, null, null, { uri: "https://example.com/1b.png" }, { uri: "https://cdn.example/fresh.png" }],
+      TWO,
+    ]);
   });
+});
 
+describe("resolveImageRequest (async cancellation)", () => {
   it("drops late answers after source change or unmount", async () => {
     const results: (MarkdownImageSource | null)[] = [];
     const record = (source: MarkdownImageSource | null): void => {

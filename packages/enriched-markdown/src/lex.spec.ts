@@ -14,6 +14,8 @@ const reply = [
   "",
   "[earlier]: https://example.com/earlier",
   "",
+  "![A chart drawn before its definition][chart]",
+  "",
   "A *streamed* paragraph with `code`, ~~strike~~ and a [link](https://reactnative.dev).",
   "",
   "- one",
@@ -44,6 +46,7 @@ const reply = [
   "[Quoted][quoted], [earlier] and [later] after their definitions.",
   "",
   "[later]: https://example.com/later 'Later'",
+  "[chart]: https://example.com/chart.png 'Chart'",
   "The end.",
 ].join("\n");
 
@@ -144,6 +147,20 @@ describe("lexAppended's block objects", () => {
     const first = lexAppended(nothingLexed, "# Title\n\nA paragraph\n\nAnother para");
 
     expect(lexAppended(first, "# Title\n\nA paragraph\n\nAnother paragraph").blocks[START]).toBe(first.blocks[START]);
+  });
+
+  it("keeps a finished block's node while blank lines arrive after it, but not an open fence's", () => {
+    const fence = "```ts\nconst a = 1;\n```";
+    let lexed = lexAppended(nothingLexed, fence, "github");
+    const node = lexed.blocks[START]?.node;
+
+    for (const tail of ["\n", "\n\n", "\n\nNext"]) {
+      lexed = lexAppended(lexed, fence + tail, "github");
+      expect(lexed.blocks[START]?.node).toBe(node);
+    }
+
+    const open = lexAppended(nothingLexed, "```\nconst a = 1;\n", "github");
+    expect(lexAppended(open, "```\nconst a = 1;\n\n", "github").blocks[START]?.node).not.toBe(open.blocks[START]?.node);
   });
 
   it("hands back a block lexed again from the same source as the same object", () => {

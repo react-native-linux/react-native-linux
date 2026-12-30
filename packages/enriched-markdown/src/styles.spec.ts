@@ -1,4 +1,4 @@
-import { boxOf, headingElement, resolveStyle, restyle, spanStyles, taskItemStyle, textOf } from "./styles.ts";
+import { boxOf, headingElement, resolveStyle, restyle, spanStyles, textOf } from "./styles.ts";
 import { describe, expect, it } from "vitest";
 
 const FIRST_DEPTH = 1;
@@ -42,16 +42,6 @@ describe("resolveStyle", () => {
       resolveStyle({ list: { fontSize: 20 }, taskList: { checkboxSize: EXPLICIT_CHECKBOX_SIZE } }).taskList
         .checkboxSize,
     ).toBe(EXPLICIT_CHECKBOX_SIZE);
-  });
-
-  it("derives checked and unchecked task text styles", () => {
-    const style = resolveStyle({ taskList: { checkedStrikethrough: true, checkedTextColor: "#6B7280" } });
-
-    expect(taskItemStyle(style, true).paragraph).toMatchObject({
-      color: "#6B7280",
-      textDecorationLine: "line-through",
-    });
-    expect(taskItemStyle(style, false).paragraph).toMatchObject({ color: "#1F2937", textDecorationLine: "none" });
   });
 });
 

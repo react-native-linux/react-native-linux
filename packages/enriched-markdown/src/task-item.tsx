@@ -1,60 +1,63 @@
 import { Pressable, View } from "react-native";
-import type { MarkdownHandlers } from "./slots.ts";
-import type { ResolvedStyle } from "./styles.ts";
+import type { SharedContext } from "./blocks.tsx";
 import type { parseTaskItem } from "./lex.ts";
 import { useState } from "react";
 
 interface TaskItemProps {
-  readonly context: { readonly callbacks: { readonly current: MarkdownHandlers }; readonly style: ResolvedStyle };
+  readonly context: SharedContext;
   readonly index: number;
   readonly renderContent: (checked: boolean) => React.ReactNode;
   readonly task: NonNullable<ReturnType<typeof parseTaskItem>>;
 }
-
-const BOX = { border: 1.5, checkBorder: 2, checkH: 0.55, checkW: 0.3, fallback: 14, half: 2, min: 0 } as const;
+const CHECK = { border: 2, boxBorder: 1.5, half: 2, height: 0.55, min: 0, width: 0.3 } as const;
 
 const TaskItem = ({ context, index, renderContent, task: { checked, text } }: TaskItemProps): React.ReactNode => {
   const { list, taskList } = context.style;
-  const [override, setOverride] = useState<{ readonly base: boolean; readonly value: boolean } | null>(null);
-  const isChecked = override?.base === checked ? override.value : checked;
-  const size = taskList.checkboxSize ?? BOX.fallback;
-  const disabled = context.callbacks.current.enableTaskListItemToggle === false;
-  const box = {
-    alignItems: "center" as const,
-    backgroundColor: isChecked ? taskList.checkedColor : "transparent",
-    borderColor: isChecked ? taskList.checkedColor : taskList.borderColor,
-    borderRadius: taskList.checkboxBorderRadius,
-    borderWidth: BOX.border,
-    height: size,
-    justifyContent: "center" as const,
-    marginRight: list.gapWidth,
-    marginTop: Math.max(BOX.min, Math.round(((list.lineHeight ?? size) - size) / BOX.half)),
-    width: size,
-  };
-  const check = {
-    borderBottomWidth: BOX.checkBorder,
-    borderColor: taskList.checkmarkColor,
-    borderRightWidth: BOX.checkBorder,
-    height: Math.round(size * BOX.checkH),
-    transform: [{ translateY: -1 }, { rotate: "45deg" }],
-    width: Math.round(size * BOX.checkW),
+  const size = taskList.checkboxSize;
+  const [state, setState] = useState({ checked, isChecked: checked, text });
+  const current = state.checked === checked && state.text === text ? state : { checked, isChecked: checked, text };
+  if (current !== state) {
+    setState(current);
+  }
+  const onPress = (): void => {
+    setState({ checked, isChecked: !current.isChecked, text });
+    context.pressHandlers.current.onTaskListItemPress?.({ checked: !current.isChecked, index, text });
   };
   return (
     <View style={{ flexDirection: "row" }}>
       <Pressable
         accessibilityLabel={text}
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: isChecked, disabled }}
-        disabled={disabled}
-        onPress={(): void => {
-          setOverride({ base: checked, value: !isChecked });
-          context.callbacks.current.onTaskListItemPress?.({ checked: !isChecked, index, text });
+        accessibilityState={{ checked: current.isChecked, disabled: !context.enableTaskListItemToggle }}
+        disabled={!context.enableTaskListItemToggle}
+        onPress={onPress}
+        style={{
+          alignItems: "center",
+          backgroundColor: current.isChecked ? taskList.checkedColor : "transparent",
+          borderColor: current.isChecked ? taskList.checkedColor : taskList.borderColor,
+          borderRadius: taskList.checkboxBorderRadius,
+          borderWidth: CHECK.boxBorder,
+          height: size,
+          justifyContent: "center",
+          marginRight: list.gapWidth,
+          marginTop: Math.max(CHECK.min, Math.round(((list.lineHeight ?? size) - size) / CHECK.half)),
+          width: size,
         }}
-        style={box}
       >
-        {isChecked ? <View style={check} /> : null}
+        {current.isChecked ? (
+          <View
+            style={{
+              borderBottomWidth: CHECK.border,
+              borderColor: taskList.checkmarkColor,
+              borderRightWidth: CHECK.border,
+              height: Math.round(size * CHECK.height),
+              transform: [{ translateY: -1 }, { rotate: "45deg" }],
+              width: Math.round(size * CHECK.width),
+            }}
+          />
+        ) : null}
       </Pressable>
-      <View style={{ flexShrink: 1 }}>{renderContent(isChecked)}</View>
+      <View style={{ flexShrink: 1 }}>{renderContent(current.isChecked)}</View>
     </View>
   );
 };

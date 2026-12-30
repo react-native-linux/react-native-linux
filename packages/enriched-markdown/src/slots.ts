@@ -1,5 +1,6 @@
 import type { MarkdownNode } from "./lex.ts";
 import type { ReactElement } from "react";
+import { isValidElement } from "react";
 import { plainText } from "./lex.ts";
 
 type BlockPlacement = "admonition" | "blockquote" | "root";
@@ -37,34 +38,28 @@ interface TaskListItemPressEvent {
   readonly index: number;
   readonly text: string;
 }
-interface MarkdownHandlers {
-  readonly enableTaskListItemToggle?: boolean | undefined;
-  readonly onImagePress?: ((event: { readonly altText: string; readonly url: string }) => void) | undefined;
-  readonly onLinkPress?: ((event: { readonly url: string }) => void) | undefined;
-  readonly onTaskListItemPress?: ((event: TaskListItemPressEvent) => void) | undefined;
-  readonly renderers?: MarkdownRenderers | undefined;
-  readonly resolveImageSource?:
-    | ((image: MarkdownImageOccurrence) => MarkdownImageSource | Promise<MarkdownImageSource | undefined> | undefined)
-    | undefined;
-}
+type MarkdownImageResolver = (
+  image: MarkdownImageOccurrence,
+) => MarkdownImageSource | Promise<MarkdownImageSource | undefined> | undefined;
 
 const FIRST = 0;
-const NOT_FOUND = -1;
 const SINGLE = 1;
-
+const logDevError = (message: string, error: unknown): void => {
+  if (typeof __DEV__ !== "undefined" && __DEV__) {
+    // oxlint-disable-next-line eslint/no-console -- matches upstream blockRenderers.ts and imageSources.ts dev diagnostics.
+    console.error(message, error);
+  }
+};
 const standaloneImageOf = (node: MarkdownNode): MarkdownNode | null => {
   const inline = node.token.type === "paragraph_open" && node.children.length === SINGLE ? node.children[FIRST] : null;
   const image = inline?.token.type === "inline" && inline.children.length === SINGLE ? inline.children[FIRST] : null;
   return image?.token.type === "image" ? image : null;
 };
-
 const codeBlockSlot = (
   node: MarkdownNode,
   slot: { readonly isComplete: boolean; readonly placement: BlockPlacement; readonly slotKey: string },
 ): MarkdownCodeBlock => {
-  const info = node.token.info.trim();
-  const space = info.search(/\s/u);
-  const language = space === NOT_FOUND ? info : info.slice(FIRST, space);
+  const [language = ""] = node.token.info.trim().split(/\s/u);
   return {
     code: node.token.content.replace(/\n+$/u, ""),
     id: `code:${slot.slotKey}:${language}`,
@@ -74,7 +69,6 @@ const codeBlockSlot = (
     placement: slot.placement,
   };
 };
-
 const imageOccurrence = (image: MarkdownNode, slotKey: string, placement: ImagePlacement): MarkdownImageOccurrence => ({
   altText: plainText(image.children).replaceAll(/^[ \t\r\n]+|[ \t\r\n]+$/gu, ""),
   id: `img:${slotKey}`,
@@ -82,29 +76,28 @@ const imageOccurrence = (image: MarkdownNode, slotKey: string, placement: ImageP
   title: String(image.token.attrGet("title") ?? ""),
   url: String(image.token.attrGet("src")),
 });
-
-const imageBlock = (
-  image: MarkdownImageOccurrence,
-  slotKey: string,
-  placement: BlockPlacement,
-): MarkdownImageBlock => ({
-  ...image,
-  id: `image:${slotKey}`,
-  kind: "image",
-  occurrenceId: image.id,
-  placement,
-});
-
-const pickSource = (url: string, value: MarkdownImageSource | null | undefined): MarkdownImageSource | null => {
-  if (value) {
+const pickSource = (url: string, value: MarkdownImageSource | null = null): MarkdownImageSource | null => {
+  if (value !== null) {
     return value.uri.length > FIRST ? value : null;
   }
   return url.length > FIRST ? { uri: url } : null;
 };
-
+// Awaits in the caller's tick, so a promise that is already rejected is handled at once.
+const settlePromise = async (
+  promise: Promise<MarkdownImageSource | undefined>,
+  url: string,
+  emit: (source: MarkdownImageSource | null) => void,
+): Promise<void> => {
+  emit(null);
+  try {
+    emit(pickSource(url, await promise));
+  } catch (error) {
+    logDevError("[EnrichedMarkdownText] resolveImageSource rejected:", error);
+  }
+};
 const resolveImageRequest = (
   image: MarkdownImageOccurrence,
-  resolver: MarkdownHandlers["resolveImageSource"] | null,
+  resolver: MarkdownImageResolver,
   onResolved: (source: MarkdownImageSource | null) => void,
 ): (() => void) => {
   let cancelled = false;
@@ -114,49 +107,42 @@ const resolveImageRequest = (
     }
   };
   try {
-    const answer = typeof resolver === "function" ? resolver(image) : null;
-    if (typeof answer === "object" && answer !== null && "then" in answer) {
-      emit(null);
-      queueMicrotask(async () => {
-        try {
-          emit(pickSource(image.url, await answer));
-        } catch {
-          emit(null);
-        }
-      });
+    const answer = resolver(image) ?? null;
+    if (answer !== null && "then" in answer) {
+      // oxlint-disable-next-line typescript/no-floating-promises -- settlePromise catches every rejection.
+      settlePromise(answer, image.url, emit);
     } else {
       emit(pickSource(image.url, answer));
     }
-  } catch {
+  } catch (error) {
+    logDevError("[EnrichedMarkdownText] resolveImageSource threw:", error);
     emit(null);
   }
   return () => {
     cancelled = true;
   };
 };
-
-const isReactElement = (value: unknown): value is ReactElement =>
-  typeof value === "object" && value !== null && "$$typeof" in value;
-
-const renderSlot = <Block>(render: ((block: Block) => unknown) | undefined, block: Block): ReactElement | null => {
-  if (typeof render !== "function") {
+const renderSlot = <Block extends { readonly id: string; readonly kind: string }>(
+  render: ((block: Block) => unknown) | null | undefined,
+  block: Block,
+): ReactElement | null => {
+  if (!render) {
     return null;
   }
   try {
     const element = render(block);
-    return isReactElement(element) ? element : null;
-  } catch {
+    return isValidElement(element) ? element : null;
+  } catch (error) {
+    logDevError(`[EnrichedMarkdownText] renderers.${block.kind} threw for ${block.id}:`, error);
     return null;
   }
 };
 
 export type {
-  MarkdownCodeBlock,
-  MarkdownHandlers,
-  MarkdownImageBlock,
   MarkdownImageOccurrence,
+  MarkdownImageResolver,
   MarkdownImageSource,
   MarkdownRenderers,
   TaskListItemPressEvent,
 };
-export { codeBlockSlot, imageBlock, imageOccurrence, renderSlot, resolveImageRequest, standaloneImageOf };
+export { codeBlockSlot, imageOccurrence, pickSource, renderSlot, resolveImageRequest, standaloneImageOf };

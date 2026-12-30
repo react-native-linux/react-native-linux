@@ -1,24 +1,27 @@
 import type { MarkdownBlock, MarkdownNode } from "./lex.ts";
-import type { MarkdownCodeBlock, MarkdownHandlers, MarkdownImageOccurrence } from "./slots.ts";
+import type { MarkdownImageOccurrence, MarkdownImageResolver, MarkdownRenderers } from "./slots.ts";
 import type { ResolvedStyle, spanStyles } from "./styles.ts";
 import { Text, View } from "react-native";
-import { boxOf, headingElement, taskItemStyle, textOf } from "./styles.ts";
-import { codeBlockSlot, imageBlock, imageOccurrence, renderSlot, standaloneImageOf } from "./slots.ts";
+import { boxOf, headingElement, textOf } from "./styles.ts";
+import { codeBlockSlot, imageOccurrence, renderSlot, standaloneImageOf } from "./slots.ts";
 import { parseTaskItem, taskIndicesOf } from "./lex.ts";
+import type { EnrichedMarkdownTextProps } from "./index.tsx";
 import { MarkdownImage } from "./image-view.tsx";
 import { TaskItem } from "./task-item.tsx";
 import { memo } from "react";
 
 interface SharedContext {
   readonly breaks: Readonly<Record<string, string>>;
-  readonly callbacks: { readonly current: MarkdownHandlers };
-  readonly capabilities: string;
-  readonly isGitHub: boolean;
+  readonly enableTaskListItemToggle: boolean;
+  readonly hasImagePress: boolean;
+  readonly pressHandlers: { readonly current: EnrichedMarkdownTextProps };
+  readonly renderCode: MarkdownRenderers["code"] | null;
+  readonly renderImage: MarkdownRenderers["image"] | null;
+  readonly resolveImageSource: MarkdownImageResolver | null;
   readonly selectable: boolean;
   readonly spans: ReturnType<typeof spanStyles>;
   readonly style: ResolvedStyle;
 }
-
 interface RenderContext extends SharedContext {
   readonly openFence: MarkdownNode | null;
   readonly path: string;
@@ -26,64 +29,46 @@ interface RenderContext extends SharedContext {
   readonly taskIndices: ReadonlyMap<MarkdownNode, number> | null;
   readonly taskPrefix: number;
 }
-
 type RenderChildren = (nodes: readonly MarkdownNode[], childContext: RenderContext) => React.ReactNode;
 const ZERO = 0;
 const FIRST = 1;
-const slotPlacement = (placement: MarkdownImageOccurrence["placement"]): MarkdownCodeBlock["placement"] | null =>
+const slotPlacement = (placement: MarkdownImageOccurrence["placement"]): "blockquote" | "root" | null =>
   placement === "root" || placement === "blockquote" ? placement : null;
-const inlineText = (content: string, index: number, prefix: number): string =>
-  index === ZERO && prefix > ZERO ? content.slice(prefix) : content;
+
+const wrapSpan = (node: MarkdownNode, context: RenderContext, content: React.ReactNode): React.ReactNode => {
+  const href = node.token.attrGet("href");
+  const style = context.spans[node.token.type];
+  if (href === null && !style) {
+    return context.breaks[node.token.type] ?? content;
+  }
+  const { onPress }: React.ComponentProps<typeof Text> =
+    href === null ? {} : { onPress: (): void => context.pressHandlers.current.onLinkPress?.({ url: String(href) }) };
+  return (
+    <Text key={context.path} onPress={onPress} style={style}>
+      {content}
+    </Text>
+  );
+};
 
 const renderInline = (nodes: readonly MarkdownNode[], context: RenderContext): React.ReactNode =>
   nodes.map((node, index) => {
-    const { children, token } = node;
-    const key = String(index);
-    if (token.type === "image") {
-      return (
-        <MarkdownImage
-          context={context}
-          image={imageOccurrence(
-            node,
-            `${context.path}.${key}`,
-            slotPlacement(context.placement) === null ? context.placement : "inline",
-          )}
-          inline
-          key={key}
-        />
-      );
+    const path = `${context.path}.${String(index)}`;
+    if (node.token.type === "image") {
+      const placement = slotPlacement(context.placement) === null ? context.placement : "inline";
+      return <MarkdownImage context={context} image={imageOccurrence(node, path, placement)} inline key={path} />;
     }
-    const href = token.attrGet("href");
+    const href = node.token.attrGet("href");
+    const next = {
+      ...context,
+      path,
+      placement: href === null ? context.placement : ("link" as const),
+      taskPrefix: ZERO,
+    };
     const content =
-      children.length === ZERO
-        ? inlineText(token.content, index, context.taskPrefix)
-        : renderInline(children, {
-            ...context,
-            placement: href === null ? context.placement : "link",
-            taskPrefix: ZERO,
-          });
-    const spanStyle = context.spans[token.type];
-    if (href !== null) {
-      return (
-        <Text
-          key={key}
-          onPress={(): void => context.callbacks.current.onLinkPress?.({ url: String(href) })}
-          style={spanStyle}
-        >
-          {content}
-        </Text>
-      );
-    }
-    return (
-      context.breaks[token.type] ??
-      (spanStyle ? (
-        <Text key={key} style={spanStyle}>
-          {content}
-        </Text>
-      ) : (
-        content
-      ))
-    );
+      node.children.length === ZERO
+        ? node.token.content.slice(index === ZERO ? context.taskPrefix : ZERO)
+        : renderInline(node.children, next);
+    return wrapSpan(node, next, content);
   });
 
 const paragraphStyle = (node: MarkdownNode, style: ResolvedStyle): object => {
@@ -93,25 +78,23 @@ const paragraphStyle = (node: MarkdownNode, style: ResolvedStyle): object => {
   return node.token.hidden ? textOf(style.list) : style.paragraph;
 };
 
-const renderParagraph = (node: MarkdownNode, context: RenderContext): React.ReactNode => {
+const renderParagraph = (node: MarkdownNode, context: RenderContext, extra?: object): React.ReactNode => {
   const image = standaloneImageOf(node);
   if (image !== null) {
     const occurrence = imageOccurrence(image, context.path, context.placement);
-    const slot = context.isGitHub ? slotPlacement(context.placement) : null;
-    const custom =
-      slot === null
-        ? null
-        : renderSlot(context.callbacks.current.renderers?.image, imageBlock(occurrence, context.path, slot));
+    const slot = slotPlacement(context.placement);
+    const block = { ...occurrence, id: `image:${context.path}`, kind: "image" as const, occurrenceId: occurrence.id };
+    const custom = slot === null ? null : renderSlot(context.renderImage, { ...block, placement: slot });
+    const { marginBottom, marginTop } = context.style.image;
     return custom === null ? (
       <MarkdownImage context={context} image={occurrence} inline={false} />
     ) : (
-      <View style={{ marginBottom: context.style.image.marginBottom, marginTop: context.style.image.marginTop }}>
-        {custom}
-      </View>
+      <View style={{ marginBottom, marginTop }}>{custom}</View>
     );
   }
+  const base = paragraphStyle(node, context.style);
   return (
-    <Text selectable={context.selectable} style={paragraphStyle(node, context.style)}>
+    <Text selectable={context.selectable} style={extra ? { ...base, ...extra } : base}>
       {node.children.length === ZERO
         ? node.token.content
         : node.children.map(({ children }, index) =>
@@ -121,48 +104,63 @@ const renderParagraph = (node: MarkdownNode, context: RenderContext): React.Reac
   );
 };
 
+const renderTask = (item: MarkdownNode, context: RenderContext, renderChildren: RenderChildren): React.ReactNode => {
+  const task = context.taskIndices === null ? null : parseTaskItem(item);
+  if (task === null) {
+    return null;
+  }
+  const [own, ...rest] = item.children;
+  const { list, taskList } = context.style;
+  const renderContent = (checked: boolean): React.ReactNode => {
+    const color = checked ? taskList.checkedTextColor : list.color;
+    const decoration =
+      checked && taskList.checkedStrikethrough === true ? ("line-through" as const) : ("none" as const);
+    return (
+      <>
+        {own &&
+          renderParagraph(
+            own,
+            { ...context, path: `${context.path}.0`, taskPrefix: task.prefixLength },
+            { color, textDecorationLine: decoration },
+          )}
+        {rest.length > ZERO && renderChildren(rest, { ...context, path: `${context.path}.sub` })}
+      </>
+    );
+  };
+  return (
+    <TaskItem
+      context={context}
+      index={context.taskIndices?.get(item) ?? ZERO}
+      key={context.path}
+      renderContent={renderContent}
+      task={task}
+    />
+  );
+};
+
 const renderList = (node: MarkdownNode, context: RenderContext, renderChildren: RenderChildren): React.ReactNode => {
   const { list } = context.style;
   const start = Number(node.token.attrGet("start") ?? FIRST);
-  const itemContext: RenderContext = {
+  const paragraph = { ...context.style.paragraph, ...textOf(list) };
+  const base: RenderContext = {
     ...context,
     placement: "list",
-    style: {
-      ...context.style,
-      list: { ...list, marginBottom: 0 },
-      paragraph: { ...context.style.paragraph, ...textOf(list) },
-    },
+    style: { ...context.style, list: { ...list, marginBottom: 0 }, paragraph },
     taskPrefix: ZERO,
   };
   return (
     <View style={{ marginBottom: list.marginBottom }}>
       {node.children.map((item, index) => {
-        const childContext = { ...itemContext, path: `${context.path}.${String(index)}` };
-        const task = context.isGitHub ? parseTaskItem(item) : null;
-        if (task !== null) {
-          return (
-            <TaskItem
-              context={context}
-              index={context.taskIndices?.get(item) ?? ZERO}
-              key={String(index)}
-              renderContent={(checked): React.ReactNode =>
-                renderChildren(item.children, {
-                  ...childContext,
-                  style: taskItemStyle(context.style, checked),
-                  taskPrefix: task.prefixLength,
-                })
-              }
-              task={task}
-            />
-          );
-        }
+        const child = { ...base, path: `${context.path}.${String(index)}` };
         return (
-          <View key={String(index)} style={{ flexDirection: "row" }}>
-            <Text style={{ ...textOf(list), color: list.markerColor, marginRight: list.gapWidth }}>
-              {node.token.type === "ordered_list_open" ? `${String(start + index)}.` : "•"}
-            </Text>
-            <View style={{ flexShrink: 1 }}>{renderChildren(item.children, childContext)}</View>
-          </View>
+          renderTask(item, child, renderChildren) ?? (
+            <View key={String(index)} style={{ flexDirection: "row" }}>
+              <Text style={{ ...textOf(list), color: list.markerColor, marginRight: list.gapWidth }}>
+                {node.token.type === "ordered_list_open" ? `${String(start + index)}.` : "•"}
+              </Text>
+              <View style={{ flexShrink: 1 }}>{renderChildren(item.children, child)}</View>
+            </View>
+          )
         );
       })}
     </View>
@@ -174,22 +172,19 @@ const renderBlockquote = (
   context: RenderContext,
   renderChildren: RenderChildren,
 ): React.ReactNode => {
-  const { blockquote, paragraph } = context.style;
+  const quote = context.style.blockquote;
+  const paragraph = { ...context.style.paragraph, ...textOf(quote), marginBottom: 0 };
+  const box = {
+    backgroundColor: quote.backgroundColor,
+    borderLeftColor: quote.borderColor,
+    borderLeftWidth: quote.borderWidth,
+    marginBottom: quote.marginBottom,
+    paddingLeft: quote.gapWidth,
+  };
+  const placement = context.placement === "list" ? "list" : "blockquote";
   return (
-    <View
-      style={{
-        backgroundColor: blockquote.backgroundColor,
-        borderLeftColor: blockquote.borderColor,
-        borderLeftWidth: blockquote.borderWidth,
-        marginBottom: blockquote.marginBottom,
-        paddingLeft: blockquote.gapWidth,
-      }}
-    >
-      {renderChildren(node.children, {
-        ...context,
-        placement: context.placement === "list" ? "list" : "blockquote",
-        style: { ...context.style, paragraph: { ...paragraph, ...textOf(blockquote), marginBottom: 0 } },
-      })}
+    <View style={box}>
+      {renderChildren(node.children, { ...context, placement, style: { ...context.style, paragraph } })}
     </View>
   );
 };
@@ -197,62 +192,58 @@ const renderBlockquote = (
 const renderTable = (node: MarkdownNode, context: RenderContext): React.ReactNode => {
   const { table } = context.style;
   const cellStyle = { ...textOf(table), ...boxOf({ ...table, marginBottom: 0 }), flex: 1, padding: 8 };
+  const rows = node.children.flatMap((section) => section.children);
   return (
     <View style={{ marginBottom: table.marginBottom }}>
-      {node.children
-        .flatMap((section) => section.children)
-        .map((row, rowIndex) => (
-          <View key={String(rowIndex)} style={{ flexDirection: "row" }}>
-            {row.children.map((cell, cellIndex) => (
-              <Text
-                key={String(cellIndex)}
-                selectable={context.selectable}
-                style={cell.token.type === "th_open" ? { ...cellStyle, fontWeight: "bold" } : cellStyle}
-              >
-                {cell.children.map(({ children }) =>
-                  renderInline(children, {
-                    ...context,
-                    path: `${context.path}.${String(rowIndex)}.${String(cellIndex)}`,
-                    placement: "table",
-                    taskPrefix: ZERO,
-                  }),
-                )}
-              </Text>
-            ))}
-          </View>
-        ))}
+      {rows.map((row, rowIndex) => (
+        <View key={String(rowIndex)} style={{ flexDirection: "row" }}>
+          {row.children.map((cell, cellIndex) => (
+            <Text
+              key={String(cellIndex)}
+              selectable={context.selectable}
+              style={cell.token.type === "th_open" ? { ...cellStyle, fontWeight: "bold" } : cellStyle}
+            >
+              {cell.children.map(({ children }) =>
+                renderInline(children, {
+                  ...context,
+                  path: `${context.path}.${String(rowIndex)}.${String(cellIndex)}`,
+                  placement: "table",
+                }),
+              )}
+            </Text>
+          ))}
+        </View>
+      ))}
     </View>
   );
 };
 
 const renderCode = (node: MarkdownNode, context: RenderContext): React.ReactNode => {
   const { codeBlock } = context.style;
-  const slot = context.isGitHub ? slotPlacement(context.placement) : null;
+  const slot = slotPlacement(context.placement);
+  const isComplete = node !== context.openFence;
   const custom =
     slot === null
       ? null
-      : renderSlot(
-          context.callbacks.current.renderers?.code,
-          codeBlockSlot(node, { isComplete: node !== context.openFence, placement: slot, slotKey: context.path }),
-        );
-  return custom === null ? (
+      : renderSlot(context.renderCode, codeBlockSlot(node, { isComplete, placement: slot, slotKey: context.path }));
+  if (custom !== null) {
+    return <View style={{ marginBottom: codeBlock.marginBottom, marginTop: codeBlock.marginTop }}>{custom}</View>;
+  }
+  return (
     <View style={boxOf(codeBlock)}>
       <Text selectable={context.selectable} style={textOf(codeBlock)}>
         {node.token.content.replace(/\n$/u, "")}
       </Text>
     </View>
-  ) : (
-    <View style={{ marginBottom: codeBlock.marginBottom, marginTop: codeBlock.marginTop }}>{custom}</View>
   );
 };
 
 const leafRenderers: Readonly<Record<string, (node: MarkdownNode, context: RenderContext) => React.ReactNode>> = {
   code_block: renderCode,
   fence: renderCode,
-  hr: (_node, context) => {
-    const { color, height, marginBottom, marginTop } = context.style.thematicBreak;
-    return <View style={{ backgroundColor: color, height, marginBottom, marginTop }} />;
-  },
+  hr: (_node, { style: { thematicBreak: rule } }) => (
+    <View style={{ ...boxOf(rule), backgroundColor: rule.color, height: rule.height }} />
+  ),
   reference_definition: () => null,
   table_open: renderTable,
 };
@@ -293,7 +284,10 @@ const BlockView = ({ block, blockIndex, context }: BlockProps): React.ReactNode 
     taskIndices: block.taskCount > ZERO ? taskIndicesOf(block.node, block.taskStart) : null,
     taskPrefix: ZERO,
   });
-const Block = memo(BlockView);
+const Block = memo(
+  BlockView,
+  (previous, next) => previous.block.node === next.block.node && previous.context === next.context,
+);
 
 export type { SharedContext };
 export { Block };
