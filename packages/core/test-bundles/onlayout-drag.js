@@ -35,9 +35,9 @@ const commit = () => {
 
 commit();
 
-// One onLayout per distinct frame per node: BaseViewEventEmitter drops a frame equal to the last one it sent, so a
-// second event carrying the same frame for the same node is the redundant wake-up this issue is about.
-const seenFrames = new Map();
+// BaseViewEventEmitter drops a frame equal to the last one it sent for that node, so two consecutive events with the
+// same frame are the redundant wake-up this issue is about. Returning to an earlier frame is a real change.
+const lastFrames = new Map();
 let fixedLayouts = 0;
 let expectedFeedback = null;
 
@@ -47,13 +47,13 @@ fabric.registerEventHandler((instanceHandle, type, payload) => {
   }
 
   const { x, y, width, height } = payload.layout;
-  const key = instanceHandle.name + ' ' + [x, y, width, height].join(',');
+  const frame = [x, y, width, height].join(',');
 
-  if (seenFrames.has(key)) {
-    console.log('onlayout-drag: redundant onLayout for ' + key);
+  if (lastFrames.get(instanceHandle.name) === frame) {
+    console.log('onlayout-drag: redundant onLayout for ' + instanceHandle.name + ' ' + frame);
   }
 
-  seenFrames.set(key, true);
+  lastFrames.set(instanceHandle.name, frame);
 
   if (instanceHandle.name === 'fixed') {
     fixedLayouts += 1;
