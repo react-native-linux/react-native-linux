@@ -182,11 +182,9 @@ describe("complete library contracts", () => {
       ({ packageName }) => packageName !== "expo-font" && packageName !== "gt-react-native",
     );
     matrix.push({ packageName: "gt-react-native", state: "in progress" });
-    expect(checkLibraryCoverage(repositoryRoot, { "expo-device": contract([]) }, matrix).problems.join("\n")).toContain(
-      "expo-device",
-    );
-    expect(checkLibraryCoverage(repositoryRoot, {}, matrix).problems).toEqual(
+    expect(checkLibraryCoverage(repositoryRoot, { "expo-device": contract([]) }, matrix).problems).toEqual(
       expect.arrayContaining([
+        "expo-device: stale native contract exemption",
         "expo-font: stale native contract exemption",
         "gt-react-native: stale native contract exemption",
       ]),
