@@ -72,7 +72,7 @@ const flattenAccessibilityNodes = (nodes: unknown): readonly AccessibilityNode[]
  * T3 Code's "New thread" button, which only its main screen's empty workspace shows, LogBox never does, and which
  * names itself through the text inside it.
  */
-const isMainScreenButton = (node: AccessibilityNode, buttonName: string): boolean =>
+const isMainScreenButton = (node: AccessibilityNode, buttonName = MAIN_SCREEN_BUTTON_NAME): boolean =>
   node["role"] === "button" &&
   [node, ...flattenAccessibilityNodes(node["children"])].some(({ name }) => name === buttonName);
 
@@ -118,10 +118,7 @@ const waitForMainScreen = async (
 
     runningMainMs ??= findRunningMainMs(watch.read(), elapsedMs);
     mainScreenMs =
-      nodes.some((node) => isMainScreenButton(node, watch.buttonName ?? MAIN_SCREEN_BUTTON_NAME)) &&
-      elapsedMs < timeoutMs
-        ? elapsedMs
-        : null;
+      nodes.some((node) => isMainScreenButton(node, watch.buttonName)) && elapsedMs < timeoutMs ? elapsedMs : null;
     await sleep(mainScreenMs === null ? pollIntervalMs : settleMs);
   }
 
