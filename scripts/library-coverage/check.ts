@@ -33,7 +33,7 @@ const names = (owner: string, category: string, members: readonly { readonly nam
 
 const readCodegenMembers = (packageRoot: string, manifest: string): string[] => {
   const directory = readCodegenConfig(manifest)?.jsSourceDirectory;
-  const modules = nonemptyText(directory) ? Object.values(readSpecModules(path.join(packageRoot, directory))) : [];
+  const modules = directory === undefined ? [] : Object.values(readSpecModules(path.join(packageRoot, directory)));
   return modules.flatMap((module) => {
     if (module.type === "NativeModule") {
       return [
