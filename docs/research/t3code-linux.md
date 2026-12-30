@@ -236,8 +236,8 @@ transitive package.
 | `react-native-screens` | `file:deps/react-native-screens-5.0.0-t3.50.tgz` | tracked | #166 | The registry’s 4.30.1 descriptors support the fork’s root stack and pairing form (#814). Linux selects React Navigation’s JavaScript stack for the sidebar header and its Filter and Settings buttons (#891, #892). Expo Router’s JavaScript stack and tabs run through `expo-router/entry` with file-based routes under `src/app` (#904, #934). Native tabs, transitions and screen lifecycle remain open (#166). |
 | `react-native-safe-area-context` | `~5.11.1` | works | `packages/test-harness/e2e/screen-chrome-resized.json` | 71 files. `initialWindowMetrics` uses the logical content size before the first mount. Providers send zero insets and root-relative frames on mount, resize and ancestor movement (#806, #161). |
 | `react-native-svg` | `15.16.1` | tracked | #167 | The pinned T3 Code main-screen fixture draws the T3 wordmark beside “Code” from an SVG path (#881). The empty workspace does not exercise provider icons or charts. |
-| `react-native-nitro-modules` | `0.37.2` | works | `packages/test-harness/e2e/nitro-reload.json` | runtime only. The desktop profile keeps its highlights stand-in until #153 |
-| `nitro-core` | `0.37.2` | works | `packages/test-harness/e2e/nitro-reload.json` | from react-native-nitro-modules |
+| `react-native-nitro-modules` | `0.37.2` | tracked | #153 | The runtime works (#152). The desktop profile keeps its highlights stand-in until Linux autolinks hybrid libraries. |
+| `nitro-core` | `0.37.2` | tracked | #153 | Runtime dependency of `react-native-nitro-modules`. Hybrid library autolinking is pending. |
 | `@tabler/icons-react-native` | `^3.44.0` | tracked | #167 | The Linux `AppSymbol` variant reuses T3’s Android mapping. The paired workspace draws the Filter and Settings icons and the empty detail’s `IconLayoutSidebar` with react-native-svg (#892, #898). |
 | `expo-file-system` | `~58.0.13` | tracked | #269 | 22 files: attachments and caches |
 | `expo-secure-store` | `~58.0.2` | works | `packages/expo/e2e/expo-secure-store.json` | tokens and DPoP keys; the desktop keyring over the Secret Service, or an encrypted file under the application directory when the session has none, which protects against copying only |
@@ -297,9 +297,9 @@ other seven are Expo local modules, linked by directory rather than declared as 
 | `t3-web-socket` | iOS | React Native's WebSocket (#79) |
 
 T3 Code's `src/lib/highlights.ts` is the app's only importer of `react-native-nitro-modules`. Until Linux can
-autolink the highlights hybrid library (#153), the
-desktop profile resolves the package to `test-bundles/t3code-desktop-profile/react-native-nitro-modules.ts` (#767):
-`hasHybridObject` and `createHybridObject` answer through `TurboModuleRegistry`, which reaches the `linux/`
+autolink the highlights hybrid library (#153), the desktop profile resolves the package to
+`test-bundles/t3code-desktop-profile/react-native-nitro-modules.ts` (#767). Its `hasHybridObject` and
+`createHybridObject` answer through `TurboModuleRegistry`, which reaches the `linux/`
 TurboModule when it is registered, as `test-bundles/t3-highlights.js` does. `rnl_window` registers none, so code blocks
 take T3 Code's own plain-text branch. `react-native-nitro-modules.spec.ts`, beside the stand-in, holds it to that
 contract, and the `t3-highlights-fallback` e2e checks both lookups' answers in `rnl_window`.

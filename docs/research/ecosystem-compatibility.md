@@ -147,11 +147,15 @@ empty key.
 
 ### Current Nitro verification (#152)
 
-The [reload scenario](../../packages/test-harness/e2e/nitro-reload.json) allocates a native buffer before and after a
-host reload. Linux compiles the linked package's unmodified 0.37.2 `cpp/core` and supplies thread names, logging and
-the UI dispatcher. Core always builds Worklets, whose frame thread owns the UI queue. As on iOS and Android,
-`runSync` throws. Async jobs need a frame to run, and a job that keeps reposting itself prevents the drain from
-finishing. Nitro's shared caches lack locks, so concurrent JS and UI runtime access can race.
+The Nitro 0.37.2 runtime works on Linux. The [reload scenario](../../packages/test-harness/e2e/nitro-reload.json)
+allocates a native buffer before and after a host reload. Autolinking libraries that register hybrid objects is
+tracked in #153. Linux compiles the linked package's unmodified `cpp/core` and supplies thread names, logging and
+the UI dispatcher.
+
+Core always builds Worklets, whose frame thread owns the UI queue. The dispatcher throws on `runSync`.
+Async jobs need a frame to run, and a job that keeps reposting itself prevents the drain from finishing.
+As on iOS and Android, Nitro posts the UI callback directly, so Promise continuations wait for the UI runtime's
+next microtask drain. Nitro's shared caches lack locks, so concurrent JS and UI runtime access can race.
 
 ### The shape of the flagship's problem
 
