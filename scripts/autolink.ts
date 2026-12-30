@@ -17,10 +17,10 @@ import {
   syncGeneratedTree,
   writeFileIfChanged,
 } from "@react-native-linux/cli/autolinking-cmake.ts";
-import { readSpecModules } from "./codegen-core/read-spec-modules.ts";
 import { generate } from "@react-native/codegen/lib/generators/RNCodegen.js";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { readSpecModules } from "./codegen-core/read-spec-modules.ts";
 
 type ReactNativeConfig = ReturnType<typeof parseReactNativeConfig>;
 

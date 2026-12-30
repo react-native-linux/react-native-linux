@@ -1,8 +1,8 @@
+import { buildCoreSchema, collectSpecFilePaths } from "./generate-core-artifacts.ts";
+import { readFileSync, readdirSync } from "node:fs";
 import { FlowParser } from "@react-native/codegen/lib/parsers/flow/parser.js";
 import type { SchemaType } from "@react-native/codegen/lib/CodegenSchema.js";
 import { TypeScriptParser } from "@react-native/codegen/lib/parsers/typescript/parser.js";
-import { buildCoreSchema, collectSpecFilePaths } from "./generate-core-artifacts.ts";
-import { readFileSync, readdirSync } from "node:fs";
 
 const flowParser = new FlowParser();
 const typeScriptParser = new TypeScriptParser();

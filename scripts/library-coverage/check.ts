@@ -1,8 +1,8 @@
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { TypeScriptParser } from "@react-native/codegen/lib/parsers/typescript/parser.js";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { readCodegenConfig } from "@react-native-linux/cli/autolinking-cmake.ts";
-import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { readSpecModules } from "../codegen-core/read-spec-modules.ts";
 
 const EMPTY = 0;
@@ -33,7 +33,8 @@ const names = (owner: string, category: string, members: readonly { readonly nam
 
 const readCodegenMembers = (packageRoot: string, manifest: string): string[] => {
   const directory = readCodegenConfig(manifest)?.jsSourceDirectory;
-  const modules = directory === undefined ? [] : Object.values(readSpecModules(path.join(packageRoot, directory)));
+  const modules =
+    typeof directory === "string" ? Object.values(readSpecModules(path.join(packageRoot, directory))) : [];
   return modules.flatMap((module) => {
     if (module.type === "NativeModule") {
       return [
@@ -62,13 +63,10 @@ const sqliteTypeMembers = (ast: unknown): string[] =>
       .map((statement) => field(statement, "declaration"))
       .find((candidate) => field(field(candidate, "id"), "name") === owner);
     const members = elements(field(field(declaration, "typeAnnotation"), "members"));
-    assert(members.length > EMPTY, `${owner}: expected a nonempty object type alias`);
+    assert.ok(members.length > EMPTY, `${owner}: expected a nonempty object type alias`);
     return members.map((member) => {
       const name = field(field(member, "key"), "name");
-      assert(
-        field(member, "computed") === false && typeof name === "string",
-        `${owner}: expected a plain named member`,
-      );
+      assert.ok(field(member, "computed") === false && typeof name === "string", `${owner}: expected a plain key`);
       return `${owner}.method.${name}`;
     });
   });
@@ -78,7 +76,7 @@ const sqliteDirectCalls = (sourceDirectory: string): string[] =>
     .filter((entry) => entry.isFile() && /\.tsx?$/u.test(entry.name) && !/\.web\.tsx?$/u.test(entry.name))
     .flatMap(({ name, parentPath }) => {
       const source = readFileSync(path.join(parentPath, name), "utf8");
-      const calls = source.matchAll(/\bNativeModules\??\.OPSQLite\??\.([$A-Z_a-z][$\w]*)/gu);
+      const calls = source.matchAll(/\bNativeModules\??\.OPSQLite\??\.(?<member>[$A-Z_a-z][$\w]*)/gu);
       return Array.from(calls, ([, member]) => `OPSQLite.method.${member}`);
     });
 
@@ -91,14 +89,13 @@ const declaredNames = (repositoryRoot: string, packageName: string, version: str
   if (packageName === "@op-engineering/op-sqlite") {
     const file = path.join(packageRoot, "src/types.ts");
     const types = typeScriptParser.getAst(readFileSync(file, "utf8"), file);
-    members.push(...sqliteTypeMembers(types));
-    members.push(...sqliteDirectCalls(path.join(packageRoot, "src")));
+    members.push(...sqliteTypeMembers(types), ...sqliteDirectCalls(path.join(packageRoot, "src")));
   }
   return new Set(members);
 };
 
 const checkNames = (declared: Set<string>, classified: readonly string[]): void => {
-  assert(declared.size > EMPTY, "no native contract members found");
+  assert.ok(declared.size > EMPTY, "no native contract members found");
   const seen = new Set<string>();
   const problems = classified.flatMap((name) => {
     if (seen.has(name)) {
@@ -110,7 +107,7 @@ const checkNames = (declared: Set<string>, classified: readonly string[]): void 
   if (declared.size > EMPTY) {
     problems.push(`missing classifications for ${[...declared].toSorted().join(", ")}`);
   }
-  assert(problems.length === EMPTY, problems.join("\n"));
+  assert.ok(problems.length === EMPTY, problems.join("\n"));
 };
 
 const isTestPath = (file: string): boolean =>
@@ -118,11 +115,14 @@ const isTestPath = (file: string): boolean =>
   !file.startsWith("../") &&
   (/(?:^|\/)(?:tests|test-bundles|e2e)\//u.test(file) || file.endsWith(".spec.ts"));
 
-type Group = { readonly members: readonly string[]; readonly owners: readonly string[] };
+interface Group {
+  readonly members: readonly string[];
+  readonly owners: readonly string[];
+}
 const checkProof = (root: string, proof: string, { owners, members }: Group): void => {
   const realProof = realpathSync(path.resolve(root, proof));
   const relative = path.relative(realpathSync(root), realProof);
-  assert(isTestPath(proof) && isTestPath(relative), `${proof}: expected a repository test path`);
+  assert.ok(isTestPath(proof) && isTestPath(relative), `${proof}: expected a repository test path`);
   const tokens = new Set(readFileSync(realProof, "utf8").match(/[$\w]+/gu));
   const missing = owners.flatMap((owner) =>
     members.flatMap((member) => {
@@ -130,7 +130,7 @@ const checkProof = (root: string, proof: string, { owners, members }: Group): vo
       return tokens.has(identifier) ? [] : [`${owner}.${member}`];
     }),
   );
-  assert(missing.length === EMPTY, `${proof} lacks proof identifiers for ${missing.join(", ")}`);
+  assert.ok(missing.length === EMPTY, `${proof} lacks proof identifiers for ${missing.join(", ")}`);
 };
 
 const isIssue = (value: unknown): boolean => typeof value === "string" && /^#[1-9]\d*$/u.test(value);
@@ -143,11 +143,11 @@ const summarize = (root: string, declared: Set<string>, entries: readonly unknow
   const invalid = "invalid contract entry or missing proof";
   const classified = entries.flatMap((entry) => {
     const { owners, members, state, test, reason, issue } = isRecord(entry) ? entry : {};
-    assert(isNames(owners) && isNames(members), invalid);
+    assert.ok(isNames(owners) && isNames(members), invalid);
     if (state === "implemented" && nonemptyText(test)) {
       proofs.push(() => checkProof(root, test, { members, owners }));
     } else {
-      assert(
+      assert.ok(
         isIssue(issue) && (state === "not-implemented" || (state === "deviating" && nonemptyText(reason))),
         invalid,
       );
@@ -165,7 +165,7 @@ const summarize = (root: string, declared: Set<string>, entries: readonly unknow
 const checkPackage = (root: string, packageName: string, contract: unknown): string => {
   const version = field(contract, "version");
   const entries = field(contract, "entries");
-  assert(nonemptyText(version) && Array.isArray(entries), "expected a version and contract entries");
+  assert.ok(nonemptyText(version) && Array.isArray(entries), "expected a version and contract entries");
   const declared = declaredNames(root, packageName, version);
   return `${packageName} ${version}: ${summarize(root, declared, entries)}`;
 };
