@@ -16,8 +16,8 @@ namespace react_native_linux {
  * coordinator diffed them (#843). Upstream leaves that ordering to the platform.
  *
  * Threading contract: rendering runs on whichever thread committed, the JavaScript or the frame thread. The
- * after-mount callback runs on that thread too, after the mutex is released, because a mount hook may commit.
- * The mutex is recursive because an event sent while a transaction is applied can commit on the same thread.
+ * after-mount callback runs on that thread too, after the mutex is released, because an event listener or a mount
+ * hook may commit.
  */
 class SerializedSchedulerDelegate final : public facebook::react::SchedulerDelegateImpl {
 public:
@@ -31,7 +31,7 @@ private:
         const std::shared_ptr<const facebook::react::MountingCoordinator>& mountingCoordinator) override {
         const facebook::react::SurfaceId surfaceId = mountingCoordinator->getSurfaceId();
 
-        std::unique_lock<std::recursive_mutex> lock(mountMutex_);
+        std::unique_lock<std::mutex> lock(mountMutex_);
         std::optional<facebook::react::MountingTransaction> transaction = mountingCoordinator->pullTransaction();
 
         if (!transaction.has_value() || transaction->getMutations().empty()) {
@@ -43,7 +43,7 @@ private:
         onAfterMount_(surfaceId);
     }
 
-    std::recursive_mutex mountMutex_;
+    std::mutex mountMutex_;
     const std::shared_ptr<facebook::react::IMountingManager> mountingManager_;
     const std::function<void(facebook::react::SurfaceId)> onAfterMount_;
 };

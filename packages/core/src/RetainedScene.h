@@ -870,6 +870,13 @@ public:
      * `MaintainedScrollOffset` drain above uses.
      */
     std::vector<RejectedNonFiniteProp> takeRejectedNonFiniteProps();
+
+    /**
+     * The `onLoad` observers of the images the mutations just applied gave a new source, each as the call that
+     * attaches it. An image already decoded fires `onLoad` from inside that call, so the owner makes it without its
+     * mutex held (#969).
+     */
+    std::vector<std::function<void()>> takeImageLoadSubscriptions();
     SceneDamage takeDamage();
     std::string dump() const;
 
@@ -894,6 +901,7 @@ private:
     SceneNodes nodes_;
     std::unordered_map<facebook::react::SurfaceId, std::vector<facebook::react::Tag>> overlayTags_;
     std::vector<RejectedNonFiniteProp> rejectedNonFiniteProps_;
+    std::vector<std::function<void()>> imageLoadSubscriptions_;
     SceneDamage damage_;
     std::unordered_map<facebook::react::Tag, SceneEditorState> editorStates_;
     facebook::react::Tag focusedTag_{0};

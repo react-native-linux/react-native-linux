@@ -42,6 +42,7 @@ protected:
 
     void mount(ShadowViewMutationList&& mutations) {
         mountingManager_.executeMount(kSurfaceTag, transactionOf(std::move(mutations)));
+        mountingManager_.sendMountEvents();
     }
 
     void mountInside(const ShadowView& wrapper, const ShadowView& provider) {

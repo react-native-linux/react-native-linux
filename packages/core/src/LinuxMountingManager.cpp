@@ -3,7 +3,11 @@
 #include "ModalHostComponent.h"
 #include "SafeArea.h"
 
+#include <algorithm>
+#include <folly/ScopeGuard.h>
+#include <functional>
 #include <glog/logging.h>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -376,6 +380,8 @@ void LinuxMountingManager::executeMount(facebook::react::SurfaceId /*surfaceId*/
         maintainedScrollOffsets_.push_back(maintained);
     }
 
+    std::ranges::move(scene_.takeImageLoadSubscriptions(), std::back_inserter(mountEvents_));
+
     for (auto& [tag, provider] : safeAreaProviders_) {
         if (scene_.nodes().at(tag).layoutMetrics.frame.size == facebook::react::Size{}) {
             continue;
@@ -385,12 +391,34 @@ void LinuxMountingManager::executeMount(facebook::react::SurfaceId /*surfaceId*/
 
         if (frame && provider.lastFrame != frame) {
             provider.lastFrame = frame;
-            provider.emitter->dispatchEvent("insetsChange", safeAreaMetrics(*frame));
+            mountEvents_.emplace_back([emitter = provider.emitter, metrics = safeAreaMetrics(*frame)] {
+                emitter->dispatchEvent("insetsChange", folly::dynamic(metrics));
+            });
         }
     }
 
     for (const RejectedNonFiniteProp& rejectedProp : scene_.takeRejectedNonFiniteProps()) {
         reportRejectedNonFiniteProp(rejectedProp);
+    }
+}
+
+void LinuxMountingManager::sendMountEvents() {
+    std::unique_lock<std::mutex> lock(sceneMutex_);
+
+    if (isSendingMountEvents_) {
+        return;
+    }
+
+    isSendingMountEvents_ = true;
+    SCOPE_EXIT { isSendingMountEvents_ = false; };
+
+    while (!mountEvents_.empty()) {
+        const std::function<void()> send = std::move(mountEvents_.front());
+
+        mountEvents_.pop_front();
+        lock.unlock();
+        SCOPE_EXIT { lock.lock(); };
+        send();
     }
 }
 

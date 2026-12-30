@@ -762,7 +762,8 @@ std::string choosePlaceholderSourceUri(const facebook::react::ImageProps& imageP
 void readImageContent(SceneNode& node, const facebook::react::ShadowView& shadowView,
                       const RetainedScene::DecodedImageProvider& decodedImages,
                       const RetainedScene::ImageDecodeRequester& requestPlaceholderDecode,
-                      std::unordered_set<std::string>& pendingPlaceholderDecodeRequests) {
+                      std::unordered_set<std::string>& pendingPlaceholderDecodeRequests,
+                      std::vector<std::function<void()>>& imageLoadSubscriptions) {
 #ifdef RNL_ENABLE_WEBGPU
     if (const std::optional<int> contextId = webGPUContextId(shadowView)) {
         std::string uri = webGPUCanvasUri(*contextId);
@@ -826,8 +827,11 @@ void readImageContent(SceneNode& node, const facebook::react::ShadowView& shadow
             std::dynamic_pointer_cast<const facebook::react::ImageEventEmitter>(shadowView.eventEmitter);
 
         if (imageEventEmitter != nullptr) {
-            imageState->getData().getImageRequest().getSharedObserverCoordinator()->addObserver(
-                std::make_shared<const ImageLoadEventObserver>(imageEventEmitter, imageSource));
+            imageLoadSubscriptions.emplace_back(
+                [coordinator = imageState->getData().getImageRequest().getSharedObserverCoordinator(),
+                 observer = std::make_shared<const ImageLoadEventObserver>(imageEventEmitter, imageSource)] {
+                    coordinator->addObserver(observer);
+                });
         }
     }
 
@@ -1997,7 +2001,7 @@ SceneNode& RetainedScene::writeNode(const facebook::react::ShadowView& shadowVie
     readTextContent(node, shadowView);
     readEditorContent(node, shadowView);
     readImageContent(node, shadowView, decodedImages_, requestPlaceholderImageDecode_,
-                     pendingPlaceholderDecodeRequests_);
+                     pendingPlaceholderDecodeRequests_, imageLoadSubscriptions_);
     readSwitchContent(node, shadowView);
     readActivityIndicatorContent(node, shadowView);
     readScrollContent(node, shadowView);
@@ -2008,6 +2012,10 @@ SceneNode& RetainedScene::writeNode(const facebook::react::ShadowView& shadowVie
 
 std::vector<RejectedNonFiniteProp> RetainedScene::takeRejectedNonFiniteProps() {
     return std::exchange(rejectedNonFiniteProps_, {});
+}
+
+std::vector<std::function<void()>> RetainedScene::takeImageLoadSubscriptions() {
+    return std::exchange(imageLoadSubscriptions_, {});
 }
 
 std::vector<facebook::react::Tag> RetainedScene::sortedRootTags() const {
