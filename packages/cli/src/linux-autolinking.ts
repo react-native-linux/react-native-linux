@@ -144,17 +144,23 @@ const classifyBuiltIn = (dependency: AutolinkingDependency): AutolinkingVerdict 
 
   const rule = coreLibraryRules.get(dependency.name) ?? null;
 
-  return rule === null
-    ? null
-    : {
-        kind: "linked",
-        message: `${dependency.name}: Linux C++ core root set to ${dependency.root}`,
-        moduleHeaderName: null,
-        moduleName: null,
-        packageName: dependency.name,
-        root: dependency.root,
-        rule,
-      };
+  if (rule === null) {
+    return null;
+  }
+
+  let message = `${dependency.name}: Linux C++ core root set to ${dependency.root}`;
+  if (rule === "unistyles") {
+    message += ". Linux supports 3.8.1. For incompatible versions, set platforms.linux: null.";
+  }
+  return {
+    kind: "linked",
+    message,
+    moduleHeaderName: null,
+    moduleName: null,
+    packageName: dependency.name,
+    root: dependency.root,
+    rule,
+  };
 };
 
 const classifyByManifest = (request: AutolinkingRequest, dependency: AutolinkingDependency): AutolinkingVerdict => {

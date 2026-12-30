@@ -142,9 +142,13 @@ const classifyNitro = (
 
 const validateNitro = (verdicts: readonly AutolinkingVerdict[]): void => {
   const owners = new Map<string, string>();
-  const runtime = verdicts.some((verdict) => verdict.kind === "linked" && verdict.rule === "nitro");
+  const linked = verdicts.filter((verdict) => verdict.kind === "linked");
+  const runtime = linked.some(({ rule }) => rule === "nitro");
 
-  for (const { hybrids, packageName } of verdicts.filter((verdict) => "hybrids" in verdict)) {
+  if (!runtime && linked.some(({ rule }) => rule === "unistyles")) {
+    throw new Error("react-native-unistyles requires react-native-nitro-modules to be linked");
+  }
+  for (const { hybrids, packageName } of linked.filter((verdict) => "hybrids" in verdict)) {
     if (!runtime) {
       throw new Error(`${packageName}: Nitro hybrids require react-native-nitro-modules to be linked`);
     }

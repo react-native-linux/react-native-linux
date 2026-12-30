@@ -48,8 +48,10 @@ Compile new library-specific native code only when an application links the libr
   [safe area scenario](../../packages/test-harness/e2e/safe-area-provider.json).
 - **Expo modules.** Use the module's own native names and read the module table for existing support.
   [Expo module table](../../packages/expo/README.md)
-- **Unistyles.** Resize updates dimensions, breakpoints, orientation and pixel ratio. Appearance updates the color scheme.
-  Insets and bars measure zero. Content size is `Default`. IME events, bar controls, root color and immersive mode are unsupported.
+- **Unistyles.** Linux supports 3.8.1 with the built-in Nitro runtime. For incompatible versions, opt out with
+  `platforms.linux: null`. Resize updates dimensions, breakpoints, orientation and pixel ratio. Color scheme and RTL
+  follow live changes. Insets and bars measure zero. Content size is `Default`. IME events, bar controls and root color
+  are unsupported. Guard `setImmersiveMode` with `Platform.OS` because the method is undefined on Linux.
 - **Overlays.** Follow the [overlay workflow](upstream-streaming.md#creating-an-overlay) when the ADR calls
   for vendoring and patches.
 

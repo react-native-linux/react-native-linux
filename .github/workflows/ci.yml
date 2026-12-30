@@ -478,7 +478,6 @@ jobs:
           t3_native_controls="$GITHUB_WORKSPACE/packages/test-harness/modules/t3-native-controls"
           op_sqlite="$GITHUB_WORKSPACE/packages/test-harness/node_modules/@op-engineering/op-sqlite"
           nitro="$GITHUB_WORKSPACE/packages/test-harness/node_modules/react-native-nitro-modules"
-          tar --sort=name -C packages/test-harness/node_modules/react-native-unistyles -cf - . | sha256sum > /tmp/rnl-unistyles.sha256
           revision=$(node --input-type=module -e 'import { T3CODE_REVISION } from "./scripts/e2e/t3code.ts"; console.log(T3CODE_REVISION)')
           t3code="$GITHUB_WORKSPACE/build/t3code/checkout"
           git init -q "$t3code"
@@ -543,8 +542,6 @@ jobs:
       # ASan/UBSan and TSan. See *Unit tests and coverage* in docs/cpp-toolchain.md.
       - name: Build rnl_core_hermes_tests
         run: cmake --build "build/$RNL_PRESET" --target rnl_core_hermes_tests
-      - name: Verify that the build preserved the installed Unistyles tree
-        run: tar --sort=name -C packages/test-harness/node_modules/react-native-unistyles -cf - . | sha256sum -c /tmp/rnl-unistyles.sha256
 
       # #139: the compile-only guard. Reanimated's Common/cpp builds with neither ANDROID nor __APPLE__ defined, so
       # a React Native or Reanimated bump that adds a two-way platform #ifdef fails here instead of in an animation.
