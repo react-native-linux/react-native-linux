@@ -49,7 +49,7 @@ std::string supportedAnimatedPropNames() {
 #ifdef RNL_ENABLE_WEBGPU
 void resizeCanvas(const facebook::react::ShadowView& view) {
     const auto size = view.layoutMetrics.frame.size;
-    if (const auto contextId = webGPUContextId(view); contextId && size.width >= 1 && size.height >= 1) {
+    if (const auto contextId = webGPUContextId(view); contextId && size.width >= 0 && size.height >= 0) {
         resizeWebGPUCanvas(*contextId, static_cast<int>(size.width), static_cast<int>(size.height));
     }
 }

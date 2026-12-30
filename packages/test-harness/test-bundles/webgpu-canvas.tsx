@@ -13,7 +13,7 @@ interface Painting {
   readonly triangle: string;
 }
 
-type OpaqueStage = "compact" | "full" | "hidden";
+type OpaqueStage = "compact" | "zero" | "full" | "hidden";
 
 const BURST_LENGTH = 8;
 const PENDING_COPY_BYTES = 64 * 1024 * 1024;
@@ -220,6 +220,9 @@ const WebGPUCanvasScene = (): React.JSX.Element => {
       assertClientSize(context, 120, 80);
       paint(device, context, pipeline, opaque.clear, 1);
 
+      setOpaqueStage("zero");
+      await afterMount();
+      assertClientSize(context, 0, 0);
       setOpaqueStage("full");
       await afterMount();
       context.canvas.width = 160;
@@ -269,6 +272,7 @@ const WebGPUCanvasScene = (): React.JSX.Element => {
           styles.frame,
           styles.opaqueFrame,
           opaqueStage === "compact" && styles.compact,
+          opaqueStage === "zero" && styles.zero,
           opaqueStage === "hidden" && styles.hidden,
         ]}
       >
@@ -286,6 +290,7 @@ const styles = StyleSheet.create({
   opaqueFrame: { left: 220, opacity: 0.6 },
   canvas: { flex: 1 },
   compact: { height: 80, width: 120 },
+  zero: { height: 0, width: 0 },
   hidden: { display: "none" },
   above: { backgroundColor: "#ffcc00", height: 40, left: 150, position: "absolute", top: 110, width: 50 },
 });
