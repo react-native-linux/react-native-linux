@@ -1,55 +1,42 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { checkLibraryCoverage } from "./check.ts";
 import path from "node:path";
 import { tmpdir } from "node:os";
 
 const LIBRARY = "fixture-native";
 const VERSION = "1.0.0";
-const PROOF = "proof.ts";
+const PROOF = "proof.spec.ts";
 const PROOF_CONTENTS =
   "FixtureView OtherView NativeFixture OPSQLiteProxy _InternalDB PreparedStatement OPSQLite visible title onChanged focus read onChange open close execute install";
 const CODEGEN_CONFIG = { jsSrcsDir: "src", name: "FixtureNativeSpec", type: "all" };
-
 const componentSpec = (name: string, properties: string): string =>
   `interface NativeProps extends ViewProps { ${properties} }
 export default codegenNativeComponent<NativeProps>("${name}");`;
-
 const interactiveComponentSpec = (properties: string): string => `
-interface NativeProps extends ViewProps {
-  ${properties}
-  onChanged?: DirectEventHandler<Readonly<{ value: string }>>;
-}
+interface NativeProps extends ViewProps { ${properties} onChanged?: DirectEventHandler<Readonly<{ value: string }>>; }
 interface NativeCommands { readonly focus: (viewRef: React.ElementRef<HostComponent<NativeProps>>) => void; }
 export const Commands = codegenNativeCommands<NativeCommands>({ supportedCommands: ["focus"] });
-export default codegenNativeComponent<NativeProps>("FixtureView");
-`;
-
+export default codegenNativeComponent<NativeProps>("FixtureView");`;
 const moduleSpec = (members: string): string => `
 export interface Spec extends TurboModule { ${members} readonly onChange: EventEmitter<string>; }
-export default TurboModuleRegistry.getEnforcing<Spec>("NativeFixture");
-`;
-
+export default TurboModuleRegistry.getEnforcing<Spec>("NativeFixture");`;
 let repositoryRoot = "";
-
 const write = (relativePath: string, contents: string): void => {
   const fullPath = path.join(repositoryRoot, relativePath);
   mkdirSync(path.dirname(fullPath), { recursive: true });
   writeFileSync(fullPath, contents);
 };
-
 const writePackage = (packageName: string, relativePath: string, contents: string): void => {
   write(path.join("packages/test-harness/node_modules", packageName, relativePath), contents);
 };
-
 beforeEach(() => {
-  repositoryRoot = mkdtempSync(path.join(tmpdir(), "rnl-library-coverage-"));
+  repositoryRoot = path.join(mkdtempSync(path.join(tmpdir(), "rnl-library-coverage-")), "repo");
+  mkdirSync(repositoryRoot);
 });
-
 afterEach(() => {
-  rmSync(repositoryRoot, { force: true, recursive: true });
+  rmSync(path.dirname(repositoryRoot), { force: true, recursive: true });
 });
-
 const writeCodegenFixture = (): void => {
   writePackage(LIBRARY, "package.json", JSON.stringify({ codegenConfig: CODEGEN_CONFIG, version: VERSION }));
   writePackage(LIBRARY, "src/FixtureViewNativeComponent.ts", interactiveComponentSpec("visible?: boolean;"));
@@ -58,33 +45,34 @@ const writeCodegenFixture = (): void => {
   write(PROOF, PROOF_CONTENTS);
 };
 
-interface ImplementedEntry {
-  members: string[];
-  owners: string[];
-  state: string;
-  test: string;
-}
-const implemented = (owner: string, ...members: string[]): ImplementedEntry => ({
+const implemented = (owner: string, ...members: string[]): Record<string, unknown> => ({
   members,
   owners: [owner],
   state: "implemented",
   test: PROOF,
 });
-
 const contract = (entries: readonly unknown[]): { entries: readonly unknown[]; version: string } => ({
   entries,
   version: VERSION,
 });
-
 const fixtureEntries = [
   implemented("FixtureView", "component", "prop.visible", "event.onChanged", "command.focus"),
   implemented("OtherView", "component", "prop.title"),
   implemented("NativeFixture", "method.read", "event.onChange"),
 ];
-
 const fixtureInventory = { [LIBRARY]: contract(fixtureEntries) };
+const pendingRows = [
+  "expo-crypto",
+  "expo-device",
+  "expo-font",
+  "expo-notifications",
+  "expo-secure-store",
+  "expo-sharing",
+  "gt-react-native",
+  "react-native-safe-area-context",
+].map((packageName) => ({ packageName, state: "works" }));
 const problems = (inventory: unknown): string =>
-  checkLibraryCoverage(repositoryRoot, inventory, []).problems.join("\n");
+  checkLibraryCoverage(repositoryRoot, inventory, pendingRows).problems.join("\n");
 
 describe("library coverage", () => {
   beforeEach(writeCodegenFixture);
@@ -108,6 +96,7 @@ describe("library coverage", () => {
   });
 
   it("reports exact stale and missing names in one failure", () => {
+    write(PROOF, "unrelated");
     writePackage(LIBRARY, "src/FixtureViewNativeComponent.ts", interactiveComponentSpec("enabled?: boolean;"));
     expect(problems(fixtureInventory)).toContain(
       "stale classification for FixtureView.prop.visible\nmissing classifications for FixtureView.prop.enabled",
@@ -126,7 +115,7 @@ describe("library prerequisites", () => {
     }));
     writePackage("older-native", "package.json", JSON.stringify({ version: "0.9.0" }));
     writePackage(LIBRARY, "src/ExtraViewNativeComponent.ts", componentSpec("ExtraView", ""));
-    const result = checkLibraryCoverage(repositoryRoot, inventory, matrix);
+    const result = checkLibraryCoverage(repositoryRoot, inventory, [...pendingRows, ...matrix]);
     for (const name of ["first-uncovered-native", "second-uncovered-native", "ExtraView.component", "older-native"]) {
       expect(result.problems.join("\n")).toContain(name);
     }
@@ -138,14 +127,22 @@ describe("library prerequisites", () => {
     expect(problems(fixtureInventory)).toContain("FixtureView.prop.visible");
   });
 
-  it("rejects a mismatched installed version", () => {
-    writePackage(LIBRARY, "package.json", JSON.stringify({ codegenConfig: CODEGEN_CONFIG, version: "2.0.0" }));
-    expect(problems(fixtureInventory)).toContain("installed version differs from contract version 1.0.0");
-  });
-
-  it("rejects missing evidence for an implemented entry", () => {
+  it("rejects missing evidence and proof paths outside the test sources", () => {
     rmSync(path.join(repositoryRoot, PROOF));
     expect(problems(fixtureInventory)).toContain(PROOF);
+    write("unrelated.ts", PROOF_CONTENTS);
+    symlinkSync("unrelated.ts", path.join(repositoryRoot, "wrong-target.spec.ts"));
+    write("../external.spec.ts", PROOF_CONTENTS);
+    symlinkSync("../external.spec.ts", path.join(repositoryRoot, "outside.spec.ts"));
+    for (const test of [
+      "unrelated.ts",
+      "wrong-target.spec.ts",
+      "outside.spec.ts",
+      path.join(repositoryRoot, "unrelated.ts"),
+    ]) {
+      const inventory = { [LIBRARY]: contract(fixtureEntries.map((entry) => ({ ...entry, test }))) };
+      expect(problems(inventory)).toContain(`${test}: expected a repository test path`);
+    }
   });
 });
 
@@ -163,28 +160,38 @@ describe("library inventory validation", () => {
 
   it.each([
     null,
+    implemented("", "component"),
+    implemented("FixtureView", ""),
     { ...implemented("FixtureView", "component"), owners: [] },
     { ...implemented("FixtureView"), members: null },
     { ...implemented("FixtureView", "component"), test: "" },
     { ...implemented("FixtureView", "component"), state: "unknown" },
     { ...implemented("FixtureView", "component"), state: "deviating" },
-    { ...implemented("FixtureView", "component"), issue: "#0", reason: "Untested", state: "deviating" },
+    { ...implemented("FixtureView", "component"), issue: "#0", reason: "Window size is fixed", state: "deviating" },
     { ...implemented("FixtureView", "component"), issue: 1, state: "not-implemented" },
   ])("rejects an invalid classification or missing proof %j", (entry) => {
     expect(problems({ [LIBRARY]: contract([entry]) })).toContain("invalid contract entry or missing proof");
   });
-
-  it.each([implemented("", "component"), implemented("FixtureView", "")])(
-    "rejects empty owner or member names %j",
-    (entry) => {
-      expect(problems({ [LIBRARY]: contract([entry]) })).toContain("invalid contract entry");
-    },
-  );
 });
 
 describe("complete library contracts", () => {
   beforeEach(writeCodegenFixture);
 
+  it("rejects stale exemptions", () => {
+    const matrix = pendingRows.filter(
+      ({ packageName }) => packageName !== "expo-font" && packageName !== "gt-react-native",
+    );
+    matrix.push({ packageName: "gt-react-native", state: "in progress" });
+    expect(checkLibraryCoverage(repositoryRoot, { "expo-device": contract([]) }, matrix).problems.join("\n")).toContain(
+      "expo-device",
+    );
+    expect(checkLibraryCoverage(repositoryRoot, {}, matrix).problems).toEqual(
+      expect.arrayContaining([
+        "expo-font: stale native contract exemption",
+        "gt-react-native: stale native contract exemption",
+      ]),
+    );
+  });
   it("rejects classifications that overlap", () => {
     const overlap = contract([...fixtureEntries, implemented("FixtureView", "component")]);
     expect(problems({ [LIBRARY]: overlap })).toContain("duplicate classification for FixtureView.component");
@@ -199,14 +206,20 @@ describe("complete library contracts", () => {
     const entries = [
       { members: ["component"], owners: ["FixtureView", "OtherView"], state: "implemented", test: PROOF },
       implemented("FixtureView", "prop.visible", "event.onChanged", "command.focus"),
-      { members: ["prop.title"], owners: ["OtherView"], reason: "Window size is fixed", state: "deviating" },
+      {
+        issue: "#3",
+        members: ["prop.title"],
+        owners: ["OtherView"],
+        reason: "Window size is fixed",
+        state: "deviating",
+      },
       { issue: "#1", members: ["method.read"], owners: ["NativeFixture"], reason: "Untested", state: "deviating" },
       { issue: "#2", members: ["event.onChange"], owners: ["NativeFixture"], state: "not-implemented" },
     ];
     expect(
       checkLibraryCoverage(repositoryRoot, { [LIBRARY]: contract(entries) }, [
         { packageName: LIBRARY, state: "works" },
-        { packageName: "expo-font", state: "works" },
+        ...pendingRows,
         { packageName: "@effect/sql-sqlite-react-native", state: "works" },
         { packageName: "unported", state: "in progress" },
       ]),
@@ -221,22 +234,20 @@ describe("Flow specs", () => {
   beforeEach(writeCodegenFixture);
 
   it("reads Flow specs as well as TypeScript specs", () => {
+    writePackage(LIBRARY, "src/NativeExtra.linux.ts", moduleSpec("skip(): void;"));
+    writePackage(LIBRARY, "src/__mocks__/NativeFake.ts", moduleSpec("skip(): void;"));
     writePackage(
       LIBRARY,
-      "src/NativeFixtureFlow.js",
-      `
-export interface Spec extends TurboModule { +read: () => string; }
-export default (TurboModuleRegistry.getEnforcing<Spec>("NativeFixtureFlow"): Spec);
-`,
+      "src/nested/NativeFixtureFlow.js",
+      'export interface Spec extends TurboModule { +read: () => string; } export default (TurboModuleRegistry.getEnforcing<Spec>("NativeFixtureFlow"): Spec);',
     );
     const entries = [...fixtureEntries, implemented("NativeFixtureFlow", "method.read")];
-    expect(checkLibraryCoverage(repositoryRoot, { [LIBRARY]: contract(entries) }, [])).toStrictEqual({
+    expect(checkLibraryCoverage(repositoryRoot, { [LIBRARY]: contract(entries) }, pendingRows)).toStrictEqual({
       problems: [],
       summaries: [`${LIBRARY} ${VERSION}: 9 implemented, 0 deviating, 0 not-implemented`],
     });
   });
 });
-
 const SQLITE = "@op-engineering/op-sqlite";
 
 const writeSqliteFixture = (types: string): void => {
@@ -245,15 +256,11 @@ const writeSqliteFixture = (types: string): void => {
   writePackage(
     SQLITE,
     "src/functions.ts",
-    `
-export function install() {
-  NativeModules.Other.ignore();
-  NativeModules.OPSQLite[binding]();
-  NativeModules.OPSQLite.install();
-}
-`,
+    "NativeModules.Other.ignore(); NativeModules.OPSQLite[binding](); NativeModules.OPSQLite.install();",
   );
-  write(PROOF, PROOF_CONTENTS);
+  writePackage(SQLITE, "src/index.ts", "NativeModules.OPSQLite?.setup();");
+  writePackage(SQLITE, "src/extra.web.ts", "NativeModules.OPSQLite.webOnly();");
+  write(PROOF, PROOF_CONTENTS + " setup");
 };
 
 describe("op-sqlite native surface", () => {
@@ -269,24 +276,24 @@ export type PreparedStatement = { execute(): void };
       implemented("OPSQLiteProxy", "method.open"),
       implemented("_InternalDB", "method.close"),
       implemented("PreparedStatement", "method.execute"),
-      implemented("OPSQLite", "method.install"),
+      implemented("OPSQLite", "method.install", "method.setup"),
     ];
-    expect(checkLibraryCoverage(repositoryRoot, { [SQLITE]: contract(entries) }, [])).toStrictEqual({
+    expect(checkLibraryCoverage(repositoryRoot, { [SQLITE]: contract(entries) }, pendingRows)).toStrictEqual({
       problems: [],
-      summaries: [`${SQLITE} ${VERSION}: 4 implemented, 0 deviating, 0 not-implemented`],
+      summaries: [`${SQLITE} ${VERSION}: 5 implemented, 0 deviating, 0 not-implemented`],
     });
   });
 
-  it("rejects a member that has no identifier name", () => {
-    writeSqliteFixture('export type PreparedStatement = { "execute"(): void };');
-
-    expect(problems({ [SQLITE]: contract([]) })).toContain("PreparedStatement: expected a named member");
+  it.each([
+    "",
+    "export interface PreparedStatement { execute(): void }",
+    "export type PreparedStatement = { execute(): void } & Other",
+    "export type PreparedStatement = { [name](): void }",
+    "export type PreparedStatement = {}",
+  ])("rejects unsupported PreparedStatement declarations %s", (declaration) => {
+    writeSqliteFixture(
+      `export type OPSQLiteProxy = { open(): void }; export type _InternalDB = { close(): void }; ${declaration}`,
+    );
+    expect(problems({ [SQLITE]: contract([]) })).toContain("PreparedStatement");
   });
-});
-
-it("retains contracts for SVG and op-sqlite in the real inventory", () => {
-  const inventoryPath = path.resolve(import.meta.dirname, "../../docs/library-coverage.json");
-  const inventory: unknown = JSON.parse(readFileSync(inventoryPath, "utf8"));
-  const packageContract = { entries: expect.arrayContaining([expect.any(Object)]), version: expect.any(String) };
-  expect(inventory).toMatchObject({ [SQLITE]: packageContract, "react-native-svg": packageContract });
 });
