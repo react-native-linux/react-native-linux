@@ -11,6 +11,7 @@ NativePlatform::Snapshot NativePlatform::getMiniRuntime() {
 }
 
 void NativePlatform::notify(const std::vector<unistyles::UnistyleDependency>& dependencies) {
+    const std::scoped_lock lock(notificationMutex_);
     if (platformListener_) {
         platformListener_(dependencies, getMiniRuntime());
     }

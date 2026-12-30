@@ -6,13 +6,14 @@
 
 #include <HybridNativePlatformSpec.hpp>
 #include <memory>
+#include <mutex>
 
 namespace react_native_linux {
 
 namespace unistyles = margelo::nitro::unistyles;
 
 /** The host registers listeners before frame and JS delivery starts and clears them after both stop.
- * Both threads may invoke the same listener concurrently. Only the listener schedules JS work. */
+ * The mutex serializes frame and JS snapshots through the listener's enqueue of JS work. */
 class NativePlatform final : public unistyles::HybridNativePlatformSpec {
     using Snapshot = unistyles::UnistylesNativeMiniRuntime;
     using enum unistyles::UnistyleDependency;
@@ -76,11 +77,14 @@ public:
 
     void appearanceChanged() { notify({COLORSCHEME}); }
 
+    void directionChanged() { notify({RTL}); }
+
 private:
     void notify(const std::vector<unistyles::UnistyleDependency>& dependencies);
     const std::shared_ptr<DimensionsSource> dimensions_;
     const std::shared_ptr<AppearanceModel> appearance_;
     const std::shared_ptr<I18nModel> direction_;
+    std::mutex notificationMutex_;
     PlatformListener platformListener_;
     ImeListener imeListener_;
 };

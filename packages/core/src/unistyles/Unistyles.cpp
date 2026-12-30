@@ -1,5 +1,5 @@
 #include "NativePlatform.h"
-#include "TurboModuleRegistry.h"
+#include "UnistylesHost.h"
 
 #include <HybridShadowRegistry.h>
 #include <HybridStyleSheet.h>
@@ -21,33 +21,36 @@ void unregisterConstructors() {
 
 } // namespace
 
-void TurboModuleRegistry::installUnistyles() {
+UnistylesHost::UnistylesHost(const std::shared_ptr<facebook::react::CallInvoker>& invoker,
+                             const std::shared_ptr<DimensionsSource>& display,
+                             const std::shared_ptr<AppearanceModel>& appearance,
+                             const std::shared_ptr<I18nModel>& direction)
+    : generation_(UnistylesRegistry::get().takeOwnership()),
+      platform_(std::make_shared<NativePlatform>(display, appearance, direction)) {
     auto& registry = UnistylesRegistry::get();
-    unistylesGeneration_ = registry.takeOwnership();
     // A resize can precede the JS import that calls StyleSheet.init().
     registry.createState();
+    registry.shouldUsePointsForBreakpoints = false;
     unregisterConstructors();
-    unistylesPlatform_ = std::make_shared<NativePlatform>(dimensionsSource_, appearanceModel_, i18nModel_);
-    auto runOnJS = [invoker = jsInvoker_](auto&& callback) { invoker->invokeAsync(std::move(callback)); };
-    auto runtime = std::make_shared<unistyles::HybridUnistylesRuntime>(unistylesPlatform_, runOnJS, unistylesGeneration_);
-    unistylesStyleSheet_ = std::make_shared<HybridStyleSheet>(runtime);
+    auto runOnJS = [invoker](auto&& callback) { invoker->invokeAsync(std::move(callback)); };
+    auto runtime = std::make_shared<unistyles::HybridUnistylesRuntime>(platform_, runOnJS, generation_);
+    styleSheet_ = std::make_shared<HybridStyleSheet>(runtime);
     HybridObjectRegistry::registerHybridObjectConstructor("UnistylesRuntime", [runtime] { return runtime; });
-    HybridObjectRegistry::registerHybridObjectConstructor("UnistylesStyleSheet",
-                                                           [sheet = unistylesStyleSheet_] { return sheet; });
+    HybridObjectRegistry::registerHybridObjectConstructor("UnistylesStyleSheet", [sheet = styleSheet_] { return sheet; });
     HybridObjectRegistry::registerHybridObjectConstructor(
         "UnistylesShadowRegistry", [runtime] { return std::make_shared<unistyles::HybridShadowRegistry>(runtime); });
 }
 
-void TurboModuleRegistry::releaseUnistyles() {
+UnistylesHost::~UnistylesHost() {
     auto& registry = UnistylesRegistry::get();
-    if (registry.isCurrent(unistylesGeneration_)) {
+    if (registry.isCurrent(generation_)) {
         unregisterConstructors();
     }
-    registry.releaseOwnership(unistylesGeneration_);
+    registry.releaseOwnership(generation_);
 }
 
-void TurboModuleRegistry::notifyUnistylesDimensions() { unistylesPlatform_->dimensionsChanged(); }
-
-void TurboModuleRegistry::notifyUnistylesAppearance() { unistylesPlatform_->appearanceChanged(); }
+void UnistylesHost::dimensionsChanged() { platform_->dimensionsChanged(); }
+void UnistylesHost::appearanceChanged() { platform_->appearanceChanged(); }
+void UnistylesHost::directionChanged() { platform_->directionChanged(); }
 
 } // namespace react_native_linux
