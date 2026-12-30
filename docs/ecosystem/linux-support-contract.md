@@ -33,8 +33,11 @@ Compile new library-specific native code only when an application links the libr
   `nitro.json` under `autolinking.<name>.all` with `language: "c++"` and `implementationClassName`. Linux uses
   `cxxNamespace` to qualify the class and expects a public default constructor in `cpp/<implementationClassName>.hpp`.
   [The generator](../../packages/cli/src/nitro-cmake.ts) infers the Nitrogen layout and builds only direct
-  `*.cpp` files in `nitrogen/generated/shared/c++/` and `cpp/`. Supply an explicit Linux descriptor for a custom
-  build or set `platforms.linux: null` in the app's dependency config to opt out.
+  `*.cpp` files in `nitrogen/generated/shared/c++/` and `cpp/`. Both include paths are private to the library.
+  Supply a separate target for `.c` files and vendored sources. For example, apps using `T3Highlights` need an
+  explicit [lexer target](../../packages/test-harness/modules/t3-highlights/linux/CMakeLists.txt) alongside
+  the hybrid. Use an explicit Linux descriptor for a custom build or set `platforms.linux: null` in the
+  app's dependency config to opt out.
 - **Fabric components.** Keep shared descriptors, shadow nodes and props in
   `common/cpp/react/renderer/components/<codegenConfig.name>/`. Component codegen runs independently of the
   native library verdict. A registered layout-only component with `ViewProps` can mount as a View, as in the
@@ -138,5 +141,7 @@ Order open work by the pinned app's dependency graph.
    [attachments](https://github.com/react-native-linux/react-native-linux/issues/650).
 
 Suuudokuuu's [op-sqlite port](https://github.com/react-native-linux/react-native-linux/pull/905) landed independently.
+The [Suuudokuuu 2.18.1 replay](../../packages/cli/src/flagship-autolinking.spec.ts) records Unistyles 3.3.0.
+The game at `0784f99a5c94` uses 3.8.1. Both releases ship shared specs without `nitro.json`.
 See the [T3 Code dependency order and fixture](../research/t3code-linux.md#3-dependency-order) and the
 [ecosystem survey](../research/ecosystem-compatibility.md).
