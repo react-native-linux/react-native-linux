@@ -45,10 +45,14 @@ describe("resolveLinuxOverlayForResolvedFile", () => {
   });
 
   it.each([
+    [
+      "Components/AccessibilityInfo/NativeAccessibilityManager.js",
+      /src-linux[/\\]Libraries[/\\]Components[/\\]AccessibilityInfo[/\\]NativeAccessibilityManager\.linux\.ts$/u,
+    ],
     ["Alert/Alert.js", /src-linux[/\\]Libraries[/\\]Alert[/\\]Alert\.linux\.ts$/u],
     ["Alert/RCTAlertManager.js", /src-linux[/\\]Libraries[/\\]Alert[/\\]RCTAlertManager\.linux\.ts$/u],
     ["ReactNative/AppContainer.js", /src-linux[/\\]Libraries[/\\]ReactNative[/\\]AppContainer\.linux\.tsx$/u],
-  ])("replaces %s with ADR-0005's Alert overlay", (resolved, overlay) => {
+  ])("replaces %s with its Linux overlay", (resolved, overlay) => {
     const overlayPath = resolveLinuxOverlayForResolvedFile(upstreamFile(resolved), "linux") ?? "";
 
     expect(overlayPath).toMatch(overlay);

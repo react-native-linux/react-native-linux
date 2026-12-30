@@ -76,6 +76,11 @@
       "issue": 577
     },
     {
+      "type": "platform",
+      "file": "src-linux/Libraries/Components/AccessibilityInfo/NativeAccessibilityManager.linux.ts",
+      "issue": 907
+    },
+    {
       "type": "derived",
       "file": "src-linux/Libraries/Alert/Alert.linux.ts",
       "baseFile": "packages/react-native/Libraries/Alert/Alert.js",
