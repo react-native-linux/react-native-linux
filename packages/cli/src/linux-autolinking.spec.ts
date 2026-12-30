@@ -31,7 +31,7 @@ const cppLibrary: AutolinkingDependency = {
 const listCppSources =
   (files: Readonly<Record<string, string>>) =>
   (directoryPath: string): readonly string[] =>
-    Object.keys(files).filter((filePath) => filePath.startsWith(`${directoryPath}/`) && filePath.endsWith(".cpp"));
+    Object.keys(files).filter((filePath) => filePath.startsWith(`${directoryPath}/`) && /\.[ch]pp$/u.test(filePath));
 
 const discover = (
   dependencies: readonly AutolinkingDependency[],
@@ -170,6 +170,19 @@ describe("discoverLinuxAutolinking, an explicit platforms.linux descriptor", () 
 });
 
 describe("discoverLinuxAutolinking, Nitro", () => {
+  it("keeps the C++ TurboModule fallback when only Nitro headers are present", () => {
+    const header = `${cppLibrary.root}/nitrogen/generated/shared/c++/HybridCameraSpec.hpp`;
+    const verdict = discoverOne(cppLibrary, { ...cppLibraryFiles, [header]: "virtual void capture() = 0;" });
+
+    expect(verdict).toMatchObject({
+      cmakeListsPath: cppLibraryCMakeListsPath,
+      moduleHeaderName: "CppLibraryImpl",
+      rule: "cxx-fallback",
+    });
+    expect(verdict?.message).toContain("missing nitro.json");
+    expect(verdict?.message).toContain(`${header} (1 pure virtual method)`);
+  });
+
   it("fails loudly, naming the file, when a config is not a JSON object", () => {
     const files = { "/node_modules/nitro-lib/nitro.json": "[]" };
 

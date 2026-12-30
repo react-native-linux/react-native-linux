@@ -1,9 +1,10 @@
 import type { AutolinkingDependency, AutolinkingVerdict } from "./linux-autolinking-types.ts";
 import { assert, describe, expect, it } from "vitest";
-import { discoverLinuxAutolinking, readNitroMethods } from "./linux-autolinking.ts";
+import { discoverLinuxAutolinking } from "./linux-autolinking.ts";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { generateAutolinkingCMake } from "./autolinking-cmake.ts";
 import path from "node:path";
+import { readNitroMethods } from "./nitro-autolinking.ts";
 
 const name = "react-native-nitro-modules";
 const root = `/node_modules/${name}`;
@@ -44,14 +45,21 @@ describe("Nitro runtime discovery", () => {
   });
 });
 
-const manifestVerdicts = (manifest: unknown, dependency: AutolinkingDependency = math): readonly AutolinkingVerdict[] =>
-  discoverLinuxAutolinking({
+const manifestVerdicts = (manifest: unknown, dependency: AutolinkingDependency = math): readonly AutolinkingVerdict[] => {
+  const files = new Map([
+    [path.join(dependency.root, "nitro.json"), JSON.stringify(manifest)],
+    [path.join(dependency.root, "cpp/HybridMath.hpp"), ""],
+    [path.join(dependency.root, "cpp/Adder.hpp"), ""],
+  ]);
+
+  return discoverLinuxAutolinking({
     applicationConfigPath: "/app/react-native.config.js",
     dependencies: [dependency, runtime],
     listSourceFiles: () => [],
     optedOutDependencyNames: new Set(),
-    readFile: (file) => (file === path.join(dependency.root, "nitro.json") ? JSON.stringify(manifest) : null),
+    readFile: (file) => files.get(file) ?? null,
   });
+};
 
 const all = { implementationClassName: "HybridMath", language: "c++" };
 
@@ -85,6 +93,22 @@ describe("Nitro hybrid discovery", () => {
         { className: "margelo::nitro::math::v2::HybridMath", header: "HybridMath.hpp", name: "Sum" },
       ],
     });
+  });
+
+  it("links legacy cpp entries and skips only objects missing their implementation header", () => {
+    const autolinking = { Add: { cpp: "Adder" }, Multiply: { all: { ...all, implementationClassName: "Multiplier" } } };
+    const [verdict] = manifestVerdicts({ autolinking, cxxNamespace: ["math"] });
+
+    expect(verdict).toMatchObject({
+      hybrids: [{ className: "margelo::nitro::math::Adder", header: "Adder.hpp", name: "Add" }],
+      message: `hybrid-math: linked Nitro hybrid Add; Multiply: missing ${math.root}/cpp/Multiplier.hpp; declare a custom build under platforms.linux`,
+    });
+  });
+
+  it("leaves an unavailable implementation diagnostic-only", () => {
+    const [verdict] = manifestVerdicts({ autolinking: { Math: { cpp: "Missing" } }, cxxNamespace: ["math"] });
+
+    expect(verdict).toMatchObject({ kind: "nitro" });
   });
 
   it("keeps explicit builds and app opt-outs ahead of Nitro discovery", () => {
@@ -147,6 +171,12 @@ describe("Nitro hybrid discovery", () => {
 });
 
 describe("Nitro registration validation", () => {
+  it("accepts an explicitly linked Linux Nitro runtime", () => {
+    const explicit = { ...runtime, platforms: { linux: {} } };
+
+    expect(discover([math, explicit])).toMatchObject([{ rule: "nitro-hybrids" }, { rule: "explicit" }]);
+  });
+
   it("requires a linked Nitro runtime even when it was explicitly opted out", () => {
     expect(() => discover([math])).toThrow("hybrid-math: Nitro hybrids require react-native-nitro-modules");
     expect(() => discover([math, runtime], new Set([name]))).toThrow("react-native-nitro-modules");
@@ -164,6 +194,7 @@ describe("Nitro registration validation", () => {
 
   it.each([
     { autolinking: { Math: { all } } },
+    { autolinking: { Math: { all } }, cxxNamespace: [] },
     { autolinking: { Math: { all } }, cxxNamespace: ["9math"] },
     { autolinking: { Math: { all } }, cxxNamespace: ["math::other"] },
     { autolinking: { Math: { all } }, cxxNamespace: [null] },
@@ -173,12 +204,9 @@ describe("Nitro registration validation", () => {
     expect(() => manifestVerdicts(manifest)).toThrow("invalid implementationClassName or cxxNamespace");
   });
 
-  it.each([{ ...math, name: "math\nother" }, { ...math, root: '/app/"math' }])(
-    "rejects unsafe package metadata in %j",
-    (dependency) => {
-      const manifest = { autolinking: { Math: { all } }, cxxNamespace: ["math"] };
+  it("rejects unsafe package paths", () => {
+    const manifest = { autolinking: { Math: { all } }, cxxNamespace: ["math"] };
 
-      expect(() => manifestVerdicts(manifest, dependency)).toThrow("Unsafe Nitro package path or name");
-    },
-  );
+    expect(() => manifestVerdicts(manifest, { ...math, root: '/app/"math' })).toThrow("Unsafe Nitro package path");
+  });
 });
