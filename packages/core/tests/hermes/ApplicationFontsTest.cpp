@@ -205,10 +205,21 @@ TEST(ApplicationFontsTest, EmbeddedNotoSansKeepsTheBundledDefaultFaces) {
     EXPECT_TRUE(registerApplicationFont("App Italic", {italicFile.string()}));
     const auto expoAlias = shape("App Italic", std::nullopt, std::nullopt);
 
+    for (const std::string fileName : {"NotoSans-Regular.ttf", "NotoSans-Bold.ttf"}) {
+        std::filesystem::copy_file(std::filesystem::path(RNL_VENDORED_FONT_DIR) / fileName, directory / fileName,
+                                   std::filesystem::copy_options::overwrite_existing);
+    }
+
+    registerApplicationFonts(directory.string());
+    const auto embeddedBold = shape("Noto Sans", FontWeight::Bold, std::nullopt);
+    EXPECT_EQ(shape("", FontWeight::Bold, std::nullopt), bold);
+    EXPECT_NE(embeddedBold, bold);
+
     registerApplicationFonts("");
     std::filesystem::remove_all(directory);
 
-    ASSERT_TRUE(embedded && expoAlias);
+    ASSERT_TRUE(embedded && expoAlias && embeddedBold);
+    EXPECT_EQ(embeddedBold->fontStyle(), SkFontStyle::Bold());
     EXPECT_NE(embedded, italic);
     EXPECT_EQ(embedded->fontStyle(), SkFontStyle::Italic());
     SkString postScriptName;
