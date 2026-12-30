@@ -1029,5 +1029,79 @@
         "issue": "#170"
       }
     ]
+  },
+  "react-native-unistyles": {
+    "version": "3.3.0",
+    "entries": [
+      {
+        "owners": ["NativePlatform"],
+        "members": [
+          "method.getColorScheme",
+          "method.getContentSizeCategory",
+          "method.getFontScale",
+          "method.getInsets",
+          "method.getMiniRuntime",
+          "method.getNavigationBarDimensions",
+          "method.getOrientation",
+          "method.getPixelRatio",
+          "method.getPrefersRtlDirection",
+          "method.getScreenDimensions",
+          "method.getStatusBarDimensions",
+          "method.registerImeListener",
+          "method.registerPlatformListener",
+          "method.setImmersiveMode",
+          "method.setNavigationBarHidden",
+          "method.setRootViewBackgroundColor",
+          "method.setStatusBarHidden",
+          "method.unregisterPlatformListeners"
+        ],
+        "state": "not-implemented",
+        "issue": "#162"
+      },
+      {
+        "owners": ["UnistylesNavigationBar"],
+        "members": ["method.getHeight", "method.getWidth", "method.setHidden"],
+        "state": "not-implemented",
+        "issue": "#162"
+      },
+      {
+        "owners": ["UnistylesRuntime"],
+        "members": [
+          "method.getBreakpoint",
+          "method.getBreakpoints",
+          "method.getColorScheme",
+          "method.getContentSizeCategory",
+          "method.getFontScale",
+          "method.getHasAdaptiveThemes",
+          "method.getInsets",
+          "method.getIsLandscape",
+          "method.getIsPortrait",
+          "method.getMiniRuntime",
+          "method.getOrientation",
+          "method.getPixelRatio",
+          "method.getRtl",
+          "method.getScreen",
+          "method.getThemeName",
+          "method.nativeSetRootViewBackgroundColor",
+          "method.setAdaptiveThemes",
+          "method.setImmersiveModeNative",
+          "method.setTheme"
+        ],
+        "state": "not-implemented",
+        "issue": "#162"
+      },
+      {
+        "owners": ["UnistylesStatusBar"],
+        "members": ["method.getHeight", "method.getWidth", "method.setHiddenNative"],
+        "state": "not-implemented",
+        "issue": "#162"
+      },
+      {
+        "owners": ["UnistylesStyleSheet"],
+        "members": ["method.addChangeListener", "method.getHairlineWidth"],
+        "state": "not-implemented",
+        "issue": "#162"
+      }
+    ]
   }
 }

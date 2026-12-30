@@ -3,6 +3,7 @@ import { TypeScriptParser } from "@react-native/codegen/lib/parsers/typescript/p
 import assert from "node:assert/strict";
 import path from "node:path";
 import { readCodegenConfig } from "@react-native-linux/cli/autolinking-cmake.ts";
+import { readNitroMethods } from "@react-native-linux/cli/linux-autolinking.ts";
 import { readSpecModules } from "../codegen-core/read-spec-modules.ts";
 
 const EMPTY = 0;
@@ -132,6 +133,15 @@ const readExpoMembers = (packageRoot: string, packageName: string, types: unknow
   });
 };
 
+const readNitroMembers = (directory: string): string[] =>
+  readdirSync(directory)
+    .filter((file) => /^Hybrid\w+Spec\.hpp$/u.test(file))
+    .flatMap((file) => {
+      const owner = path.basename(file, "Spec.hpp").slice("Hybrid".length);
+      const methods = readNitroMethods(readFileSync(path.join(directory, file), "utf8"));
+      return methods.map((method) => `${owner}.method.${method}`);
+    });
+
 const declaredNames = (repositoryRoot: string, packageName: string, version: string): Set<string> => {
   const expo = packageName.startsWith("expo-");
   const packageRoot = path.join(
@@ -148,6 +158,9 @@ const declaredNames = (repositoryRoot: string, packageName: string, version: str
   if (packageName === "@op-engineering/op-sqlite") {
     const file = path.join(packageRoot, "src/types.ts");
     members.push(...sqliteTypeMembers(readTypes(file)), ...sqliteDirectCalls(path.join(packageRoot, "src")));
+  }
+  if (packageName === "react-native-unistyles") {
+    members.push(...readNitroMembers(path.join(packageRoot, "nitrogen/generated/shared/c++")));
   }
   return new Set(members);
 };
