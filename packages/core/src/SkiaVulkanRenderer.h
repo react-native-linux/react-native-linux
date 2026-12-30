@@ -58,12 +58,8 @@ struct RetainedGpuResources {
  * after startup or a resize is a full repaint by construction. `VK_KHR_incremental_present` and
  * `wl_surface.damage_buffer` would additionally tell the compositor what changed; neither is bound here.
  *
- * An image that owes nothing is not drawn at all, and such a frame bypasses Skia rather than flushing it with no
- * work. `GrDirectContext::flush` documents that it returns `GrSemaphoresSubmitted::kNo` when it submits no
- * semaphores, and that the client must then not have the GPU wait on the semaphores it passed in — which is
- * exactly what `vkQueuePresentKHR` does with the render semaphore. An idle frame is therefore one empty
- * `vkQueueSubmit` that waits on the acquire semaphore and signals the render semaphore, which is the whole of a
- * frame that draws nothing; the image keeps the `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` the last flush left it in.
+ * While any image owes nothing, the picture on screen is current, so `drawFrame` uses no Vulkan: it requests the next
+ * frame callback and commits the surface without a buffer.
  *
  * `captureNextFrame` is the window golden's producer. The frame it arms copies the swapchain image back into a
  * host-visible buffer and writes it as a PNG, between Skia's submit and `vkQueuePresentKHR`. That gap is the only
@@ -136,7 +132,6 @@ public:
 private:
     struct Backbuffer {
         VkSemaphore renderSemaphore{VK_NULL_HANDLE};
-        VkSemaphore idleAcquireSemaphore{VK_NULL_HANDLE};
         uint32_t imageIndex{0};
     };
 
@@ -157,7 +152,6 @@ private:
     void destroySemaphore(VkSemaphore semaphore) noexcept;
     void createBackbuffers(VkFormat imageFormat, VkImageUsageFlags imageUsage);
     void destroyBackbuffers() noexcept;
-    void submitIdleFrame(VkSemaphore acquireSemaphore, Backbuffer& backbuffer);
     uint32_t findHostVisibleMemoryType(uint32_t acceptedMemoryTypes) const;
     void copyImageToPng(uint32_t imageIndex, const std::string& outputPath);
 

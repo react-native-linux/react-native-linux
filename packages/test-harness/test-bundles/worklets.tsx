@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { AppRegistry, Pressable } from "react-native";
 import { isRNRuntime, isUIRuntime, scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 
@@ -18,9 +19,16 @@ const startUITimer = (): void => {
   }, uiTimerDelayMs);
 };
 
-const WorkletsApp = (): React.JSX.Element => (
-  <Pressable onPress={startUITimer} style={{ backgroundColor: "#0f172a", flex: 1 }} />
-);
+// The press changes the color, so the window presents a frame that ends the idle span the scenario measures.
+const WorkletsApp = (): React.JSX.Element => {
+  const [isPressed, setIsPressed] = useState(false);
+  const handlePress = (): void => {
+    setIsPressed(true);
+    startUITimer();
+  };
+
+  return <Pressable onPress={handlePress} style={{ backgroundColor: isPressed ? "#98c379" : "#0f172a", flex: 1 }} />;
+};
 
 AppRegistry.registerComponent("Worklets", () => WorkletsApp);
 AppRegistry.runApplication("Worklets", { initialProps: {}, rootTag: 1 });

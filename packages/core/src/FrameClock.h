@@ -19,9 +19,9 @@ namespace react_native_linux {
  * Either input draws only if the caller reports pending work (damage, active scroll physics, a pending animation
  * frame or worklet job; a JS timer is not one, because what it changes arrives as damage): an idle occluded window must
  * not spin the GPU just because nothing sends it a callback, and an idle visible window must not present an unchanged
- * picture on every callback (#703). A callback still draws for two frames after the work runs out, so every swapchain
- * image takes the last change while the window is busy instead of on the first frame that answers the next input. A
- * skipped callback is what stops the presents, because only a draw re-arms `wl_surface.frame`; the loop then keeps
+ * picture on every callback (#703). A callback still draws for two frames after the work runs out, so a change that
+ * follows closely is met by a callback and not by the slower fallback; such a draw commits without a buffer. A
+ * skipped callback is what stops the ticks, because only a draw re-arms `wl_surface.frame`; the loop then keeps
  * polling on the fallback timeout, which is where the first pending work wakes it. Either way the reported delta is
  * wall-clock time since the last tick that actually drew, so an animation driven only by the fallback advances at the
  * right rate instead of stalling or jumping when it resumes. The first callback to arrive after one or more
@@ -40,8 +40,8 @@ public:
     };
 
     /**
-     * The callbacks that still draw once the work runs out: enough for a triple-buffered swapchain's other two images
-     * to take the last change, so the frame that answers the next input repaints only what that input changed.
+     * The callbacks that still draw once the work runs out, so a change that follows within two frames is met by a
+     * callback.
      */
     static constexpr uint32_t kSettleCallbacks = 2;
 

@@ -3,9 +3,12 @@
   "bundle": "raf-idle.js",
   "ready": "raf-idle: committed surface 1",
   "frames": 240,
-  "frameBudget": { "p95Ms": 17.5, "minFrames": 60 },
+  "frameBudget": { "maxJournalledFrames": 4 },
+  "env": { "VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation", "VK_LOADER_DEBUG": "layer" },
   "steps": ["sleep 500"],
+  "reject": ["Validation Error"],
   "expect": [
+    "Insert instance layer \"VK_LAYER_KHRONOS_validation\"",
     "raf-idle: committed surface 1",
     "raf-idle: tick 30",
     "raf-idle: tick 60",

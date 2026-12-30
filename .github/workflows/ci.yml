@@ -833,6 +833,7 @@ jobs:
             ninja-build \
             pkg-config \
             python3 \
+            vulkan-validationlayers \
             wayland-protocols \
             weston
           clang-18 --version

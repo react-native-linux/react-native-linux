@@ -359,6 +359,12 @@ void WaylandWindow::requestPresentationFeedback() {
     hasSkippedFrame_ = false;
 }
 
+void WaylandWindow::commitWithoutBuffer() {
+    requestFrameCallback();
+    hasSkippedFrame_ = true;
+    wl_surface_commit(surface_);
+}
+
 bool WaylandWindow::isPresentationSupported() const noexcept { return presentation_ != nullptr; }
 
 std::vector<WaylandWindow::PresentationEvent> WaylandWindow::takePresentationEvents() {

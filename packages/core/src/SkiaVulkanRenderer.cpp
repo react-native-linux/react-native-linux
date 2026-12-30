@@ -232,11 +232,6 @@ RetainedGpuResources SkiaVulkanRenderer::purgeAndMeasureRetainedResources() {
 
     retained.swapchainImages = images_.size();
     retained.semaphoreCount = ownedSemaphores_;
-    for (const Backbuffer& backbuffer : backbuffers_) {
-        if (backbuffer.idleAcquireSemaphore != VK_NULL_HANDLE) {
-            --retained.semaphoreCount;
-        }
-    }
 
     return retained;
 }
@@ -277,16 +272,17 @@ bool SkiaVulkanRenderer::drawFrame(WaylandWindow& window, const SceneDamage& fra
         return false;
     }
 
+    // An image that owes nothing was painted after the last change, so the picture on screen is current and the frame
+    // needs no buffer. The other images keep what they owe until one of them is presented again.
+    if (pendingCapturePath_.empty() && debugInjectedAcquireResults_.empty() &&
+        std::ranges::any_of(imageDamage_, &SceneDamage::empty)) {
+        window.commitWithoutBuffer();
+
+        return true;
+    }
+
     currentBackbufferIndex_ = (currentBackbufferIndex_ + 1) % backbuffers_.size();
     Backbuffer& backbuffer = backbuffers_[currentBackbufferIndex_];
-
-    // An idle frame owns its acquire semaphore instead of handing it to Skia, and a semaphore with a pending wait
-    // cannot be destroyed. Coming back round to this backbuffer is the same retirement guarantee that lets its
-    // render semaphore be reused, so it is also when the previous acquire semaphore can go.
-    if (backbuffer.idleAcquireSemaphore != VK_NULL_HANDLE) {
-        destroySemaphore(backbuffer.idleAcquireSemaphore);
-        backbuffer.idleAcquireSemaphore = VK_NULL_HANDLE;
-    }
 
     const VkSemaphore acquireSemaphore = createSemaphore();
 
@@ -327,34 +323,25 @@ bool SkiaVulkanRenderer::drawFrame(WaylandWindow& window, const SceneDamage& fra
 
     SceneDamage& imageDamage = imageDamage_[backbuffer.imageIndex];
 
-    // An empty list means this image already holds the current scene, so the frame costs one present and no
-    // drawing at all. A pending capture is the one reason to draw anyway: it makes the screenshot come from a
-    // full repaint through the ordinary path, which is also what orders the readback after real submitted work.
-    const bool isIdleFrame = imageDamage.empty() && pendingCapturePath_.empty();
+    SkSurface* imageSurface = imageSurfaces_[backbuffer.imageIndex].get();
+    GrBackendSemaphore acquiredSemaphore = GrBackendSemaphores::MakeVk(acquireSemaphore);
 
-    if (isIdleFrame) {
-        submitIdleFrame(acquireSemaphore, backbuffer);
-    } else {
-        SkSurface* imageSurface = imageSurfaces_[backbuffer.imageIndex].get();
-        GrBackendSemaphore acquiredSemaphore = GrBackendSemaphores::MakeVk(acquireSemaphore);
-
-        if (imageSurface->wait(1, &acquiredSemaphore)) {
-            --ownedSemaphores_;
-        }
-        paint(*imageSurface->getCanvas(), swapchainSize_, imageDamage);
-        imageDamage.clear();
-
-        GrBackendSemaphore renderedSemaphore = GrBackendSemaphores::MakeVk(backbuffer.renderSemaphore);
-        GrFlushInfo flushInfo;
-        flushInfo.fNumSemaphores = 1;
-        flushInfo.fSignalSemaphores = &renderedSemaphore;
-
-        const skgpu::MutableTextureState presentState =
-            skgpu::MutableTextureStates::MakeVulkan(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, queueFamilyIndex_);
-
-        directContext_->flush(imageSurface, flushInfo, &presentState);
-        directContext_->submit();
+    if (imageSurface->wait(1, &acquiredSemaphore)) {
+        --ownedSemaphores_;
     }
+    paint(*imageSurface->getCanvas(), swapchainSize_, imageDamage);
+    imageDamage.clear();
+
+    GrBackendSemaphore renderedSemaphore = GrBackendSemaphores::MakeVk(backbuffer.renderSemaphore);
+    GrFlushInfo flushInfo;
+    flushInfo.fNumSemaphores = 1;
+    flushInfo.fSignalSemaphores = &renderedSemaphore;
+
+    const skgpu::MutableTextureState presentState =
+        skgpu::MutableTextureStates::MakeVulkan(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, queueFamilyIndex_);
+
+    directContext_->flush(imageSurface, flushInfo, &presentState);
+    directContext_->submit();
 
     // The image is in VK_IMAGE_LAYOUT_PRESENT_SRC_KHR and still owned by this process until the present request
     // below hands it to the compositor, which makes this the only correct point to read it back.
@@ -906,32 +893,9 @@ void SkiaVulkanRenderer::destroyBackbuffers() noexcept {
         if (backbuffer.renderSemaphore != VK_NULL_HANDLE) {
             destroySemaphore(backbuffer.renderSemaphore);
         }
-
-        if (backbuffer.idleAcquireSemaphore != VK_NULL_HANDLE) {
-            destroySemaphore(backbuffer.idleAcquireSemaphore);
-        }
     }
 
     backbuffers_.clear();
-}
-
-void SkiaVulkanRenderer::submitIdleFrame(VkSemaphore acquireSemaphore, Backbuffer& backbuffer) {
-    const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-    const VkSubmitInfo submitInfo{
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .pNext = nullptr,
-        .waitSemaphoreCount = 1,
-        .pWaitSemaphores = &acquireSemaphore,
-        .pWaitDstStageMask = &waitStage,
-        .commandBufferCount = 0,
-        .pCommandBuffers = nullptr,
-        .signalSemaphoreCount = 1,
-        .pSignalSemaphores = &backbuffer.renderSemaphore,
-    };
-
-    checkVulkanResult(vkQueueSubmit(queue_, 1, &submitInfo, VK_NULL_HANDLE), "vkQueueSubmit");
-
-    backbuffer.idleAcquireSemaphore = acquireSemaphore;
 }
 
 uint32_t SkiaVulkanRenderer::findHostVisibleMemoryType(uint32_t acceptedMemoryTypes) const {

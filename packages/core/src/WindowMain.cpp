@@ -1706,12 +1706,14 @@ int main(int argc, char** argv) {
                         // The scene and the damage that describes it have to come out of the mounting manager
                         // together, under one lock: a transaction landing between them would leave damage this scene
                         // cannot satisfy.
-                        const react_native_linux::SceneFrame frame = session->takeFrame();
+                        const react_native_linux::SceneFrame frame = session->takeFrame(frameTime);
 
-                        // A chrome change — activation, a resize, the mode itself — repaints everything rather than
-                        // being expressed as another damage rectangle: it happens once per user gesture, and an
-                        // empty damage list is already this renderer's word for a full repaint.
-                        react_native_linux::SceneDamage surfaceDamage;
+                        // A chrome change — activation, a resize, the mode itself — damages the whole surface: it
+                        // happens once per user gesture, and an empty damage list means nothing changed.
+                        react_native_linux::SceneDamage surfaceDamage{
+                            {.origin = {},
+                             .size = {.width = static_cast<facebook::react::Float>(window.bufferSize().width),
+                                      .height = static_cast<facebook::react::Float>(window.bufferSize().height)}}};
 
                         if (!chrome.isRepaintNeeded) {
                             surfaceDamage = frame.damage;

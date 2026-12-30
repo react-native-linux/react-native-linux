@@ -242,6 +242,12 @@ public:
      * not what keeps the window running. See *Frame timing* in docs/cpp-toolchain.md.
      */
     void requestPresentationFeedback();
+
+    /**
+     * Commits the surface with no new buffer, so the compositor keeps showing the last one and still answers the
+     * frame callback. Nothing is presented, so it asks for no feedback, and `FrameTiming` starts a new run.
+     */
+    void commitWithoutBuffer();
     bool isPresentationSupported() const noexcept;
 
     /**

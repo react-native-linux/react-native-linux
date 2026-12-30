@@ -174,14 +174,6 @@ void WindowSession::tickAnimations(std::chrono::steady_clock::time_point now) {
     // window gets — drives them too.
     reactHost_.dispatchAnimationFrames(now);
     fabricHost_->tickAnimations(now);
-
-    // The mutation an animation step produces lands here, after `recordFrameTick` has already read
-    // `hasPendingWork` for this frame and before `takeFrame` consumes the damage it produced, so without this the
-    // journal never sees the dirty edge of a natively driven animation: the step that lands the final value is
-    // charged to no interval at all. `recordDamage` is edge-only, so a frame that was already dirty coalesces.
-    if (hasPendingWork()) {
-        frameJournal_.recordDamage(toNanosecondsSinceEpoch(now));
-    }
 }
 
 void WindowSession::recordDrawOutcome(bool presented) {
@@ -194,10 +186,6 @@ void WindowSession::recordDrawOutcome(bool presented) {
 
 FrameClock::Tick WindowSession::recordFrameTick(FrameClock::Source source, std::chrono::steady_clock::time_point now) {
     const bool hasPending = hasPendingWork();
-
-    if (hasPending) {
-        frameJournal_.recordDamage(toNanosecondsSinceEpoch(now));
-    }
 
     if (source == FrameClock::Source::Callback) {
         return frameClock_.onFrameCallback(now, hasPending);
@@ -255,10 +243,15 @@ double WindowSession::takeFrameMilliseconds() {
     return elapsed;
 }
 
-SceneFrame WindowSession::takeFrame() {
+SceneFrame WindowSession::takeFrame(std::chrono::steady_clock::time_point now) {
     ZoneScopedN("take frame");
+    SceneFrame frame = fabricHost_->takeFrame();
 
-    return fabricHost_->takeFrame();
+    if (!frame.damage.empty()) {
+        frameJournal_.recordDamage(toNanosecondsSinceEpoch(now));
+    }
+
+    return frame;
 }
 
 void WindowSession::applyLayoutDirectionChange() {
