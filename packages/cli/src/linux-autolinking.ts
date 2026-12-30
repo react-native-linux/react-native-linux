@@ -4,7 +4,8 @@ import type {
   AutolinkingVerdict,
   NativeBuildDescriptor,
 } from "./linux-autolinking-types.ts";
-import { documentScanner } from "./linux-autolinking-types.ts";
+import { classifyNitro, validateNitro } from "./nitro-autolinking.ts";
+import { documentScanner, isRecord } from "./linux-autolinking-types.ts";
 import path from "node:path";
 
 const linuxPlatformName = "linux";
@@ -17,9 +18,6 @@ const nonPortableIncludes = [
   { include: "#import", pattern: /^\s*#\s*import\b/mu },
   { include: "an Apple framework header", pattern: /^\s*#\s*include\s*<(?:AppKit|Foundation|UIKit)\//mu },
 ];
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const readJsonObject = (request: AutolinkingRequest, filePath: string): Record<string, unknown> | null => {
   const contents = request.readFile(filePath);
@@ -64,51 +62,10 @@ const linkExplicitly = (dependency: AutolinkingDependency, linux: NativeBuildDes
   return linked("explicit", { cmakeListsPath, descriptor: linux, packageName: dependency.name });
 };
 
-const describeUnimplemented = (unimplemented: readonly string[], configPath: string): string => {
-  const names = unimplemented.join(", ");
-
-  return names === "" ? "" : `; no "all" implementation in ${configPath} for ${names}, which throw when created`;
-};
-
-const classifyNitro = (
-  packageName: string,
-  configPath: string,
-  config: Record<string, unknown>,
-): AutolinkingVerdict => {
-  const { autolinking: declared } = config;
-  const autolinking = isRecord(declared) ? declared : {};
-  const hybridObjectNames = Object.keys(autolinking).toSorted();
-  const isPortable = (name: string): boolean => {
-    const entry = autolinking[name];
-
-    return isRecord(entry) && "all" in entry;
-  };
-  const compiled = hybridObjectNames.filter((name) => isPortable(name));
-  const unimplemented = hybridObjectNames.filter((name) => !isPortable(name));
-
-  return {
-    compiled,
-    kind: "nitro",
-    message: `${packageName}: Nitro hybrid objects compiled: ${compiled.join(", ") || "none"}${describeUnimplemented(unimplemented, configPath)}`,
-    packageName,
-    unimplemented,
-  };
-};
-
 const lacksLinuxPlatform = ({ platforms }: Record<string, unknown>): boolean =>
   !Array.isArray(platforms) || !platforms.includes(linuxPlatformName);
 
-const classifyByConfigFile = (
-  request: AutolinkingRequest,
-  dependency: AutolinkingDependency,
-): AutolinkingVerdict | null => {
-  const nitroConfigPath = path.join(dependency.root, "nitro.json");
-  const nitroConfig = readJsonObject(request, nitroConfigPath);
-
-  if (nitroConfig !== null) {
-    return classifyNitro(dependency.name, nitroConfigPath, nitroConfig);
-  }
-
+const classifyExpo = (request: AutolinkingRequest, dependency: AutolinkingDependency): AutolinkingVerdict | null => {
   const expoConfigPath = path.join(dependency.root, "expo-module.config.json");
   const expoConfig = readJsonObject(request, expoConfigPath);
 
@@ -180,6 +137,44 @@ const classifyByPlatforms = (request: AutolinkingRequest, dependency: Autolinkin
   return linkByCxxFallback(request, { cmakeListsPath, descriptor: android, packageName: dependency.name });
 };
 
+const nitroRuntimeName = "react-native-nitro-modules";
+
+const classifyBuiltIn = (dependency: AutolinkingDependency): AutolinkingVerdict | null => {
+  if (dependency.name === documentScanner.packageName) {
+    return documentScanner;
+  }
+
+  const nitroRuntime = dependency.name === nitroRuntimeName;
+  if (dependency.name === "@op-engineering/op-sqlite" || nitroRuntime) {
+    return {
+      kind: "linked",
+      message: `${dependency.name}: Linux C++ core root set to ${dependency.root}`,
+      moduleHeaderName: null,
+      moduleName: null,
+      packageName: dependency.name,
+      root: dependency.root,
+      rule: nitroRuntime ? "nitro" : "op-sqlite",
+    };
+  }
+
+  return null;
+};
+
+const classifyByManifest = (request: AutolinkingRequest, dependency: AutolinkingDependency): AutolinkingVerdict => {
+  const config = readJsonObject(request, path.join(dependency.root, "nitro.json"));
+  const nitro = classifyNitro(request, dependency, config);
+
+  if (nitro !== null && config !== null) {
+    return nitro;
+  }
+  const fallback = classifyExpo(request, dependency) ?? classifyByPlatforms(request, dependency);
+
+  if (nitro === null || fallback.kind === "no-native-code") {
+    return nitro ?? fallback;
+  }
+  return { ...fallback, message: `${fallback.message}; ${nitro.message}` };
+};
+
 const classifyDependency = (request: AutolinkingRequest, dependency: AutolinkingDependency): AutolinkingVerdict => {
   if (request.optedOutDependencyNames.has(dependency.name)) {
     return {
@@ -192,26 +187,13 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
   const { linux = null } = dependency.platforms;
 
   if (linux !== null) {
+    if (dependency.name === nitroRuntimeName) {
+      throw new Error(`${dependency.name}: remove the platforms.linux descriptor to use the built-in Nitro rule`);
+    }
     return linkExplicitly(dependency, linux);
   }
 
-  if (dependency.name === documentScanner.packageName) {
-    return documentScanner;
-  }
-
-  if (dependency.name === "@op-engineering/op-sqlite" || dependency.name === "react-native-nitro-modules") {
-    return {
-      kind: "linked",
-      message: `${dependency.name}: Linux C++ core root set to ${dependency.root}`,
-      moduleHeaderName: null,
-      moduleName: null,
-      packageName: dependency.name,
-      root: dependency.root,
-      rule: dependency.name === "react-native-nitro-modules" ? "nitro" : "op-sqlite",
-    };
-  }
-
-  return classifyByConfigFile(request, dependency) ?? classifyByPlatforms(request, dependency);
+  return classifyBuiltIn(dependency) ?? classifyByManifest(request, dependency);
 };
 
 const descriptorKeys = [
@@ -278,20 +260,25 @@ const parseReactNativeConfig = (
   return { dependencies: dependencies.flatMap((entry) => toDependency(entry)), root: parsed["root"] };
 };
 
+const optsOut = (value: unknown): boolean =>
+  isRecord(value) && isRecord(value["platforms"]) && value["platforms"]["linux"] === null;
+
 /** The names an application opts out with `dependencies: { name: { platforms: { linux: null } } }`. */
 const readOptedOutDependencyNames = (applicationConfig: unknown): ReadonlySet<string> => {
   const dependencies =
     isRecord(applicationConfig) && isRecord(applicationConfig["dependencies"]) ? applicationConfig["dependencies"] : {};
-  const optsOut = (value: unknown): boolean =>
-    isRecord(value) && isRecord(value["platforms"]) && value["platforms"]["linux"] === null;
 
   return new Set(Object.keys(dependencies).filter((name) => optsOut(dependencies[name])));
 };
 
 /** #146: one verdict per dependency (docs/research/ecosystem-compatibility.md §4.1), with opt-out first. */
-const discoverLinuxAutolinking = (request: AutolinkingRequest): readonly AutolinkingVerdict[] =>
-  request.dependencies
+const discoverLinuxAutolinking = (request: AutolinkingRequest): readonly AutolinkingVerdict[] => {
+  const verdicts = request.dependencies
     .toSorted((left, right) => left.name.localeCompare(right.name))
     .map((dependency) => classifyDependency(request, dependency));
+
+  validateNitro(verdicts);
+  return verdicts;
+};
 
 export { discoverLinuxAutolinking, parseReactNativeConfig, readOptedOutDependencyNames };

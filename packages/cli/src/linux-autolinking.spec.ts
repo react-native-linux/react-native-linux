@@ -31,7 +31,7 @@ const cppLibrary: AutolinkingDependency = {
 const listCppSources =
   (files: Readonly<Record<string, string>>) =>
   (directoryPath: string): readonly string[] =>
-    Object.keys(files).filter((filePath) => filePath.startsWith(`${directoryPath}/`) && filePath.endsWith(".cpp"));
+    Object.keys(files).filter((filePath) => filePath.startsWith(`${directoryPath}/`) && /\.[ch]pp$/u.test(filePath));
 
 const discover = (
   dependencies: readonly AutolinkingDependency[],
@@ -170,31 +170,30 @@ describe("discoverLinuxAutolinking, an explicit platforms.linux descriptor", () 
 });
 
 describe("discoverLinuxAutolinking, Nitro", () => {
-  it("compiles every hybrid object with an all implementation and names the rest", () => {
-    const autolinking = {
-      HybridBroken: "not an object",
-      HybridCamera: { android: { language: "kotlin" }, ios: { language: "swift" } },
-      HybridMath: { all: { language: "c++" } },
-    };
-    const files = { "/node_modules/nitro-lib/nitro.json": JSON.stringify({ autolinking }) };
+  const header = `${cppLibrary.root}/nitrogen/generated/shared/c++/HybridCameraSpec.hpp`;
+  const hybridFiles = { ...cppLibraryFiles, [header]: "virtual void capture() = 0;" };
+  const withExpo = { ...hybridFiles, [`${cppLibrary.root}/expo-module.config.json`]: "{}" };
+  const withJni = { ...hybridFiles, [cppLibrarySourcePath]: "#include <jni.h>" };
+  const spec = `${header} (1 pure virtual method)`;
+  const moduleFields = { cmakeListsPath: cppLibraryCMakeListsPath, moduleHeaderName: "CppLibraryImpl" };
 
-    expect(discoverOne(packageAt("nitro-lib"), files)).toStrictEqual({
-      compiled: ["HybridMath"],
-      kind: "nitro",
-      message:
-        'nitro-lib: Nitro hybrid objects compiled: HybridMath; no "all" implementation in /node_modules/nitro-lib/nitro.json for HybridBroken, HybridCamera, which throw when created',
-      packageName: "nitro-lib",
-      unimplemented: ["HybridBroken", "HybridCamera"],
-    });
+  it.each([
+    [{ ...moduleFields, rule: "cxx-fallback" }, hybridFiles, ["missing nitro.json", spec]],
+    [{ kind: "expo-module" }, withExpo, ["does not list linux", spec]],
+    [{ kind: "rejected" }, withJni, ["includes <jni.h>", "missing nitro.json"]],
+  ])("keeps %j alongside Nitro diagnostics without a manifest", (expected, files, [reason, detail]) => {
+    const verdict = discoverOne(cppLibrary, files);
+
+    expect(verdict).toMatchObject(expected);
+    expect(verdict?.message).toContain(reason);
+    expect(verdict?.message).toContain(detail);
   });
 
-  it("reads a nitro.json without an autolinking object as compiling nothing", () => {
-    const files = { "/node_modules/nitro-lib/nitro.json": "{}" };
+  it("prefers Nitro with a manifest even when Expo and Android descriptors exist", () => {
+    const verdict = discoverOne(cppLibrary, { ...withExpo, [`${cppLibrary.root}/nitro.json`]: "{}" });
 
-    expect(discoverOne(packageAt("nitro-lib"), files)).toMatchObject({
-      message: "nitro-lib: Nitro hybrid objects compiled: none",
-      unimplemented: [],
-    });
+    expect(verdict).toMatchObject({ kind: "nitro" });
+    expect(verdict?.message).toContain("no registrations in nitro.json");
   });
 
   it("fails loudly, naming the file, when a config is not a JSON object", () => {

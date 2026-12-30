@@ -24,6 +24,15 @@ interface AutolinkingRequest {
   readonly readFile: (filePath: string) => string | null;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+interface NitroHybrid {
+  readonly className: string;
+  readonly header: string;
+  readonly name: string;
+}
+
 interface LinkedLibrary {
   readonly cmakeListsPath: string;
   readonly moduleHeaderName: string | null;
@@ -40,7 +49,7 @@ const documentScanner = {
 } as const;
 
 type AutolinkingVerdict =
-  | typeof documentScanner
+  | (Omit<typeof documentScanner, "message"> & VerdictMessage)
   | ({ readonly kind: "linked"; readonly rule: "cxx-fallback" | "explicit" } & LinkedLibrary & VerdictMessage)
   | ({
       readonly kind: "linked";
@@ -50,11 +59,14 @@ type AutolinkingVerdict =
       readonly rule: "nitro" | "op-sqlite";
     } & VerdictMessage)
   | ({
-      readonly compiled: readonly string[];
-      readonly kind: "nitro";
-      readonly unimplemented: readonly string[];
+      readonly hybrids: readonly [NitroHybrid, ...NitroHybrid[]];
+      readonly kind: "linked";
+      readonly moduleHeaderName: null;
+      readonly moduleName: null;
+      readonly root: string;
+      readonly rule: "nitro-hybrids";
     } & VerdictMessage)
-  | ({ readonly kind: "expo-module" | "no-native-code" | "opted-out" | "rejected" } & VerdictMessage);
+  | ({ readonly kind: "expo-module" | "nitro" | "no-native-code" | "opted-out" | "rejected" } & VerdictMessage);
 
 interface VerdictMessage {
   readonly message: string;
@@ -84,6 +96,7 @@ export type {
   AutolinkingRequest,
   AutolinkingVerdict,
   NativeBuildDescriptor,
+  NitroHybrid,
 };
 
-export { documentScanner };
+export { documentScanner, isRecord };

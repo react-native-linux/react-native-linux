@@ -43,8 +43,11 @@ The [port guide](../ecosystem/linux-support-contract.md) explains the proof and 
   the installed package's C++ against system SQLite with a compatibility header and a TurboModule that installs
   its JSI proxy. The app enables this build by linking the package.
   [Nitro #152](https://github.com/react-native-linux/react-native-linux/issues/152) builds the 0.37.2 runtime
-  from the installed package's C++ when an app links it. Discovery classifies hybrid objects in `nitro.json`,
-  and [automatic registration](https://github.com/react-native-linux/react-native-linux/issues/153) is pending.
+  from the installed package's C++ when an app links it. [Nitro autolinking #153](https://github.com/react-native-linux/react-native-linux/issues/153)
+  registers T3 Code's unmodified `T3Highlights` hybrid from `nitro.json`. Each library keeps its shared Nitrogen
+  and `cpp/` include paths private, with the implementation header in `cpp/`. Autolinking skips `.c` files
+  and vendored source trees. Apps using `T3Highlights` must link the lexer separately, as the
+  [harness does](../../packages/test-harness/modules/t3-highlights/linux/CMakeLists.txt).
 - [Native-stack header #891](https://github.com/react-native-linux/react-native-linux/issues/891) proposes resolving
   React Navigation's `NativeStackView.native` to the published generic sibling on Linux, using its own
   JavaScript view and header.

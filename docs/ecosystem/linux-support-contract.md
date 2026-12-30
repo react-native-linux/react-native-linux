@@ -29,6 +29,19 @@ Compile new library-specific native code only when an application links the libr
   an explicit `platforms.linux` build and can fall back to Android's `cxxModuleCMakeListsPath` for portable
   C++. The fallback screens for obvious nonportable includes, such as JNI and Apple frameworks.
   [Discovery rules](../../packages/cli/src/linux-autolinking.ts)
+- **Nitro hybrids.** Link `react-native-nitro-modules` through the built-in runtime rule. Discovery rejects an
+  explicit Linux descriptor for the runtime. In `nitro.json`, `autolinking.<name>.all` declares an implementation
+  shared by Android and iOS. It does not establish Linux support. For `language: "c++"`, Linux uses `cxxNamespace`
+  to qualify `implementationClassName` and expects a public default constructor in `cpp/<implementationClassName>.hpp`.
+  Discovery skips the whole library if any implementation header is missing. Objects implemented only in
+  Swift or Kotlin do not block C++ registration.
+  [The generator](../../packages/cli/src/nitro-cmake.ts) infers the Nitrogen layout and builds only direct
+  `*.cpp` files in `nitrogen/generated/shared/c++/` and `cpp/`. Both include paths are private to the library.
+  Supply a separate target for `.c` files and vendored sources. For example, apps using `T3Highlights` need an
+  explicit [lexer target](../../packages/test-harness/modules/t3-highlights/linux/CMakeLists.txt) alongside
+  the hybrid. Missing external headers (`react-native-mmkv` until #154), a platform `#error`
+  (`react-native-fast-tflite`), or an Android entry file in `cpp/` can require a Linux descriptor or an app
+  opt-out with `platforms.linux: null`.
 - **Fabric components.** Keep shared descriptors, shadow nodes and props in
   `common/cpp/react/renderer/components/<codegenConfig.name>/`. Component codegen runs independently of the
   native library verdict. A registered layout-only component with `ViewProps` can mount as a View, as in the
@@ -122,8 +135,8 @@ The [matrix test](../../packages/cli/src/ecosystem-matrix.spec.ts) checks that t
 Order open work by the pinned app's dependency graph.
 
 1. Complete shared unblockers first. The [Nitro 0.37.2 runtime](https://github.com/react-native-linux/react-native-linux/issues/152)
-   works on Linux. T3 Code's highlights workaround still needs
-   [hybrid object registration](https://github.com/react-native-linux/react-native-linux/issues/153) before it can be removed.
+   and [hybrid object registration](https://github.com/react-native-linux/react-native-linux/issues/153)
+   now run T3 Code's [tokenization probe](../../packages/test-harness/test-bundles/t3-highlights.js).
 2. Finish the paired workspace's
    [navigation header](https://github.com/react-native-linux/react-native-linux/issues/891),
    [SVG icon coverage](https://github.com/react-native-linux/react-native-linux/issues/167) and
@@ -132,5 +145,7 @@ Order open work by the pinned app's dependency graph.
    [attachments](https://github.com/react-native-linux/react-native-linux/issues/650).
 
 Suuudokuuu's [op-sqlite port](https://github.com/react-native-linux/react-native-linux/pull/905) landed independently.
+The [Suuudokuuu 2.18.1 replay](../../packages/cli/src/flagship-autolinking.spec.ts) records Unistyles 3.3.0.
+The game at `0784f99a5c94` uses 3.8.1. Both releases ship shared specs without `nitro.json`.
 See the [T3 Code dependency order and fixture](../research/t3code-linux.md#3-dependency-order) and the
 [ecosystem survey](../research/ecosystem-compatibility.md).

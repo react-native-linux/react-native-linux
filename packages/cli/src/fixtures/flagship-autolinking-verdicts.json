@@ -63,8 +63,8 @@
     "packageName": "react-native-svg"
   },
   {
-    "kind": "no-native-code",
-    "message": "react-native-unistyles: no native code for Linux; nothing to link",
+    "kind": "nitro",
+    "message": "react-native-unistyles: missing nitro.json; no C++ \"all\" implementation for NativePlatform: /flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++/HybridNativePlatformSpec.hpp (18 pure virtual methods); no C++ \"all\" implementation for UnistylesNavigationBar: /flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++/HybridUnistylesNavigationBarSpec.hpp (3 pure virtual methods); no C++ \"all\" implementation for UnistylesRuntime: /flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++/HybridUnistylesRuntimeSpec.hpp (19 pure virtual methods); no C++ \"all\" implementation for UnistylesShadowRegistry: /flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++/HybridUnistylesShadowRegistrySpec.hpp (0 pure virtual methods); no C++ \"all\" implementation for UnistylesStatusBar: /flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++/HybridUnistylesStatusBarSpec.hpp (3 pure virtual methods); no C++ \"all\" implementation for UnistylesStyleSheet: /flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++/HybridUnistylesStyleSheetSpec.hpp (2 pure virtual methods)",
     "packageName": "react-native-unistyles"
   },
   {

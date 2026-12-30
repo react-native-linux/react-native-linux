@@ -27,7 +27,6 @@ const desktopProfile: Readonly<Record<string, string>> = {
   "expo-observe": path.join(profileDirectory, "expo-observe.ts"),
   "expo-sensors": path.join(profileDirectory, "expo-sensors.ts"),
   "expo-updates": path.join(profileDirectory, "expo-updates.ts"),
-  "react-native-nitro-modules": path.join(profileDirectory, "react-native-nitro-modules.ts"),
 };
 
 /** This platform's resolver chain ahead of the application's own resolver, uniwind's in T3 Code. */
