@@ -833,13 +833,26 @@ target_link_libraries(rnl_textinput
 set(RNL_WORKLETS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../node_modules/react-native-worklets)
 set(RNL_NITRO_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/nitro/include")
 
-function(rnl_stage_nitro_headers cpp)
+function(rnl_add_nitro cpp)
     file(GLOB headers CONFIGURE_DEPENDS "${cpp}/core/*/*.hpp" "${cpp}/threading/*.hpp")
     file(MAKE_DIRECTORY "${RNL_NITRO_INCLUDE}/NitroModules")
     foreach(header IN LISTS headers)
         get_filename_component(name "${header}" NAME)
         file(CREATE_LINK "${header}" "${RNL_NITRO_INCLUDE}/NitroModules/${name}" SYMBOLIC)
     endforeach()
+    file(GLOB RNL_NITRO_SOURCES CONFIGURE_DEPENDS "${cpp}/core/*/*.cpp")
+    if(NOT RNL_NITRO_SOURCES)
+        message(FATAL_ERROR "No Nitro core sources found in ${cpp}. Use react-native-nitro-modules 0.37.2 "
+            "or opt out with platforms.linux = null in react-native.config.js.")
+    endif()
+    add_library(NitroModules OBJECT ${RNL_NITRO_SOURCES})
+    # https://unpkg.com/react-native-nitro-modules@0.37.2/cpp/core/utils/NitroTypeInfo.cpp omits <unordered_map>.
+    set_source_files_properties("${cpp}/core/utils/NitroTypeInfo.cpp" PROPERTIES
+        COMPILE_OPTIONS "-include;unordered_map")
+    target_include_directories(NitroModules PUBLIC "${RNL_NITRO_INCLUDE}" PRIVATE "${RNL_NITRO_INCLUDE}/NitroModules")
+    target_compile_definitions(NitroModules PUBLIC $<$<CONFIG:Debug>:NITRO_DEBUG>)
+    target_compile_options(NitroModules PUBLIC -fexceptions -frtti)
+    target_link_libraries(NitroModules PUBLIC jsi callinvoker)
 endfunction()
 
 function(rnl_add_text_input_protocol)
@@ -1645,24 +1658,23 @@ if(RNL_AUTOLINKING_CMAKE)
 endif()
 
 if(RNL_NITRO_ROOT)
-    set(RNL_NITRO_CPP "${RNL_NITRO_ROOT}/cpp")
-    file(GLOB RNL_NITRO_SOURCES CONFIGURE_DEPENDS "${RNL_NITRO_CPP}/core/*/*.cpp")
-    if(NOT RNL_NITRO_SOURCES)
-        message(FATAL_ERROR "No Nitro core sources found in ${RNL_NITRO_ROOT}. Use react-native-nitro-modules 0.37.2 "
-            "or opt out with platforms.linux = null in react-native.config.js.")
-    endif()
-    rnl_stage_nitro_headers("${RNL_NITRO_CPP}")
-    add_library(NitroModules OBJECT ${RNL_NITRO_SOURCES})
-    # https://unpkg.com/react-native-nitro-modules@0.37.2/cpp/core/utils/NitroTypeInfo.cpp omits <unordered_map>.
-    set_source_files_properties("${RNL_NITRO_CPP}/core/utils/NitroTypeInfo.cpp" PROPERTIES
-        COMPILE_OPTIONS "-include;unordered_map")
-    target_include_directories(NitroModules PUBLIC "${RNL_NITRO_INCLUDE}" PRIVATE "${RNL_NITRO_INCLUDE}/NitroModules")
-    target_compile_definitions(NitroModules PUBLIC $<$<CONFIG:Debug>:NITRO_DEBUG>)
-    target_compile_options(NitroModules PUBLIC -fexceptions -frtti)
-    target_link_libraries(NitroModules PUBLIC jsi callinvoker)
+    rnl_add_nitro("${RNL_NITRO_ROOT}/cpp")
     target_sources(rnl_react_core PRIVATE src/NitroPlatform.cpp)
     target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_NITRO)
     target_link_libraries(rnl_react_core PRIVATE NitroModules)
+endif()
+
+if(RNL_UNISTYLES_ROOT)
+    set(RNL_UNISTYLES_CXX "${RNL_UNISTYLES_ROOT}/cxx")
+    set(RNL_UNISTYLES_SHARED "${RNL_UNISTYLES_ROOT}/nitrogen/generated/shared/c++")
+    file(GLOB RNL_UNISTYLES_SOURCES CONFIGURE_DEPENDS "${RNL_UNISTYLES_CXX}/*/*.cpp" "${RNL_UNISTYLES_SHARED}/*.cpp")
+    add_library(rnl_unistyles OBJECT ${RNL_UNISTYLES_SOURCES} src/unistyles/Unistyles.cpp)
+    target_include_directories(rnl_unistyles PRIVATE src/unistyles src "${RNL_UNISTYLES_SHARED}"
+        "${RNL_UNISTYLES_CXX}/common" "${RNL_UNISTYLES_CXX}/converters" "${RNL_UNISTYLES_CXX}/core"
+        "${RNL_UNISTYLES_CXX}/hybridObjects" "${RNL_UNISTYLES_CXX}/parser" "${RNL_UNISTYLES_CXX}/shadowTree")
+    target_link_libraries(rnl_unistyles PRIVATE NitroModules rnl_jsidynamic ${RNL_REACT_COMMON_TARGETS})
+    target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_UNISTYLES)
+    target_link_libraries(rnl_react_core PRIVATE rnl_unistyles)
 endif()
 
 if(RNL_OP_SQLITE_ROOT)

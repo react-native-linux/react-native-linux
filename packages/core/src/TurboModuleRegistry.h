@@ -46,6 +46,7 @@ class OpSQLiteModule;
 class SQLiteDatabases;
 struct FileSharing;
 class SecureStore;
+class UnistylesHost;
 class WebGPUModule;
 
 /**
@@ -203,6 +204,7 @@ private:
     std::unique_ptr<ExpoNotifications> expoNotifications_;
     std::unique_ptr<FileSharing> fileSharing_;
     std::shared_ptr<I18nModel> i18nModel_;
+    std::shared_ptr<UnistylesHost> unistyles_;
     std::shared_ptr<std::string> bundleUrl_;
     std::shared_ptr<std::string> assetsDirectory_;
     std::shared_ptr<LinuxWorkletsModule> workletsModule_;

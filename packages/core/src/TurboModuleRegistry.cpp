@@ -27,6 +27,7 @@
 #include "SafeArea.h"
 #include "SerialWorker.h"
 #include "WorkletsModule.h"
+#include "unistyles/UnistylesHost.h"
 
 #ifdef RNL_ENABLE_NITRO
 #include "LinuxUIScheduler.h"
@@ -543,8 +544,9 @@ private:
 class LinuxI18nManagerModule final : public facebook::react::NativeI18nManagerCxxSpec<LinuxI18nManagerModule> {
 public:
     LinuxI18nManagerModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
-                           std::shared_ptr<I18nModel> i18nModel)
-        : NativeI18nManagerCxxSpec(std::move(jsInvoker)), i18nModel_(std::move(i18nModel)) {}
+                           std::shared_ptr<I18nModel> i18nModel, std::weak_ptr<UnistylesHost> unistyles)
+        : NativeI18nManagerCxxSpec(std::move(jsInvoker)), i18nModel_(std::move(i18nModel)),
+          unistyles_(std::move(unistyles)) {}
 
     facebook::jsi::Object getConstants(facebook::jsi::Runtime& runtime) {
         facebook::jsi::Object constants(runtime);
@@ -557,16 +559,29 @@ public:
         return constants;
     }
 
-    void allowRTL(facebook::jsi::Runtime& /*runtime*/, bool isAllowed) { i18nModel_->allowRightToLeft(isAllowed); }
+    void allowRTL(facebook::jsi::Runtime&, bool isAllowed) { updateDirection(&I18nModel::allowRightToLeft, isAllowed); }
 
-    void forceRTL(facebook::jsi::Runtime& /*runtime*/, bool isForced) { i18nModel_->forceRightToLeft(isForced); }
+    void forceRTL(facebook::jsi::Runtime&, bool isForced) { updateDirection(&I18nModel::forceRightToLeft, isForced); }
 
     void swapLeftAndRightInRTL(facebook::jsi::Runtime& /*runtime*/, bool isSwapped) {
         i18nModel_->swapLeftAndRightInRightToLeft(isSwapped);
     }
 
 private:
+    void updateDirection(auto setter, bool value) {
+#ifdef RNL_ENABLE_UNISTYLES
+        const bool previous = i18nModel_->isRightToLeft();
+#endif
+        std::invoke(setter, *i18nModel_, value);
+#ifdef RNL_ENABLE_UNISTYLES
+        if (auto host = unistyles_.lock(); host && previous != i18nModel_->isRightToLeft()) {
+            host->directionChanged();
+        }
+#endif
+    }
+
     std::shared_ptr<I18nModel> i18nModel_;
+    std::weak_ptr<UnistylesHost> unistyles_;
 };
 
 /**
@@ -1329,8 +1344,14 @@ TurboModuleRegistry::TurboModuleRegistry(
       workletsModule_(std::make_shared<LinuxWorkletsModule>(jsInvoker)),
       reanimatedModule_(std::make_shared<LinuxReanimatedModule>(jsInvoker, workletsModule_)),
       reloadRequested_(std::make_shared<std::atomic<bool>>(false)) {
-    appearanceModel_->setChangeListener([appearanceModule = appearanceModule_.get()](ColorScheme colorScheme) {
-        appearanceModule->emitAppearanceChange(colorScheme);
+#ifdef RNL_ENABLE_UNISTYLES
+    unistyles_ = std::make_shared<UnistylesHost>(jsInvoker, dimensionsSource_, appearanceModel_, i18nModel_);
+#endif
+    appearanceModel_->setChangeListener([this](ColorScheme colorScheme) {
+        appearanceModule_->emitAppearanceChange(colorScheme);
+#ifdef RNL_ENABLE_UNISTYLES
+        unistyles_->appearanceChanged();
+#endif
     });
     activationModel_->setChangeListener(
         [linkingModule = linkingModule_.get()](const std::string& url) { linkingModule->emitActivationUrl(url); });
@@ -1362,8 +1383,9 @@ TurboModuleRegistry::TurboModuleRegistry(
     moduleFactories_.emplace("ExpoSQLite", [jsInvoker, &databases = *sqliteDatabases_]() {
         return makeExpoSQLiteModule(jsInvoker, databases);
     });
-    moduleFactories_.emplace(LinuxI18nManagerModule::kModuleName, [jsInvoker, i18nModel = i18nModel_]() {
-        return std::make_shared<LinuxI18nManagerModule>(jsInvoker, i18nModel);
+    const std::weak_ptr unistyles = unistyles_;
+    moduleFactories_.emplace(LinuxI18nManagerModule::kModuleName, [jsInvoker, i18nModel = i18nModel_, unistyles]() {
+        return std::make_shared<LinuxI18nManagerModule>(jsInvoker, i18nModel, unistyles);
     });
     moduleFactories_.emplace(LinuxStatusBarManagerModule::kModuleName,
                              [jsInvoker]() { return std::make_shared<LinuxStatusBarManagerModule>(jsInvoker); });
@@ -1487,6 +1509,7 @@ TurboModuleRegistry::TurboModuleRegistry(
 }
 
 TurboModuleRegistry::~TurboModuleRegistry() noexcept {
+    unistyles_.reset();
 #ifdef RNL_ENABLE_NITRO
     bindNitroUIScheduler({});
     workletsModule_->uiScheduler()->discardPendingJobs();
@@ -1559,6 +1582,9 @@ void TurboModuleRegistry::publishPendingDimensions() {
 
     if (change.has_value()) {
         deviceInfoModule_->emitDimensionsChange(change.value());
+#ifdef RNL_ENABLE_UNISTYLES
+        unistyles_->dimensionsChanged();
+#endif
     }
 }
 

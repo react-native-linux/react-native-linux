@@ -3,6 +3,7 @@ import { TypeScriptParser } from "@react-native/codegen/lib/parsers/typescript/p
 import assert from "node:assert/strict";
 import path from "node:path";
 import { readCodegenConfig } from "@react-native-linux/cli/autolinking-cmake.ts";
+import { readNitroMethods } from "../../packages/cli/src/nitro-autolinking.ts";
 import { readSpecModules } from "../codegen-core/read-spec-modules.ts";
 
 const EMPTY = 0;
@@ -132,6 +133,41 @@ const readExpoMembers = (packageRoot: string, packageName: string, types: unknow
   });
 };
 
+const readNitroMembers = (directory: string): string[] =>
+  readdirSync(directory)
+    .filter((file) => /^Hybrid\w+Spec\.hpp$/u.test(file))
+    .flatMap((file) => {
+      const owner = path.basename(file, "Spec.hpp").slice("Hybrid".length);
+      const methods = readNitroMethods(readFileSync(path.join(directory, file), "utf8"));
+      return methods.map((method) => `${owner}.method.${method}`);
+    });
+
+const readRawNitroMembers = (directory: string): string[] =>
+  readdirSync(directory)
+    .filter((file) => file.endsWith(".h"))
+    .flatMap((file) => {
+      const source = readFileSync(path.join(directory, file), "utf8");
+      const [, owner] = /\bpublic\s+Hybrid(?<owner>\w+)Spec\b/u.exec(source) ?? [];
+      const calls = source.matchAll(/\bregisterRawHybridMethod\s*\(\s*(?:"(?<method>\w+)"\s*,)?/gu);
+      return Array.from(calls, ([, method]) => {
+        assert.ok(nonemptyText(owner) && nonemptyText(method), `${file}: unsupported raw Nitro registration`);
+        return `${owner}.method.${method}`;
+      });
+    });
+
+const readLibraryMembers = (packageRoot: string, packageName: string): string[] => {
+  if (packageName === "@op-engineering/op-sqlite") {
+    const file = path.join(packageRoot, "src/types.ts");
+    return [...sqliteTypeMembers(readTypes(file)), ...sqliteDirectCalls(path.join(packageRoot, "src"))];
+  }
+  return packageName === "react-native-unistyles"
+    ? [
+        ...readNitroMembers(path.join(packageRoot, "nitrogen/generated/shared/c++")),
+        ...readRawNitroMembers(path.join(packageRoot, "cxx/hybridObjects")),
+      ]
+    : [];
+};
+
 const declaredNames = (repositoryRoot: string, packageName: string, version: string): Set<string> => {
   const expo = packageName.startsWith("expo-");
   const packageRoot = path.join(
@@ -145,11 +181,7 @@ const declaredNames = (repositoryRoot: string, packageName: string, version: str
   const members = expo
     ? readExpoMembers(packageRoot, packageName, field(metadata, "types"))
     : readCodegenMembers(packageRoot, manifest);
-  if (packageName === "@op-engineering/op-sqlite") {
-    const file = path.join(packageRoot, "src/types.ts");
-    members.push(...sqliteTypeMembers(readTypes(file)), ...sqliteDirectCalls(path.join(packageRoot, "src")));
-  }
-  return new Set(members);
+  return new Set([...members, ...readLibraryMembers(packageRoot, packageName)]);
 };
 
 const checkNames = (declared: Set<string>, classified: readonly string[]): void => {

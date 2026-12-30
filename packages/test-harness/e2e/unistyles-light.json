@@ -1,0 +1,16 @@
+{
+  "name": "unistyles-light",
+  "bundle": "unistyles.tsx",
+  "harnessAutolinking": true,
+  "windowFlags": ["--no-decorations", "--inject-window-sequence", "{Drag:1280x720:1280x720:30}{767x699}"],
+  "ready": "unistyles: light #146862 767x699 sm button y=252 h=48",
+  "frames": 300,
+  "steps": ["sleep 300"],
+  "expect": [
+    "unistyles: board render 1",
+    "unistyles: light #146862 1280x720 xl button y=260 h=56",
+    "unistyles: light #146862 767x699 sm button y=252 h=48"
+  ],
+  "reject": ["unistyles: board render 2"],
+  "screenshot": { "golden": "unistyles-light.png", "maxDifferentPixels": 1 }
+}

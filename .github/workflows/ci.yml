@@ -512,6 +512,7 @@ jobs:
             "react-native-document-scanner-plugin": {"root": "$GITHUB_WORKSPACE/packages/test-harness/node_modules/react-native-document-scanner-plugin", "platforms": {}},
             "react-native-nitro-modules": {"root": "$nitro", "platforms": {}},
             "react-native-share": {"root": "$GITHUB_WORKSPACE/packages/test-harness/node_modules/react-native-share", "platforms": {}},
+            "react-native-unistyles": {"root": "$GITHUB_WORKSPACE/packages/test-harness/node_modules/react-native-unistyles", "platforms": {}},
             "react-native-safe-area-context": $safe_area_context, "react-native-svg": $svg,
             "react-native-screens": $screens, "t3-native-controls": {
             "root": "$t3_native_controls", "platforms": {"android": null, "ios": null, "linux": {

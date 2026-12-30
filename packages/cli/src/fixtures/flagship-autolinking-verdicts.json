@@ -63,9 +63,13 @@
     "packageName": "react-native-svg"
   },
   {
-    "kind": "nitro",
-    "message": "react-native-unistyles: missing nitro.json; no C++ \"all\" implementation for NativePlatform: /flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++/HybridNativePlatformSpec.hpp (18 pure virtual methods); no C++ \"all\" implementation for UnistylesNavigationBar: /flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++/HybridUnistylesNavigationBarSpec.hpp (3 pure virtual methods); no C++ \"all\" implementation for UnistylesRuntime: /flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++/HybridUnistylesRuntimeSpec.hpp (19 pure virtual methods); no C++ \"all\" implementation for UnistylesShadowRegistry: /flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++/HybridUnistylesShadowRegistrySpec.hpp (0 pure virtual methods); no C++ \"all\" implementation for UnistylesStatusBar: /flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++/HybridUnistylesStatusBarSpec.hpp (3 pure virtual methods); no C++ \"all\" implementation for UnistylesStyleSheet: /flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++/HybridUnistylesStyleSheetSpec.hpp (2 pure virtual methods)",
-    "packageName": "react-native-unistyles"
+    "kind": "linked",
+    "message": "react-native-unistyles: Linux C++ core root set to /flagship/node_modules/react-native-unistyles. Linux supports 3.8.1. For incompatible versions, set platforms.linux: null.",
+    "moduleHeaderName": null,
+    "moduleName": null,
+    "packageName": "react-native-unistyles",
+    "root": "/flagship/node_modules/react-native-unistyles",
+    "rule": "unistyles"
   },
   {
     "kind": "no-native-code",

@@ -4,22 +4,7 @@ import path from "node:path";
 import { readFileSync } from "node:fs";
 
 const snapshotIndentation = 2;
-const unistylesShared = "/flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++";
-const recordedUnistylesMethodCounts = {
-  NativePlatform: 18,
-  UnistylesNavigationBar: 3,
-  UnistylesRuntime: 19,
-  UnistylesShadowRegistry: 0,
-  UnistylesStatusBar: 3,
-  UnistylesStyleSheet: 2,
-};
 const files: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(
-    Object.entries(recordedUnistylesMethodCounts).map(([name, length]) => [
-      `${unistylesShared}/Hybrid${name}Spec.hpp`,
-      Array.from({ length }, (_unused, index) => `virtual void method${index}() = 0;`).join("\n"),
-    ]),
-  ),
   "/flagship/node_modules/expo/expo-module.config.json":
     '{\n  "platforms": ["apple", "android"],\n  "apple": {\n    "modules": ["ExpoFetchModule"],\n    "podspecPath": "Expo.podspec"\n  },\n  "android": {\n    "modules": ["expo.modules.fetch.ExpoFetchModule"]\n  }\n}\n',
 };

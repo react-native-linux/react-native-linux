@@ -1029,5 +1029,131 @@
         "issue": "#170"
       }
     ]
+  },
+  "react-native-unistyles": {
+    "version": "3.8.1",
+    "entries": [
+      {
+        "owners": ["NativePlatform"],
+        "members": [
+          "method.getColorScheme",
+          "method.getFontScale",
+          "method.getInsets",
+          "method.getMiniRuntime",
+          "method.getNavigationBarDimensions",
+          "method.getOrientation",
+          "method.getPixelRatio",
+          "method.getPrefersRtlDirection",
+          "method.getScreenDimensions",
+          "method.getStatusBarDimensions",
+          "method.registerPlatformListener",
+          "method.unregisterPlatformListeners"
+        ],
+        "state": "implemented",
+        "test": "packages/core/tests/UnistylesTest.cpp"
+      },
+      {
+        "owners": ["NativePlatform"],
+        "members": [
+          "method.registerImeListener",
+          "method.setImmersiveMode",
+          "method.setNavigationBarHidden",
+          "method.setRootViewBackgroundColor",
+          "method.setStatusBarHidden"
+        ],
+        "state": "not-implemented",
+        "issue": "#968"
+      },
+      {
+        "owners": ["UnistylesNavigationBar"],
+        "members": ["method.setHidden"],
+        "state": "not-implemented",
+        "issue": "#968"
+      },
+      {
+        "owners": ["UnistylesRuntime"],
+        "members": [
+          "method.createHybridNavigationBar",
+          "method.createHybridStatusBar",
+          "method.getBreakpoint",
+          "method.getBreakpoints",
+          "method.getColorScheme",
+          "method.getFontScale",
+          "method.getHasAdaptiveThemes",
+          "method.getInsets",
+          "method.getIsLandscape",
+          "method.getIsPortrait",
+          "method.getMiniRuntime",
+          "method.getOrientation",
+          "method.getPixelRatio",
+          "method.getRtl",
+          "method.getScreen",
+          "method.getTheme",
+          "method.getThemeName",
+          "method.setAdaptiveThemes",
+          "method.setTheme",
+          "method.updateTheme"
+        ],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/UnistylesTest.cpp"
+      },
+      {
+        "owners": ["UnistylesRuntime"],
+        "members": ["method.nativeSetRootViewBackgroundColor", "method.setImmersiveModeNative"],
+        "state": "not-implemented",
+        "issue": "#968"
+      },
+      {
+        "owners": ["UnistylesNavigationBar", "UnistylesStatusBar"],
+        "members": ["method.getHeight", "method.getWidth"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/UnistylesTest.cpp"
+      },
+      {
+        "owners": ["NativePlatform", "UnistylesRuntime"],
+        "members": ["method.getContentSizeCategory"],
+        "state": "deviating",
+        "reason": "Linux reports Default because the desktop exposes no mobile content size category.",
+        "issue": "#968"
+      },
+      {
+        "owners": ["UnistylesShadowRegistry"],
+        "members": ["method.getScopedTheme", "method.setScopedTheme"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/UnistylesTest.cpp"
+      },
+      {
+        "owners": ["UnistylesShadowRegistry"],
+        "members": [
+          "method.flush",
+          "method.link",
+          "method.refreshReactNodes",
+          "method.suspend",
+          "method.takeCommittedInstanceHandles",
+          "method.unlink",
+          "method.verify"
+        ],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/UnistylesStressTest.cpp"
+      },
+      {
+        "owners": ["UnistylesStatusBar"],
+        "members": ["method.setHiddenNative"],
+        "state": "not-implemented",
+        "issue": "#968"
+      },
+      {
+        "owners": ["UnistylesStyleSheet"],
+        "members": [
+          "method.addChangeListener",
+          "method.configure",
+          "method.create",
+          "method.getHairlineWidth",
+          "method.init"
+        ],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/UnistylesTest.cpp"
+      }
+    ]
   }
 }

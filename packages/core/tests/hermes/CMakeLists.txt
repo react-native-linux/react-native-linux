@@ -190,6 +190,10 @@ if(TARGET NitroModules)
     target_link_libraries(rnl_core_hermes_tests PRIVATE NitroModules)
 endif()
 
+if(TARGET rnl_unistyles)
+    target_sources(rnl_core_hermes_tests PRIVATE UnistylesTest.cpp UnistylesStressTest.cpp)
+endif()
+
 if(RNL_WEBGPU_CPP)
     target_sources(rnl_core_hermes_tests PRIVATE WebGPUAsyncTest.cpp)
     set_source_files_properties(WebGPUAsyncTest.cpp PROPERTIES

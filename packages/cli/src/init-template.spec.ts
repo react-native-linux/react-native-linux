@@ -21,9 +21,24 @@ const readDependencyVersions = (filePath: string): Readonly<Record<string, unkno
   };
 };
 
+const readBabelPresets = (directory: string): unknown => {
+  const config = readJson(path.join(directory, ".babelrc"));
+
+  if (typeof config !== "object" || config === null || !("presets" in config)) {
+    throw new TypeError(`${directory}/.babelrc has no presets`);
+  }
+
+  return config.presets;
+};
+
 const templateConfig: unknown = createRequire(import.meta.url)(path.join(templateRoot, "template.config.js"));
 const appDirectory = path.join(templateRoot, "template");
+const harnessRoot = path.join(repositoryRoot, "packages", "test-harness");
 const appVersions = readDependencyVersions(path.join(appDirectory, "package.json"));
+
+it("shares the harness's Babel presets", () => {
+  expect(readBabelPresets(appDirectory)).toStrictEqual(readBabelPresets(harnessRoot));
+});
 
 describe("the init template", () => {
   it("names its placeholder and template directory the way the community CLI reads them", () => {
@@ -47,9 +62,7 @@ describe("the init template", () => {
   });
 
   it("pins every dependency the harness app also pins to the harness's own version", () => {
-    const harnessVersions = readDependencyVersions(
-      path.join(repositoryRoot, "packages", "test-harness", "package.json"),
-    );
+    const harnessVersions = readDependencyVersions(path.join(harnessRoot, "package.json"));
     const shared = Object.keys(appVersions).filter((name) => Object.hasOwn(harnessVersions, name));
 
     expect(shared.length).toBe(Object.keys(appVersions).length);
@@ -65,7 +78,10 @@ describe("the init template", () => {
     expect(babelConfig).toMatchObject({
       plugins: ["babel-plugin-transform-flow-enums", "react-native-worklets/plugin"],
     });
-    expect(babelConfig).toStrictEqual(readJson(path.join(repositoryRoot, "packages", "test-harness", ".babelrc")));
+    expect(readJson(path.join(harnessRoot, ".babelrc"))).toMatchObject({
+      overrides: [{ test: "./test-bundles/unistyles.tsx" }, { plugins: ["react-native-worklets/plugin"] }],
+      plugins: ["babel-plugin-transform-flow-enums"],
+    });
   });
 
   it("pins react-native-worklets to the version core compiles the worklets runtime from", () => {
