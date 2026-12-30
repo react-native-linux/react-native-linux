@@ -169,8 +169,8 @@ TEST(ApplicationFontsTest, EmbeddedNotoSansKeepsTheBundledDefaultFaces) {
         fragment.textAttributes.fontStyle = style;
         attributedString.appendFragment(std::move(fragment));
 
-        const SkFont font = layoutParagraph(attributedString, facebook::react::ParagraphAttributes{}, 200.0F)
-                                ->getFontAt(0);
+        const SkFont font =
+            layoutParagraph(attributedString, facebook::react::ParagraphAttributes{}, 200.0F)->getFontAt(0);
         return sk_ref_sp(font.getTypeface());
     };
 

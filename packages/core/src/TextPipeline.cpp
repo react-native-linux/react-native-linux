@@ -222,8 +222,7 @@ std::vector<SkString> resolveNamedFamily(const facebook::react::TextAttributes& 
     const sk_sp<SkTypeface> applicationFace = matchApplicationTypeface(applicationKey, requestedStyle);
 
     if (applicationFace != nullptr) {
-        if (usesBundledFamilyName &&
-            (attributes.fontWeight.has_value() || attributes.fontStyle.has_value()) &&
+        if (usesBundledFamilyName && (attributes.fontWeight.has_value() || attributes.fontStyle.has_value()) &&
             applicationFace->fontStyle() != requestedStyle) {
             return {};
         }
