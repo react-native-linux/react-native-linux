@@ -30,17 +30,17 @@ Compile new library-specific native code only when an application links the libr
   C++. The fallback screens for obvious nonportable includes, such as JNI and Apple frameworks.
   [Discovery rules](../../packages/cli/src/linux-autolinking.ts)
 - **Nitro hybrids.** Link `react-native-nitro-modules` through the built-in runtime rule. Discovery rejects an
-  explicit Linux descriptor for the runtime. In `nitro.json`, declare each portable implementation under
-  `autolinking.<name>.all` with `language: "c++"` and `implementationClassName`. Linux uses `cxxNamespace` to
-  qualify the class and expects a public default constructor in `cpp/<implementationClassName>.hpp`.
-  If any such header is missing or discovery finds a nonportable include in `cpp/`, it reports the problem
-  and skips the whole library. Objects implemented only in Swift or Kotlin do not block C++ registration.
+  explicit Linux descriptor for the runtime. In `nitro.json`, `autolinking.<name>.all` declares an implementation
+  shared by Android and iOS. It does not establish Linux support. For `language: "c++"`, Linux uses `cxxNamespace`
+  to qualify `implementationClassName` and expects a public default constructor in `cpp/<implementationClassName>.hpp`.
+  Discovery skips the whole library if any implementation header is missing. Objects implemented only in
+  Swift or Kotlin do not block C++ registration.
   [The generator](../../packages/cli/src/nitro-cmake.ts) infers the Nitrogen layout and builds only direct
   `*.cpp` files in `nitrogen/generated/shared/c++/` and `cpp/`. Both include paths are private to the library.
   Supply a separate target for `.c` files and vendored sources. For example, apps using `T3Highlights` need an
   explicit [lexer target](../../packages/test-harness/modules/t3-highlights/linux/CMakeLists.txt) alongside
-  the hybrid. Missing external headers required by `cpp/` break the build, as with `react-native-mmkv` until
-  #154. Give that library its own Linux descriptor or set `platforms.linux: null` in the app's dependency config.
+  the hybrid. Missing external headers (`react-native-mmkv` until #154) or a platform `#error`
+  (`react-native-fast-tflite`) can require a Linux descriptor or an app opt-out with `platforms.linux: null`.
 - **Fabric components.** Keep shared descriptors, shadow nodes and props in
   `common/cpp/react/renderer/components/<codegenConfig.name>/`. Component codegen runs independently of the
   native library verdict. A registered layout-only component with `ViewProps` can mount as a View, as in the

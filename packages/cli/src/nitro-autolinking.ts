@@ -4,7 +4,6 @@ import type {
   AutolinkingVerdict,
   NitroHybrid,
 } from "./linux-autolinking-types.ts";
-import { findNonPortableInclude } from "./autolinking-portability.ts";
 import { isRecord } from "./linux-autolinking-types.ts";
 import path from "node:path";
 
@@ -17,7 +16,8 @@ const isIdentifier = (value: unknown): value is string => typeof value === "stri
 const readNitroMethods = (contents: string): string[] =>
   [...contents.matchAll(methodPattern)].flatMap(([, ...methods]) => methods);
 
-const describeSpec = (request: AutolinkingRequest, spec: string): string => {
+const describeSpec = (request: AutolinkingRequest, directory: string, name: string): string => {
+  const spec = path.join(directory, `Hybrid${name}Spec.hpp`);
   const contents = request.readFile(spec);
 
   if (contents === null) {
@@ -80,9 +80,8 @@ const classifyNitro = (
   const registrations = isRecord(autolinking) ? autolinking : {};
   const names = Object.keys(registrations);
   const directory = path.join(root, "nitrogen/generated/shared/c++");
-  const cppDirectory = path.join(root, "cpp");
   const details: string[] = [];
-  const blockers: string[] = [];
+  const missingHeaders = new Set<string>();
   const hybrids: NitroHybrid[] = [];
 
   if (names.length === NO_ENTRIES) {
@@ -95,38 +94,34 @@ const classifyNitro = (
 
   for (const name of names.toSorted()) {
     const hybrid = readHybrid([name, registrations[name]], config?.["cxxNamespace"], packageName);
-    const spec = path.join(directory, `Hybrid${name}Spec.hpp`);
 
     if (hybrid === null) {
-      details.push(`no C++ "all" implementation for ${name}: ${describeSpec(request, spec)}`);
+      details.push(`no C++ "all" implementation for ${name}: ${describeSpec(request, directory, name)}`);
     } else {
-      const header = path.join(cppDirectory, hybrid.header);
+      const header = path.join(root, "cpp", hybrid.header);
 
       if (request.readFile(header) === null) {
-        blockers.push(`${name}: missing ${header}; ${describeSpec(request, spec)}`);
+        missingHeaders.add(header);
       }
       hybrids.push(hybrid);
     }
   }
 
   const [first, ...rest] = hybrids;
-  const offending = first === undefined ? null : findNonPortableInclude(request, request.listSourceFiles(cppDirectory));
 
-  if (offending !== null) {
-    blockers.push(offending);
+  if (missingHeaders.size > NO_ENTRIES) {
+    details.push(`missing ${[...missingHeaders].join(", ")}`);
+    for (const { name } of hybrids) {
+      details.push(`skipped Nitro hybrid ${name}: ${describeSpec(request, directory, name)}`);
+    }
+    details.push("declare a custom build under platforms.linux");
   }
-  const blocked = blockers.length > NO_ENTRIES;
+  if (first === undefined || missingHeaders.size > NO_ENTRIES) {
+    return { kind: "nitro", message: `${packageName}: ${details.join("; ")}`, packageName };
+  }
 
-  if (blocked) {
-    details.push(...blockers, "declare a custom build under platforms.linux");
-  } else {
-    details.push(...hybrids.map(({ name }) => `linked Nitro hybrid ${name}`));
-  }
-  const message = `${packageName}: ${details.join("; ")}`;
-
-  if (first === undefined || blocked) {
-    return { kind: "nitro", message, packageName };
-  }
+  details.push(...hybrids.map(({ name }) => `linked Nitro hybrid ${name}`));
+  const message = `${packageName}: ${details.join("; ")}. If cpp/ fails to compile, set platforms.linux: null to opt out.`;
   const target = { message, moduleHeaderName: null, moduleName: null, packageName, root };
 
   return { ...target, hybrids: [first, ...rest], kind: "linked", rule: "nitro-hybrids" };

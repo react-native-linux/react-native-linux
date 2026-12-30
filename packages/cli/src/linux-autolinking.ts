@@ -6,12 +6,18 @@ import type {
 } from "./linux-autolinking-types.ts";
 import { classifyNitro, validateNitro } from "./nitro-autolinking.ts";
 import { documentScanner, isRecord } from "./linux-autolinking-types.ts";
-import { findNonPortableInclude } from "./autolinking-portability.ts";
 import path from "node:path";
 
 const linuxPlatformName = "linux";
 const currentDirectoryVariablePattern = /\$\{CMAKE_CURRENT_(?:LIST|SOURCE)_DIR\}\//gu;
 const sourceReferencePattern = /[^\s"()]+\.(?:c|cc|cpp|cxx|h|hpp|m|mm)(?=[\s")]|$)/gu;
+
+const nonPortableIncludes = [
+  { include: "<jni.h>", pattern: /^\s*#\s*include\s*<jni\.h>/mu },
+  { include: "<fbjni/", pattern: /^\s*#\s*include\s*<fbjni\//mu },
+  { include: "#import", pattern: /^\s*#\s*import\b/mu },
+  { include: "an Apple framework header", pattern: /^\s*#\s*include\s*<(?:AppKit|Foundation|UIKit)\//mu },
+];
 
 const readJsonObject = (request: AutolinkingRequest, filePath: string): Record<string, unknown> | null => {
   const contents = request.readFile(filePath);
@@ -85,11 +91,25 @@ const referencedSourceDirectories = (request: AutolinkingRequest, cmakeListsPath
   return [...new Set(directories)].toSorted();
 };
 
-const linkByCxxFallback = (request: AutolinkingRequest, target: LinkTarget): AutolinkingVerdict => {
-  const sourcePaths = referencedSourceDirectories(request, target.cmakeListsPath).flatMap((directory) =>
-    request.listSourceFiles(directory),
+const findNonPortableInclude = (request: AutolinkingRequest, cmakeListsPath: string): string | null => {
+  const sourcePaths = referencedSourceDirectories(request, cmakeListsPath).flatMap((directoryPath) =>
+    request.listSourceFiles(directoryPath),
   );
-  const offending = findNonPortableInclude(request, sourcePaths);
+
+  for (const sourcePath of sourcePaths) {
+    const contents = request.readFile(sourcePath) ?? "";
+    const offending = nonPortableIncludes.find(({ pattern }) => pattern.test(contents)) ?? null;
+
+    if (offending !== null) {
+      return `${sourcePath} includes ${offending.include}`;
+    }
+  }
+
+  return null;
+};
+
+const linkByCxxFallback = (request: AutolinkingRequest, target: LinkTarget): AutolinkingVerdict => {
+  const offending = findNonPortableInclude(request, target.cmakeListsPath);
 
   if (offending === null) {
     return linked("cxx-fallback", target);
