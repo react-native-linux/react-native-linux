@@ -137,6 +137,24 @@
       }
     ]
   },
+  "expo-localization": {
+    "version": "58.0.5",
+    "entries": [
+      {
+        "owners": ["expo-localization"],
+        "members": ["export.CalendarIdentifier", "export.Weekday", "export.getCalendars", "export.getLocales"],
+        "state": "implemented",
+        "test": "packages/expo/test-bundles/expo-localization.tsx"
+      },
+      {
+        "owners": ["expo-localization"],
+        "members": ["export.useCalendars", "export.useLocales"],
+        "state": "deviating",
+        "issue": "#156",
+        "reason": "Subscriptions clean up on unmount but process locale changes emit no events."
+      }
+    ]
+  },
   "expo-screen-capture": {
     "version": "58.0.6",
     "entries": [

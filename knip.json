@@ -67,6 +67,7 @@
         "expo-font",
         "expo-haptics",
         "expo-linking",
+        "expo-localization",
         "expo-modules-core",
         "expo-network",
         "expo-notifications",

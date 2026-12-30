@@ -13,13 +13,9 @@
  * The second flagship, T3 Code (#634), adds every package with native code that `apps/mobile` reaches, direct or
  * transitive, read from `pnpm-lock.yaml` of https://github.com/pingdotgg/t3code at commit `238678951ac4`. A row only
  * T3 Code needs carries its range, or the locked version for a transitive one; a shared row keeps Suuudokuuu's.
- * docs/research/t3code-linux.md lists T3 Code's range for every row, its desktop feature profile, and the reasoning
- * behind each `declined` row that names #635.
- */
-/**
- * `works` and `shimmed` name the test that proves it, a path from the repository root. `in progress` and `blocked`
- * name the issue that owns the work: `blocked` when that issue is waiting on another decision or issue, `in
- * progress` otherwise. `declined` names the decision issue and what the flagship uses on Linux instead.
+ * docs/research/t3code-linux.md lists T3 Code's ranges, desktop profile and #635 decisions.
+ * `works` and `shimmed` cite a test. `in progress` has an issue. `blocked` waits on an issue or decision.
+ * `declined` names the decision issue and the Linux substitute.
  */
 type EcosystemStanding =
   | { readonly state: "works" | "shimmed"; readonly test: string }
@@ -57,7 +53,12 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "~58.0.7", packageName: "expo-haptics", state: "shimmed", test: expoDesktopServicesTest },
   { flagshipVersion: "~58.0.3", issue: 165, packageName: "expo-linear-gradient", state: "blocked" },
   { flagshipVersion: "~58.0.10", issue: 156, packageName: "expo-linking", state: "in progress" },
-  { flagshipVersion: "~58.0.3", issue: 156, packageName: "expo-localization", state: "blocked" },
+  {
+    flagshipVersion: "~58.0.3",
+    packageName: "expo-localization",
+    state: "works",
+    test: "packages/expo/e2e/expo-localization.json",
+  },
   { flagshipVersion: "~58.0.12", packageName: "expo-router", state: "shimmed", test: expoRouterTest },
   { flagshipVersion: "~58.0.6", packageName: "expo-screen-capture", state: "shimmed", test: expoDesktopServicesTest },
   {

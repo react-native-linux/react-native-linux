@@ -14,11 +14,10 @@ namespace react_native_linux {
 class KeyValueStore;
 
 /**
- * The locale messages are shown in, as POSIX resolves it — `LC_ALL`, then `LC_MESSAGES`, then `LANG`, the first
- * that is set and not empty — with the codeset and modifier dropped, so `ar_EG.UTF-8@latin` reads as `ar_EG`, the
- * shape Android's `Locale.toString()` gives `I18nManager.localeIdentifier`.
+ * First nonempty value of LC_ALL, the category and LANG. Drops the codeset and preserves script modifiers as
+ * script subtags, so sr_RS.UTF-8@latin reads as sr_Latn_RS.
  */
-std::string localeFromEnvironment();
+std::string localeFromEnvironment(const char* category = "LC_MESSAGES");
 
 /**
  * The user's languages in preference order as BCP 47 tags, the way GNU gettext picks the language of messages: the
@@ -29,13 +28,8 @@ std::string localeFromEnvironment();
  */
 std::vector<std::string> preferredLanguageTags();
 
-/**
- * Whether the locale's language is written right to left, which is what React Native's Android `I18nUtil` and iOS
- * `RCTI18nUtil` ask of the system locale. The list is the languages whose default script ICU's likely subtags make
- * Arabic, Hebrew or Thaana: Arabic, Hebrew (and its legacy code `iw`), Persian, Urdu, Pashto, Sindhi, Uyghur,
- * Yiddish, Dhivehi and Central Kurdish. Plain `ku` is not in it, because ICU writes Kurmanji in Latin script.
- */
-bool isRightToLeftLanguage(std::string_view localeIdentifier) noexcept;
+/** ICU uses the locale's script when specified and the likely script otherwise. */
+bool isRightToLeftLanguage(const std::string& localeIdentifier) noexcept;
 
 /** What `FabricHost::setLayoutDirection` lays the surface out with. */
 struct LayoutDirectionRequest {

@@ -12,6 +12,7 @@
 #include "ExpoFileSystem.h"
 #include "ExpoFontLoaderModule.h"
 #include "ExpoLinkingModule.h"
+#include "ExpoLocalizationModule.h"
 #include "ExpoNetworkModule.h"
 #include "ExpoNotificationsModule.h"
 #include "ExpoSQLite.h"
@@ -1325,6 +1326,7 @@ TurboModuleRegistry::TurboModuleRegistry(
     moduleFactories_.emplace("ExpoLinking", [jsInvoker, activationModel = activationModel_]() {
         return makeExpoLinkingModule(jsInvoker, activationModel);
     });
+    moduleFactories_.emplace("ExpoLocalization", [jsInvoker]() { return makeExpoLocalizationModule(jsInvoker); });
     moduleFactories_.emplace("ExpoNetwork", [jsInvoker]() { return makeExpoNetworkModule(jsInvoker); });
     // #273: `expo-image` requires `ExpoImage` as it is imported. Its view and its static methods are later slices of
     // #273, so the module answers no method yet and the view mounts as ADR-0004's unregistered fallback.

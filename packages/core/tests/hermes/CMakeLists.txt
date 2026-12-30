@@ -110,6 +110,7 @@ add_executable(rnl_core_hermes_tests
     DevBundleModulesTest.cpp
     ExpoAssetModuleTest.cpp
     ExpoFetchModuleTest.cpp
+    ExpoLocalizationTest.cpp
     ExpoNotificationsModuleTest.cpp
     ExpoStartupModulesTest.cpp
     ExponentConstantsModuleTest.cpp

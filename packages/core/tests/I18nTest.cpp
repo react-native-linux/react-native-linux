@@ -28,7 +28,7 @@ constexpr LayoutDirectionRequest kRightToLeftSwapped{.layoutDirection = LayoutDi
 constexpr LayoutDirectionRequest kRightToLeftUnswapped{.layoutDirection = LayoutDirection::RightToLeft,
                                                        .swapLeftAndRightInRightToLeft = false};
 
-TEST(I18nTest, TheLanguageSubtagDecidesWhetherALocaleIsRightToLeft) {
+TEST(I18nTest, TheLocaleAndScriptDecideWhetherALocaleIsRightToLeft) {
     constexpr std::array kCases{
         std::pair<std::string_view, bool>{"ar", true},       std::pair<std::string_view, bool>{"ar_EG", true},
         std::pair<std::string_view, bool>{"he_IL", true},    std::pair<std::string_view, bool>{"iw", true},
@@ -36,11 +36,11 @@ TEST(I18nTest, TheLanguageSubtagDecidesWhetherALocaleIsRightToLeft) {
         std::pair<std::string_view, bool>{"ur@latin", true}, std::pair<std::string_view, bool>{"yi.UTF-8", true},
         std::pair<std::string_view, bool>{"en_US", false},   std::pair<std::string_view, bool>{"ku_TR", false},
         std::pair<std::string_view, bool>{"arn_CL", false},  std::pair<std::string_view, bool>{"C", false},
-        std::pair<std::string_view, bool>{"", false},
+        std::pair<std::string_view, bool>{"", false},        std::pair<std::string_view, bool>{"sd_Deva_IN", false},
     };
 
     for (const auto& [locale, isRightToLeft] : kCases) {
-        EXPECT_EQ(react_native_linux::isRightToLeftLanguage(locale), isRightToLeft) << locale;
+        EXPECT_EQ(react_native_linux::isRightToLeftLanguage(std::string(locale)), isRightToLeft) << locale;
     }
 }
 
@@ -53,17 +53,31 @@ private:
     const react_native_linux::ScopedEnvironment language_{"LANGUAGE", nullptr};
 };
 
-TEST_F(I18nEnvironmentTest, TheFirstSetLocaleVariableWinsWithoutItsCodesetOrModifier) {
+TEST_F(I18nEnvironmentTest, TheFirstSetLocaleVariableWinsAndPreservesTheScript) {
     EXPECT_EQ(react_native_linux::localeFromEnvironment(), "");
 
     setenv("LANG", "he_IL.UTF-8", 1);
     EXPECT_EQ(react_native_linux::localeFromEnvironment(), "he_IL");
 
+    const react_native_linux::ScopedEnvironment clock("LC_TIME", "de_AT.UTF-8");
+    EXPECT_EQ(react_native_linux::localeFromEnvironment("LC_TIME"), "de_AT");
+    for (const auto& [input, expected] :
+         std::array<std::pair<const char*, const char*>, 6>{{{"@latin", ""},
+                                                             {"C@latin", "C"},
+                                                             {"POSIX@latin", "POSIX"},
+                                                             {"sr_RS@cyrillic", "sr_Cyrl_RS"},
+                                                             {"sd_IN@devanagari", "sd_Deva_IN"},
+                                                             {"de_AT@euro", "de_AT"}}}) {
+        setenv("LC_MESSAGES", input, 1);
+        EXPECT_EQ(react_native_linux::localeFromEnvironment(), expected);
+    }
+    setenv("LC_MESSAGES", "sr@latin", 1);
+    EXPECT_EQ(react_native_linux::localeFromEnvironment(), "sr_Latn");
     setenv("LC_MESSAGES", "ar_EG@latin", 1);
-    EXPECT_EQ(react_native_linux::localeFromEnvironment(), "ar_EG");
+    EXPECT_EQ(react_native_linux::localeFromEnvironment(), "ar_Latn_EG");
 
     setenv("LC_ALL", "", 1);
-    EXPECT_EQ(react_native_linux::localeFromEnvironment(), "ar_EG");
+    EXPECT_EQ(react_native_linux::localeFromEnvironment(), "ar_Latn_EG");
 
     setenv("LC_ALL", "en_US.UTF-8", 1);
     EXPECT_EQ(react_native_linux::localeFromEnvironment(), "en_US");
@@ -108,7 +122,7 @@ TEST_F(I18nEnvironmentTest, PreferredLanguagesFollowGettext) {
 
     unsetenv("LANGUAGE");
     setenv("LC_MESSAGES", "sr_RS@latin", 1);
-    EXPECT_EQ(preferredLanguageTags(), Tags{"sr-RS"});
+    EXPECT_EQ(preferredLanguageTags(), Tags{"sr-Latn-RS"});
 }
 
 class I18nModelTest : public ::testing::Test {
