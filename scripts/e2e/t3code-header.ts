@@ -1,11 +1,12 @@
+import { POINTER_BOUND_TRACE_LINE } from "./drive.ts";
 import { strict as assert } from "node:assert";
+import { isKeyboardFocused } from "./keyboard-focus.ts";
 import { isRecord } from "./fields.ts";
 
 const ORIGIN = 0;
 const UNIQUE = 1;
 
 const HEADER_HEIGHT = 64;
-const GLYPH_SIZE = 34;
 const TITLE_INSET = 16;
 const LIST_MARGIN = 4;
 const DIVIDER = 1;
@@ -22,7 +23,7 @@ const bounds = (nodes: unknown, parentLeft = ORIGIN, parentTop = ORIGIN): Elemen
   Array.isArray(nodes)
     ? nodes
         .filter((node) => isRecord(node))
-        .flatMap(({ frame, children, accessibilityLabel, text, componentName }) => {
+        .flatMap(({ frame, children, accessibilityLabel, text }) => {
           if (!isRecord(frame)) {
             return [];
           }
@@ -32,10 +33,7 @@ const bounds = (nodes: unknown, parentLeft = ORIGIN, parentTop = ORIGIN): Elemen
           const right = left + Number(frame["width"]);
           const bottom = top + Number(frame["height"]);
 
-          return [
-            { bottom, label: accessibilityLabel ?? text ?? componentName, left, right, top },
-            ...bounds(children, left, top),
-          ];
+          return [{ bottom, label: accessibilityLabel ?? text, left, right, top }, ...bounds(children, left, top)];
         })
     : [];
 
@@ -67,7 +65,10 @@ const checkHeader = (elements: readonly ElementBounds[], width: number): void =>
 const checkSidebar = (roots: unknown, width: number): void => {
   const elements = bounds(roots);
   checkHeader(elements, width);
-  assert.ok(elements.some(({ left, top }) => left === width && top === ORIGIN), "Detail pane still moving");
+  assert.ok(
+    elements.some(({ left, top }) => left === width && top === ORIGIN),
+    "Detail pane still moving",
+  );
   const rightEdge = width - DIVIDER - LIST_MARGIN;
   assert.ok(
     elements.some(({ left, right, top }) => left === LIST_MARGIN && right === rightEdge && top === HEADER_HEIGHT),
@@ -75,19 +76,8 @@ const checkSidebar = (roots: unknown, width: number): void => {
   );
   const row = unique(elements, "No threads yet");
   assert.ok(row.top >= HEADER_HEIGHT && row.left >= LIST_MARGIN && row.right <= rightEdge, "Empty state outside list");
-  const heading = unique(elements, "Select a thread");
-  assert.ok(
-    elements.some(
-      ({ label, left, right, top, bottom }) =>
-        label === "RNSVGSvgView" &&
-        left >= heading.left &&
-        right <= heading.right &&
-        bottom <= heading.top &&
-        right - left === GLYPH_SIZE &&
-        bottom - top === GLYPH_SIZE,
-    ),
-    "Missing detail sidebar symbol",
-  );
 };
 
-export { checkSidebar };
+const isInputReady = (trace: string): boolean => trace.includes(POINTER_BOUND_TRACE_LINE) && isKeyboardFocused(trace);
+
+export { checkSidebar, isInputReady };

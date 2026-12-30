@@ -198,11 +198,11 @@ const resolveWithBaselessVariant = <Resolution>(
  * The Metro `resolveRequest` of a linux bundle: the specifier rewrites of `resolveLinuxModuleName` first, Metro's
  * own resolution — whose `linux`, `native`, default extension chain is `resolvePlatformCandidates` — next, and the
  * overlay substitution of `resolveLinuxOverlayForResolvedFile`, or else the package overlay of
- * `resolveLinuxPackageOverlayForResolvedFile`, on whatever file that produced. An overlay lives in
- * `@react-native-linux/core`, which can sit outside the application's tree and watch folders, as it does for a
- * checkout bundled against this repository; resolved from there, its package imports reach core's own installs, such as
- * its `@react-native/normalize-colors`, rather than the application's. So they resolve from the file it replaced, as
- * that file's would, and its relative imports stay its own files.
+ * `resolveLinuxPackageOverlayForResolvedFile`, on whatever file that produced. React Navigation's JavaScript
+ * header comes from a sibling of NativeStackView.native (filenames checked in package-overlays.spec.ts).
+ * Other overlays live in `@react-native-linux/core`, sometimes outside the application's watch folders.
+ * Resolve package imports from the replaced file so overlays share the application's dependencies.
+ * Relative imports stay with the overlay.
  */
 const createLinuxResolveRequest = (isPackageResolvable: (packageName: string) => boolean) => {
   const replacedFileByOverlay = new Map<string, string>();

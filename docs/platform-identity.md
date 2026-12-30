@@ -20,6 +20,11 @@ and substitutes individual files.
    for the resolved file. Package imports from the overlay resolve from the original file's location.
    Relative imports stay with the overlay.
 
+For `@react-navigation/native-stack`, Linux selects the package’s JavaScript `NativeStackView` so
+React Navigation lays out the header and its actions. See the [stack decision and limitations,
+§8 item 3](research/ecosystem-compatibility.md#8-open-questions-and-what-this-report-leaves-ambiguous)
+for supported presentations and ignored options.
+
 For each source extension, Metro tries `.linux`, then `.native`, then the unsuffixed file.
 The resolver tests model the order with this example.
 

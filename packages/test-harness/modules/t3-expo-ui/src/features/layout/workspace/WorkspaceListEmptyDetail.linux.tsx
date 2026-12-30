@@ -11,8 +11,12 @@ export function WorkspaceListEmptyDetail(props: {
   const { width } = useWindowDimensions();
   return (
     <>
-      <NativeStackScreenOptions optionsVersion={width} options={{ title: "", headerTitle: "", headerShown: false }} />
-      <WorkspaceEmptyDetail onStartNewTask={props.onStartNewTask} />
+      {/* Reapply after resize replaces the parent workspace options (#906). */}
+      <NativeStackScreenOptions optionsVersion={width} options={{ headerShown: false }} />
+      <WorkspaceEmptyDetail
+        onAddConnection={props.hasConnections ? undefined : props.onAddConnection}
+        onStartNewTask={props.onStartNewTask}
+      />
     </>
   );
 }

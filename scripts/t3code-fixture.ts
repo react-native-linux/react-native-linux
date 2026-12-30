@@ -24,17 +24,10 @@ import { embedExpoAppAssets, installOverlays } from "./t3code-app.ts";
 import { findExecutable, findLavapipeIcd } from "./window-golden.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { driveHeader } from "./t3code-header.ts";
+import type { gradeWindowRun } from "./e2e/t3code.ts";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { waitUntil } from "./e2e/discovery.ts";
-
-/*
- * Run node scripts/t3code-fixture.ts <checkout> or set T3CODE_ROOT=<checkout>.
- *
- * Use the installed checkout at T3CODE_REVISION under build/t3code. Installing overlay packages and
- * variants rewrites its manifest, lockfile and sources. Capture the empty workspace five seconds after
- * the main screen appears (#807), before testing the sidebar. Require a matching golden and clean trace.
- */
 
 const SUCCESSFUL_EXIT_STATUS = 0;
 const FAILURE_EXIT_STATUS = 1;
@@ -52,10 +45,7 @@ const artifactsDirectory = path.join(repositoryRoot, "build", "e2e", SCENARIO_NA
 const fixtureDirectory = path.join(repositoryRoot, "build", "t3code");
 const bundlePath = path.join(fixtureDirectory, "index.linux.bundle.js");
 const overlayDirectory = path.join(fixtureDirectory, OVERLAY_DIRECTORY_NAME);
-/**
- * Only t3-expo-ui's variants are written to drop into apps/mobile/src: t3-review-diff's imports nativeReviewDiffRows,
- * which T3 Code does not carry, and t3-composer-editor's (#701) has not been run in this fixture.
- */
+/** Only t3-expo-ui's variants work without harness-only imports in apps/mobile/src (#707). */
 const variantsDirectory = path.join(repositoryRoot, "packages", "test-harness", "modules", "t3-expo-ui", "src");
 const checkout = path.resolve(argv[CHECKOUT_ARGUMENT_INDEX] ?? env["T3CODE_ROOT"] ?? "");
 const mobileRoot = path.join(checkout, "apps", "mobile");
@@ -66,7 +56,7 @@ const goldensDirectory = path.join(repositoryRoot, "packages", "test-harness", "
 
 type Rig = Parameters<typeof startCompositor>[number]["rig"];
 type Compositor = ReturnType<typeof startCompositor>;
-type WindowRun = Parameters<typeof gradeMainScreenRun>[number];
+type WindowRun = Parameters<typeof gradeWindowRun>[number];
 
 interface Server {
   readonly child: ReturnType<typeof spawn>;
@@ -159,38 +149,45 @@ const waitForPairingUrl = async ({ state }: Server): Promise<string | null> => {
 /** Ending the window's input releases `--hold-until-stdin-closes`: it captures the next frame and exits. */
 const driveWindow = async (
   compositor: Compositor,
-  trace: { isClosed: boolean; text: string },
+  trace: { isClosed: boolean; launchedAt: number; text: string },
   runtimeDirectory: string,
-): Promise<Pick<WindowRun, "hasSocket" | "isTraceClosed" | "lastNames" | "mainScreenMs">> => {
-  const launchedAt = Date.now();
-  attachTrace(compositor, trace);
+): Promise<WindowRun | null> => {
   const wayland = await waitForSocketName(runtimeDirectory);
   const startup =
     wayland === null
       ? { lastNames: [], mainScreenMs: null, runningMainMs: null }
       : await waitForMainScreen(
           { isClosed: (): boolean => trace.isClosed, read: (): string => trace.text },
-          launchedAt,
+          trace.launchedAt,
         );
-
-  if (wayland !== null && startup.mainScreenMs !== null) {
-    await driveHeader(trace.text, screenshotPath, { runtimeDirectory, wayland });
-  }
-
-  compositor.stdin?.end();
   stdout.write(`e2e ${SCENARIO_NAME}: ${describeStartupTimings(startup)}\n`);
 
+  const failure =
+    wayland !== null && startup.mainScreenMs !== null
+      ? await driveHeader(() => trace.text, screenshotPath, { runtimeDirectory, wayland }).catch(String)
+      : null;
+  compositor.stdin?.end();
   const isTraceClosed = wayland !== null && (await waitUntil(() => trace.isClosed, EXIT_TIMEOUT_MS));
-
-  return { ...startup, hasSocket: wayland !== null, isTraceClosed };
+  if (typeof failure === "string") {
+    fail(`${failure}\ntrace tail:\n${tailLines(trace.text)}`);
+    return null;
+  }
+  return {
+    ...startup,
+    exitCode: compositor.exitCode,
+    hasSocket: wayland !== null,
+    isTraceClosed,
+    signal: compositor.signalCode,
+    trace: trace.text,
+  };
 };
 
 /** The window, handed the link as a bare argument: the activation URL `Linking.getInitialURL` answers (#363). */
-const runWindow = async (link: string, rig: Rig): Promise<WindowRun> => {
+const runWindow = async (link: string, rig: Rig): Promise<WindowRun | null> => {
   const runtimeDirectory = mkdtempSync(path.join(tmpdir(), "rnl-t3code-"));
 
   try {
-    const trace = { isClosed: false, text: "" };
+    const trace = { isClosed: false, launchedAt: Date.now(), text: "" };
     const compositor = startCompositor({
       bundle: bundlePath,
       frameLogPath: path.join(artifactsDirectory, "frames.jsonl"),
@@ -210,10 +207,9 @@ const runWindow = async (link: string, rig: Rig): Promise<WindowRun> => {
       screenshotPath: path.join(artifactsDirectory, "restored.png"),
     });
 
+    attachTrace(compositor, trace);
     try {
-      const driven = await driveWindow(compositor, trace, runtimeDirectory);
-
-      return { ...driven, exitCode: compositor.exitCode, signal: compositor.signalCode, trace: trace.text };
+      return await driveWindow(compositor, trace, runtimeDirectory);
     } finally {
       await stopCompositor(compositor);
       writeFileSync(path.join(artifactsDirectory, "trace.log"), trace.text);
@@ -246,7 +242,10 @@ const runWithServer = async (server: Server, rig: Rig): Promise<void> => {
   }
 
   rmSync(screenshotPath, { force: true });
-  reportRun(await runWindow(buildPairingLink(pairingUrl), rig));
+  const run = await runWindow(buildPairingLink(pairingUrl), rig);
+  if (run !== null) {
+    reportRun(run);
+  }
 };
 
 const runAgainstServer = async (rig: Rig): Promise<void> => {

@@ -598,9 +598,12 @@ declines); `react-native-mmkv` (not a port — a *verification*, and it is filed
    native bars. The harness pins 7.21.0 and exercises push, back, Escape and resize. Expo Router has a
    separate copy of the navigator (#904).
 
-   The JavaScript stack ignores `headerBackVisible`, `headerLargeTitle`, `unstable_header*Items`,
-   `freezeOnBlur`, `formSheet` geometry and detents. It does not emit `transitionEnd` or the other native
-   transition and appearance events. T3 Code supplies Filter and Settings through `headerRight` in the
+   The JavaScript stack changes screens without native animations, transitions or dismissal gestures.
+   It does not emit native transition or appearance events such as `transitionEnd`. Only `transparentModal`
+   and `containedTransparentModal` keep the previous screen visible. Other `presentation` values use the
+   same full-screen layout, including `formSheet` without sheet sizing or detents. Large titles
+   (`headerLargeTitle`), `headerBackVisible`, `unstable_header*Items` and `freezeOnBlur` have no effect.
+   T3 Code supplies Filter and Settings through `headerRight` in the
    split sidebar. New task and Settings sub-screen bar items still require native item support. Below
    600 px the compact window lacks Filter, Settings, Search and New chat (#909). Split view has no search
    (#908). Three controls would need 294–304 px in a sidebar that can shrink to 280 px.

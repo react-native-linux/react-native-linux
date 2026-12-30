@@ -1,4 +1,4 @@
-import { NavigationContainer } from "@react-navigation/native";
+import { NavigationContainer, useIsFocused } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { AppRegistry, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { useRef } from "react";
@@ -21,6 +21,7 @@ function Title() {
 
 function Threads() {
   const row = useRef<View>(null);
+  if (!useIsFocused()) return null;
   return (
     <View
       ref={row}
@@ -34,7 +35,7 @@ function Threads() {
 }
 
 function Settings() {
-  return <Text>Preferences</Text>;
+  return <Text onLayout={() => console.log("stack: settings laid out")}>Preferences</Text>;
 }
 
 function App() {

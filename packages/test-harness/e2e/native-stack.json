@@ -7,14 +7,11 @@
   "frames": 600,
   "steps": [
     "click 750 32",
-    "await stack: depth 2",
-    "sleep 300",
+    "await stack: settings laid out",
     "click 24 32",
-    "await stack: depth 1",
-    "sleep 300",
+    "await stack: row 4,64 width 792",
     "click 750 32",
-    "await stack: depth 2",
-    "sleep 300",
+    "await stack: settings laid out",
     "key Escape press",
     "key Escape release",
     "await stack: depth 1"

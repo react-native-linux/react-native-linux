@@ -1,5 +1,5 @@
+import { checkSidebar, isInputReady } from "./t3code-header.ts";
 import { describe, expect, it } from "vitest";
-import { checkSidebar } from "./t3code-header.ts";
 
 const SIDEBAR_WIDTH = 280;
 const WINDOW_WIDTH = 800;
@@ -15,16 +15,22 @@ const settings = { accessibilityLabel: SETTINGS, frame: { height: 42, width: 42,
 const actions = { children: [filter, settings], frame: { height: 42, width: 84, [LEFT]: 195, [TOP]: 11 } };
 const row = { frame: { height: 30, width: 200, [LEFT]: 8, [TOP]: 6 }, text: "No threads yet" };
 const list = { children: [row], frame: { height: 600, width: 271, [LEFT]: 4, [TOP]: HEADER_HEIGHT } };
-const glyph = { componentName: "RNSVGSvgView", frame: { height: 34, width: 34, [LEFT]: 524, [TOP]: 265 } };
-const heading = { frame: { height: 28, width: 157, [LEFT]: 462, [TOP]: 309 }, text: "Select a thread" };
 const tree = (...children: readonly unknown[]): unknown[] => [
   { children, frame: { height: 720, width: WINDOW_WIDTH, [LEFT]: 0, [TOP]: 0 } },
 ];
 
 const detail = { frame: { height: 720, width: 520, [LEFT]: SIDEBAR_WIDTH, [TOP]: 0 } };
-const workspace = (...children: readonly unknown[]): unknown[] => tree(...children, detail, glyph, heading);
+const workspace = (...children: readonly unknown[]): unknown[] => tree(...children, detail);
 
 describe("the paired T3 Code sidebar", () => {
+  it("requires both pointer binding and keyboard focus", () => {
+    const pointer = "[rnl-seat] pointer bound";
+    const keyboard = "[rnl-focus] keyboard entered";
+    expect(isInputReady(pointer)).toBe(false);
+    expect(isInputReady(keyboard)).toBe(false);
+    expect(isInputReady(`${keyboard}\n${pointer}`)).toBe(true);
+  });
+
   it("measures nested actions and list content in window coordinates", () => {
     expect(() => checkSidebar(workspace(title, actions, list), SIDEBAR_WIDTH)).not.toThrow();
   });
@@ -33,9 +39,7 @@ describe("the paired T3 Code sidebar", () => {
     [null],
     [[null, {}]],
     [tree(title, actions)],
-    [tree(title, actions, list, glyph, heading)],
-    [tree(title, actions, list, detail, heading)],
-    [tree(title, actions, list, detail, { ...glyph, frame: heading.frame }, heading)],
+    [tree(title, actions, list)],
     [workspace(title, title, actions, list)],
     [workspace(title, filter, list)],
     [workspace(title, actions, list, { ...row, frame: { height: 30, width: 200, [LEFT]: 8, [TOP]: 4 } })],

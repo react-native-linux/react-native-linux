@@ -24,7 +24,7 @@ export function WorkspaceListHeader({ sidebar, filter, onOpenSettings, onOpenEnv
   return (
     <>
       <NativeStackScreenOptions
-        optionsVersion={[filter.items, filter.customized, sidebar.width]}
+        optionsVersion={[filter.customized, sidebar.width]}
         options={{
           ...getConnectionAwareBrandHeaderOptions({
             headerWidth: sidebar.width,
