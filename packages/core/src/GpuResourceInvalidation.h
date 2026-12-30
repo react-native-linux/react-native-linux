@@ -17,9 +17,7 @@ namespace react_native_linux {
  * the recovery switches over it exhaustively, so a cache added later is a compile error here rather than a
  * garbled frame after a resume.
  *
- * `GaneshResourceCacheAndGlyphAtlas` and `SwapchainImageSurfaces` are the two that hold device-owned memory: the
- * `GrDirectContext`'s own resource cache, which is where both an uploaded image texture and the glyph atlas the
- * text pipeline's paragraphs draw through actually live, and every `SkSurface` wrapping a swapchain image.
+ * The Ganesh cache and glyph atlas, shared WebGPU images and swapchain surfaces all hold device-owned resources.
  *
  * `kGpuCachedResources` is in the order the recovery has to drop them in, which is why it is an array rather than
  * a set: the context is abandoned before the surfaces built on it are released, so releasing the last reference
@@ -34,15 +32,17 @@ namespace react_native_linux {
 enum class GpuCachedResource : uint8_t {
     GaneshResourceCacheAndGlyphAtlas,
     SwapchainImageSurfaces,
+    WebGPUSharedImages,
     RetainedSceneDecodedImagePixels,
     TextPipelineParagraphLayouts,
 };
 
 enum class GpuResourceFate : uint8_t { DroppedBeforeTheNextPaint, ReuploadedFromHostMemory };
 
-constexpr std::array<GpuCachedResource, 4> kGpuCachedResources{
+constexpr std::array<GpuCachedResource, 5> kGpuCachedResources{
     GpuCachedResource::GaneshResourceCacheAndGlyphAtlas,
     GpuCachedResource::SwapchainImageSurfaces,
+    GpuCachedResource::WebGPUSharedImages,
     GpuCachedResource::RetainedSceneDecodedImagePixels,
     GpuCachedResource::TextPipelineParagraphLayouts,
 };

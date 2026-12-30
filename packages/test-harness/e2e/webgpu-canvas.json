@@ -5,7 +5,7 @@
   "frames": 300,
   "harnessAutolinking": true,
   "devServer": true,
-  "steps": ["click 300 300", "await webgpu-canvas: drawn"],
+  "steps": ["sleep 100", "click 300 300", "await webgpu-canvas: drawn", "sleep 100"],
   "expect": [
     "webgpu-canvas: effect 2",
     "webgpu-canvas: drawn",
@@ -17,7 +17,7 @@
   "reject": ["webgpu-canvas: FAILED"],
   "screenshot": {
     "golden": "webgpu-canvas.png",
-    "crop": { "left": 0, "top": 0, "width": 400, "height": 160 },
+    "crop": { "left": 0, "top": 0, "width": 600, "height": 160 },
     "maxDifferentPixels": 1
   }
 }

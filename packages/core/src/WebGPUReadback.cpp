@@ -9,9 +9,126 @@
 
 #include <ReactCommon/CallInvoker.h>
 #include <stdexcept>
+#ifdef RNL_ENABLE_WEBGPU_SHARING
+#include "WebGPUSharedImage.h"
+#include "include/gpu/ganesh/GrDirectContext.h"
+
+#include <tuple>
+#endif
 
 namespace react_native_linux {
 using rnwgpu::async::RuntimeContext;
+
+#ifdef RNL_ENABLE_WEBGPU_SHARING
+static WebGPUDevice renderer{};
+static uint64_t rendererVersion{};
+
+void setWebGPUDevice(WebGPUDevice device) {
+    std::lock_guard lock(WebGPUReadback::deviceMutex_);
+    renderer = device;
+    ++rendererVersion;
+}
+
+void clearWebGPUDevice() {
+    std::unique_lock deviceLock(WebGPUReadback::deviceMutex_);
+    renderer = {};
+    auto retiring = std::exchange(WebGPUReadback::activeCanvases_, {});
+    deviceLock.unlock();
+    for (auto& canvas : retiring) {
+        std::lock_guard publication(canvas->publication_);
+        std::unique_lock lock(canvas->mutex_);
+        auto publish = canvas->publish_;
+        auto retiringSlots = std::exchange(canvas->shared_, {});
+        if (!canvas->owed_) {
+            canvas->owed_ = std::move(retiringSlots.latest);
+        }
+        canvas->route_ = WebGPUReadback::Probe;
+        canvas->retry();
+        lock.unlock();
+        if (std::exchange(canvas->sharedFrame_, false) && publish) {
+            publish(nullptr);
+        }
+    }
+}
+
+bool WebGPUReadback::share(const wgpu::Device& device, const wgpu::Texture& texture, bool opaque, uint64_t generation) {
+    std::lock_guard deviceLock(deviceMutex_);
+    std::lock_guard lock(mutex_);
+    if (generation != generation_ || !publish_) {
+        return true;
+    }
+    if (route_ == Readback) {
+        return false;
+    }
+    if (!renderer.device) {
+        return fallback("no-vulkan-device", Probe);
+    }
+    if (route_ == Probe) {
+        if (rejectedBy_ == rendererVersion) {
+            return false;
+        }
+        if (auto reason = webGPUSharingFailure(renderer, device)) {
+            rejectedBy_ = rendererVersion;
+            return fallback(reason, Probe);
+        }
+        activeCanvases_.insert(shared_from_this());
+    }
+    auto& slot = *shared_.freeSlot();
+    if (!copyWebGPUImage(slot.resource, renderer, device, texture, opaque)) {
+        return fallback("copy");
+    }
+    push(slot);
+    route_ = Sharing;
+    if (std::exchange(announced_, Sharing) != Sharing) {
+        std::fprintf(stderr, "[WebGPU] route=shared\n");
+    }
+    return true;
+}
+
+void pollWebGPUFrames() {
+    std::unique_lock deviceLock(WebGPUReadback::deviceMutex_, std::try_to_lock);
+    if (!deviceLock || WebGPUReadback::activeCanvases_.empty()) {
+        return;
+    }
+    if (renderer.context) {
+        renderer.context->checkAsyncWorkCompletion();
+    }
+    WebGPUReadback::publishReady(deviceLock, [](WebGPUReadback& canvas) {
+        return canvas.pollShared([](auto& slot) { return webGPUReady(*slot.resource); },
+                                 [](auto& slot) { return acquireWebGPUImage(*slot.resource); },
+                                 [](auto& slot) { return webGPUReleased(*slot.resource); },
+                                 [](auto& slot) { return webGPUAcquired(*slot.resource); });
+    });
+}
+
+void WebGPUReadback::publishReady(std::unique_lock<std::mutex>& deviceLock,
+                                  std::shared_ptr<void> (*poll)(WebGPUReadback&)) {
+    std::vector<std::tuple<std::shared_ptr<WebGPUReadback>, uint64_t, std::shared_ptr<void>>> ready;
+    for (auto entry = activeCanvases_.begin(); entry != activeCanvases_.end();) {
+        auto canvas = *entry++;
+        std::lock_guard lock(canvas->mutex_);
+        if (canvas->busy_ && canvas->route_ != Readback) {
+            continue;
+        }
+        if (auto token = poll(*canvas)) {
+            canvas->busy_ = true;
+            ready.emplace_back(canvas, canvas->generation_, std::move(token));
+        } else if (std::ranges::all_of(canvas->shared_.slots, [](auto& slot) { return slot.state == Slot::Free; })) {
+            canvas->shared_.slots = {};
+            if (canvas->route_ != Readback) {
+                canvas->route_ = Probe;
+            }
+            activeCanvases_.erase(canvas);
+        }
+    }
+    deviceLock.unlock();
+    for (auto& [canvas, generation, token] : ready) {
+        auto frame = std::make_shared<DecodedImageFrames>();
+        frame->frames.emplace_back(std::move(token));
+        canvas->finish(generation, std::move(frame), true);
+    }
+}
+#endif
 
 void attachWebGPUCanvas(int contextId, int width, int height, PublishCanvas publish) {
     rnwgpu::SurfaceRegistry::getInstance().attachLinuxCanvas(contextId, rnwgpu::WebGPURuntime::shared().instance(),
@@ -50,6 +167,18 @@ void WebGPUReadback::configure(const wgpu::SurfaceConfiguration& config) {
 void WebGPUReadback::stage(wgpu::Texture& texture, const wgpu::SurfaceConfiguration& config) {
     offer(texture, [this, device = config.device, alpha = config.alphaMode](const wgpu::Texture& sourceTexture,
                                                                             uint64_t generation) {
+#ifdef RNL_ENABLE_WEBGPU_SHARING
+        if (share(device, sourceTexture, alpha == wgpu::CompositeAlphaMode::Opaque, generation)) {
+            return finish(generation, nullptr);
+        }
+#else
+        {
+            std::lock_guard lock(mutex_);
+            if (generation == generation_) {
+                fallback("no-vulkan-device");
+            }
+        }
+#endif
         auto instance = device.GetAdapter().GetInstance();
         const uint32_t width = sourceTexture.GetWidth(), height = sourceTexture.GetHeight(),
                        stride = (width * 4U + 255U) & ~255U;

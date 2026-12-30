@@ -1688,6 +1688,12 @@ if(RNL_WEBGPU_ROOT)
     file(GLOB_RECURSE RNL_WEBGPU_SOURCES "${RNL_WEBGPU_CPP}/jsi/*.cpp" "${RNL_WEBGPU_CPP}/rnwgpu/*.cpp")
     target_sources(rnl_react_core PRIVATE ${RNL_WEBGPU_SOURCES} src/WebGPUReadback.cpp src/WebGPUModule.cpp)
     target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_WEBGPU)
+    if(TARGET rnl_window)
+        target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_WEBGPU_SHARING)
+        target_compile_definitions(rnl_window PRIVATE RNL_ENABLE_WEBGPU_SHARING)
+        target_sources(rnl_react_core PRIVATE src/WebGPUSharedImage.cpp)
+        target_link_libraries(rnl_react_core PRIVATE Vulkan::Vulkan)
+    endif()
     target_include_directories(rnl_react_core SYSTEM PRIVATE
         "${RNL_WEBGPU_CPP}" "${RNL_WEBGPU_CPP}/jsi" "${RNL_WEBGPU_CPP}/rnwgpu"
         "${RNL_WEBGPU_CPP}/rnwgpu/api" "${RNL_WEBGPU_CPP}/rnwgpu/api/descriptors" "${dawn_SOURCE_DIR}/include")

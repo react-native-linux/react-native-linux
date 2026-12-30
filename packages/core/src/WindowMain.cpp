@@ -24,6 +24,9 @@
 #include "TitleBarPainter.h"
 #include "ToplevelState.h"
 #include "WaylandWindow.h"
+#ifdef RNL_ENABLE_WEBGPU_SHARING
+#include "WebGPUReadback.h"
+#endif
 #include "WindowControlSequence.h"
 #include "WindowDecorations.h"
 #include "WindowRenderer.h"
@@ -1633,6 +1636,9 @@ int main(int argc, char** argv) {
 
                 if (session.has_value() && session->isReloadRequested()) {
                     session.reset();
+#ifdef RNL_ENABLE_WEBGPU_SHARING
+                    react_native_linux::pollWebGPUFrames();
+#endif
 
                     // The next runtime can reuse a field tag from either the drained batch or the teardown queue.
                     if (react_native_linux::TextInputClient* textInput = window.textInput(); textInput != nullptr) {
@@ -1658,6 +1664,9 @@ int main(int argc, char** argv) {
                     std::cout << "[rnl-reload] reloaded " << parsedArguments.bundlePath.value() << std::endl;
                 }
 
+#ifdef RNL_ENABLE_WEBGPU_SHARING
+                react_native_linux::pollWebGPUFrames();
+#endif
                 if (session.has_value()) {
                     session->deliverToplevelState(window.toplevelState());
 

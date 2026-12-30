@@ -401,6 +401,7 @@ each one.
 | --- | --- | --- |
 | `GaneshResourceCacheAndGlyphAtlas` | dropped before the next paint | The `GrDirectContext`'s own resource cache is where an uploaded image texture and the glyph atlas the text pipeline's paragraphs draw through actually live. It is *abandoned* rather than released, because releasing would free through a device that is already gone, and abandoning is what stops Ganesh issuing any further Vulkan call. |
 | `SwapchainImageSurfaces` | dropped before the next paint | Every `SkSurface` wrapping a swapchain image, and the semaphores beside them, belong to the lost device. |
+| `WebGPUSharedImages` | dropped before the next paint | Release shared images and fences after Ganesh and the swapchain surfaces, before destroying their device. |
 | `RetainedSceneDecodedImagePixels` | re-uploaded from host memory | `SkImages::RasterFromPixmapCopy` bitmaps held by the nodes drawing them. They name no `VkDevice`, so the fresh one re-uploads them on first use — dropping them would blank the window for no reason. |
 | `TextPipelineParagraphLayouts` | re-uploaded from host memory | `layoutParagraph` builds a `Paragraph` fresh for every measurement and every paint and stores none across frames, so there is nothing here to go stale. |
 
@@ -8256,7 +8257,7 @@ tarballs it unpacks. A scenario that needs this sets `"harnessAutolinking": true
 `build/dev/CMakeCache.txt` and refuses to start the run, with exit status 2 and both commands above, when the
 window was configured without that file.
 
-### WebGPU canvas readback (#924)
+### WebGPU canvas presentation (#924, #925)
 
 Linking [react-native-webgpu 0.23.0](https://www.npmjs.com/package/react-native-webgpu/v/0.23.0) requires
 Linux x86_64 and Skia. Only a linked build fetches the [pinned Dawn release](https://github.com/google/dawn/releases/tag/v20261023.194543)
@@ -8270,28 +8271,54 @@ bun run e2e --scenario webgpu-canvas
 
 A standalone consumer outside the workspace generated autolinking and codegen output from an independent
 copy of the installed package. The consumer has yet to be compiled or run. The `window` job runs `WebGPUAsyncTest`.
-CI sanitizer jobs cover only the readback state tests and omit the WebGPU sources and `WebGPUAsyncTest`.
+CI sanitizer jobs exercise state tests but omit the real WebGPU Vulkan path and `WebGPUAsyncTest`.
 
 CMake applies [the patch](../packages/core/patches/react-native-webgpu.patch) to a build copy of the package's
 `cpp/`. Remove the `SurfaceRegistry.h` hook when upstream exposes offscreen frame presentation and attachment.
 Remove the `GPUCanvasContext.cpp` hook when upstream forwards alpha mode and colour settings.
-Remove the `GPUAdapter.cpp` hook once Dawn logging no longer calls JSI on arbitrary threads.
+Remove the `GPUAdapter.cpp` logging hook once Dawn logging no longer calls JSI on arbitrary threads, and its shared
+memory and fence feature request when upstream requests those features on Linux.
 Drop the `RuntimeContext` overload when upstream can await a future by Dawn instance alone.
 Remove the `AsyncTaskHandle`, `RuntimeContext` and `GPUDevice` teardown hooks when upstream releases pending
 promises and `device.lost` callbacks before runtime destruction and ignores late completions after reload.
 Drop the `GPURenderPassEncoder.cpp` fix when upstream uses `std::nullptr_t` in both `setBindGroup` checks.
 
-Each published frame reaches Skia by CPU readback. The canvas accepts standard sRGB with `rgba8unorm` or
+Skia uses shared Vulkan images when supported and CPU readback otherwise. The canvas accepts sRGB with `rgba8unorm` or
 `bgra8unorm` and opaque or premultiplied alpha. Configuration rejects Display P3, HDR and devices without
 `implicitDeviceSynchronization` (enabled by default). `createImageBitmap`, view snapshots, video playback and
 native frame import report unsupported errors. `NativeBufferView` logs a warning and mounts empty.
 A canvas restored after hiding or suspension can remain empty until the next draw.
-Device loss and presentation from a worker runtime remain untested with real Dawn.
+Renderer device loss copies each shared canvas's latest frame again, so each canvas keeps that frame's source
+texture (width × height × 4 bytes) until its next draw. A frame presented before Vulkan returns can use readback
+with `reason=no-vulkan-device`. A canvas that cannot share probes again after the renderer is rebuilt or on
+`configure()`. A failed allocation or import keeps readback until the next `configure()`.
+Worker presentation remains untested with real Dawn.
 
 Readback can stall JavaScript for the duration of GPU work. The thread waiting for the buffer map can hold
 [Dawn's `mFencesInFlight` lock during `vkWaitForFences`](https://github.com/google/dawn/blob/1716e88cc9e58398fab5d4473f7f2e858667b677/src/dawn/native/vulkan/QueueVk.cpp#L451-L471).
 A [queue submission](https://github.com/google/dawn/blob/1716e88cc9e58398fab5d4473f7f2e858667b677/src/dawn/native/vulkan/QueueVk.cpp#L330-L333)
-on the JS thread needs that same lock. The shared-image path planned in #925 avoids this readback wait.
+on the JS thread needs that same lock. Shared images skip the buffer map but still submit on the JS thread.
+The frame loop polls even on idle ticks. It skips a poll if the producer holds the device lock.
+[Skia waits at `FRAGMENT_SHADER | TRANSFER`](https://github.com/rust-skia/skia/blob/c9c3c5a91e9d74181a2ca34de81d78fef9b4d2b6/src/gpu/ganesh/vk/GrVkCommandBuffer.cpp#L646-L657), so the renderer explicitly waits at `ALL_COMMANDS` to acquire image ownership.
+
+Lavapipe CI checks the readback reason and reload golden. Import/export, fence handoff, layouts, shared pixels and loss with live slots require hardware.
+For sharing code or Dawn/Skia pin changes, bundle the `webgpu-canvas.tsx` scene and run it on a Radeon GPU. `RADV_ICD` names
+Mesa's RADV manifest: `radeon_icd.json` on Ubuntu and Arch Linux, `radeon_icd.x86_64.json` on Fedora.
+
+```sh
+RADV_ICD=/usr/share/vulkan/icd.d/radeon_icd.json
+WEBGPU_BUNDLE="$PWD/build/webgpu-canvas.js"
+(cd packages/test-harness && node scripts/bundle.ts "$WEBGPU_BUNDLE" test-bundles/webgpu-canvas.tsx)
+VK_DRIVER_FILES="$RADV_ICD" VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 \
+  build/dev/bin/rnl_window --fabric "$WEBGPU_BUNDLE" --frames 600 --frame-log frames.jsonl --screenshot canvas.png >gate.log 2>&1
+grep -F '[WebGPU] route=shared' gate.log && ! grep -F '[WebGPU] route=readback' gate.log
+```
+
+Check validation output and the three canvases against the golden.
+The repository has no trigger for a loss after the first shared frame: `--window-debug` loses the device before one is
+published. The recorded runs preloaded a local shim that returned `VK_ERROR_DEVICE_LOST` from `vkAcquireNextImageKHR`
+once a chosen number of shared frames had been published. Such a run logs `route=readback` while Vulkan is gone, so skip
+the no-readback check for it. See #918 for the remaining hardware runs.
 
 ### Fast Refresh (#81)
 

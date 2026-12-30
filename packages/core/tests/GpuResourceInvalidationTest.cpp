@@ -20,12 +20,13 @@ struct InvalidationRow {
 
 // The contract restated as data, in the order the recovery drops them in: the Ganesh context is abandoned before
 // the surfaces built on it are released, so the last reference to a surface cannot free through a device that is
-// already gone. The two host-memory entries are as load-bearing as the two device-owned ones, because they are
+// already gone. The two host-memory entries are as load-bearing as the device-owned ones, because they are
 // what says a decoded bitmap and a laid-out paragraph must *not* be thrown away on a resume.
-constexpr std::array<InvalidationRow, 4> kInvalidationTable{{
+constexpr std::array<InvalidationRow, 5> kInvalidationTable{{
     {GpuCachedResource::GaneshResourceCacheAndGlyphAtlas, "ganesh-resource-cache-and-glyph-atlas",
      GpuResourceFate::DroppedBeforeTheNextPaint},
     {GpuCachedResource::SwapchainImageSurfaces, "swapchain-image-surfaces", GpuResourceFate::DroppedBeforeTheNextPaint},
+    {GpuCachedResource::WebGPUSharedImages, "webgpu-shared-images", GpuResourceFate::DroppedBeforeTheNextPaint},
     {GpuCachedResource::RetainedSceneDecodedImagePixels, "retained-scene-decoded-image-pixels",
      GpuResourceFate::ReuploadedFromHostMemory},
     {GpuCachedResource::TextPipelineParagraphLayouts, "text-pipeline-paragraph-layouts",
