@@ -50,7 +50,8 @@ namespace react_native_linux {
  * with: an `AsyncPromise` settled, and then released, on a worker thread while the frame thread runs is what
  * `CrossThreadPromiseStressTest` holds TSan-clean (#77).
  *
- * Shutdown contract: destruction quits the JavaScript thread synchronously, then releases the TurboModules, the
+ * Shutdown contract: destruction quits the JavaScript thread synchronously, closes the WebSockets so that no I/O
+ * thread is left holding a module (#739), then releases the TurboModules, the
  * animated manager provider and this host's own `TimerManager` reference, and only then destroys the instance.
  * The thread goes first because the instance's teardown assumes no further task can be scheduled onto it; the
  * rest go before the instance because each owns a `jsi` value — a `TurboModule`'s cached `jsi::WeakObject`, a

@@ -1,6 +1,7 @@
 #include "ReactHost.h"
 
 #include "AutomationProtocol.h"
+#include "BeastWebSocketClient.h"
 #include "ConsoleBinding.h"
 #include "CurlHttpClient.h"
 #include "IntlBinding.h"
@@ -210,6 +211,8 @@ ReactHost::~ReactHost() noexcept {
         registry.worklets().invalidate();
     });
     javaScriptThread_->quitSynchronous();
+    // #739: after JavaScript can open no more sockets, and before the modules and the runtime go.
+    BeastWebSocketClient::closeAll("the host was destroyed");
     animationFrameQueue_.clear();
     turboModuleRegistry_.reset();
     animatedNodesManagerProvider_.reset();

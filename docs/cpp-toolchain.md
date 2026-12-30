@@ -1297,8 +1297,11 @@ characters fail before resolution. A leading dot would tell OpenSSL to match any
 bytes stay encoded in the upgrade request.
 
 After DNS resolution, one deadline covers the TCP connection, TLS negotiation and WebSocket upgrade. The
-client ignores overlapping pings. A separate close deadline starts when the client requests a close or
-receives a close frame, whichever comes first. A terminal read closes TCP and cancels the deadline so a
+client ignores overlapping pings. Closing or destroying a client never waits: the I/O thread owns the
+connection, sends queued messages and the close frame, and frees the connection when it ends. A separate close
+deadline starts when the client requests a close or receives a close frame, whichever comes first. Tearing down
+a `ReactHost` closes every connection and shortens the deadline to one second, as does process exit, which then
+joins the I/O threads. A terminal read closes TCP and cancels the deadline so a
 half-closed peer cannot leave a write pending. If the deadline expires, the client reports the close and stops
 the event loop. The I/O thread then closes TCP, restarts the loop and polls for queued completions. A queued
 read can start waiting on a Beast lock during a poll, so the thread cancels any remaining operations and

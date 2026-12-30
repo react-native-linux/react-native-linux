@@ -1,19 +1,10 @@
 #pragma once
 
-#include <boost/asio/cancellation_signal.hpp>
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/ssl/stream.hpp>
-#include <boost/asio/steady_timer.hpp>
-#include <boost/beast/core/flat_buffer.hpp>
-#include <boost/beast/core/tcp_stream.hpp>
-#include <boost/beast/websocket/stream.hpp>
+#include <boost/asio/ssl/context.hpp>
 #include <chrono>
-#include <deque>
+#include <memory>
 #include <optional>
 #include <string>
-#include <thread>
-#include <variant>
 
 #include <react/http/IWebSocketClient.h>
 
@@ -41,15 +32,36 @@ boost::asio::ssl::context makeWebSocketTlsContext();
  * a Metro HMR socket hits: a URL without a port resolves port 0, a close handshake the peer never answers blocks
  * the closing thread forever, and a close the server starts is logged rather than reported. Here the port
  * defaults to 80 or 443, one `handshakeTimeout` covers the TCP connection, TLS and WebSocket upgrade, and
- * every ending reaches the closed callback exactly once.
+ * the end of an open connection reaches the closed callback once. A connect that fails reports only its failure.
  *
- * Threading contract: the owner sets callbacks before connecting and closes from outside the I/O thread.
- * The I/O thread owns the socket and serializes open and close notifications. If it has already stopped,
- * the caller reports the close after joining. The destructor closes, so no callback runs after it returns.
+ * Threading contract: the owner sets callbacks before connecting, connects once, and calls every member from outside
+ * the I/O thread, except that callbacks may call `send` and `ping`. This object is only a handle: from `connect` on,
+ * the I/O thread owns the connection and frees it as soon as it ends; the handle holds it only for the length of a
+ * call. `close` and the destructor, which closes, never wait for the peer or for a DNS lookup. `close` reports the
+ * close, and the failure of a connect still in progress, on the caller's thread. The I/O thread then sends what was
+ * queued and the close frame, and drops a peer that has not finished after `handshakeTimeout`.
+ *
+ * An open connection has no deadline, so a peer that vanishes without closing TCP is noticed only by the next `close`
+ * or by the kernel. That includes a peer that goes silent after a malformed frame, which Beast answers by itself.
+ *
+ * One recursive lock per connection is held while a callback runs, so once `close` returns no callback is running or
+ * will run. That makes two demands on callbacks. They may only post work, never wait for the thread that closes or own
+ * a client; those `WebSocketModule` installs lock a weak reference and post through `CallInvoker::invokeAsync`. And
+ * because such a callback briefly owns its module, the host calls `closeAll` before it releases its modules and
+ * runtime; otherwise the I/O thread could be the one to destroy the module, after its runtime.
+ *
+ * At process exit a static destructor calls `closeAll` and joins every I/O thread before OpenSSL cleans up.
+ * `kTeardownGrace` bounds that wait, except for a DNS lookup already in flight, which cannot be interrupted.
  */
 class BeastWebSocketClient final : public facebook::react::IWebSocketClient {
 public:
     static constexpr std::chrono::milliseconds kDefaultHandshakeTimeout{5000};
+
+    /** How long the peers `closeAll` closes get to receive queued messages and to answer the close frame. */
+    static constexpr std::chrono::milliseconds kTeardownGrace{1000};
+
+    /** Closes every connection in the process, which hosts one `ReactHost` at a time. Never waits for a peer. */
+    static void closeAll(const std::string& reason);
 
     explicit BeastWebSocketClient(std::chrono::milliseconds handshakeTimeout = kDefaultHandshakeTimeout);
     BeastWebSocketClient(const BeastWebSocketClient&) = delete;
@@ -66,40 +78,10 @@ public:
     void ping() override;
 
 private:
-    void prepareTls();
-    bool beginClose();
-    void onResolved(const boost::system::error_code& error,
-                    const boost::asio::ip::tcp::resolver::results_type& results);
-    void onConnected(const boost::system::error_code& error);
-    void startWebSocketHandshake(const boost::system::error_code& error);
-    void onHandshake(const boost::system::error_code& error);
-    void readNext();
-    void writeNext();
-    void reportClosed(const std::string& reason);
+    class Connection;
 
-    std::chrono::milliseconds handshakeTimeout_;
-    OnConnectCallback onConnect_;
-    OnClosedCallback onClosed_;
-    OnMessageCallback onMessage_;
-    WebSocketEndpoint endpoint_;
-    boost::asio::io_context ioContext_;
-    boost::asio::ip::tcp::resolver resolver_{ioContext_};
-    using PlainStream = boost::beast::websocket::stream<boost::beast::tcp_stream&>;
-    using SecureStream = boost::beast::websocket::stream<boost::asio::ssl::stream<boost::beast::tcp_stream&>>;
-    boost::beast::tcp_stream tcp_{ioContext_};
-    boost::asio::steady_timer closeTimer_{ioContext_};
-    boost::asio::cancellation_signal cancelRead_;
-    boost::asio::cancellation_signal cancelClose_;
-    boost::asio::cancellation_signal cancelWrite_;
-    boost::asio::cancellation_signal cancelPing_;
-    std::variant<PlainStream, SecureStream> stream_{std::in_place_type<PlainStream>, tcp_};
-    boost::beast::flat_buffer readBuffer_;
-    std::deque<std::string> pendingWrites_;
-    bool isOpen_{false};
-    bool isWriting_{false};
-    bool isPinging_{false};
-    bool hasReportedClose_{false};
-    std::thread ioThread_;
+    std::shared_ptr<Connection> unstarted_;
+    std::weak_ptr<Connection> connection_;
 };
 
 } // namespace react_native_linux
