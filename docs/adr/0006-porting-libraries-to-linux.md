@@ -42,9 +42,9 @@ The [port guide](../ecosystem/linux-support-contract.md) explains the proof and 
 - [The merged op-sqlite port #905](https://github.com/react-native-linux/react-native-linux/pull/905) builds
   the installed package's C++ against system SQLite with a compatibility header and a TurboModule that installs
   its JSI proxy. The app enables this build by linking the package.
-  [Nitro #152](https://github.com/react-native-linux/react-native-linux/issues/152) is another
-  candidate for the compile path. On main, `nitro.json` discovery classifies hybrid objects by whether they
-  declare an `all` implementation. It does not build or register them.
+  [Nitro #152](https://github.com/react-native-linux/react-native-linux/issues/152) builds the 0.37.2 runtime
+  from the installed package's C++ when an app links it. Discovery classifies hybrid objects in `nitro.json`,
+  and [automatic registration](https://github.com/react-native-linux/react-native-linux/issues/153) is pending.
 - [Native-stack header #891](https://github.com/react-native-linux/react-native-linux/issues/891) proposes resolving
   React Navigation's `NativeStackView.native` to the published generic sibling on Linux, using its own
   JavaScript view and header.

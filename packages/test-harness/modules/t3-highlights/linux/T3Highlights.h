@@ -8,7 +8,7 @@ namespace facebook::react {
 
 /**
  * `T3Highlights` on Linux: T3 Code's `@pierre/highlights` lexer in `modules/t3-highlights`, served as a C++
- * TurboModule until Nitro runs on Linux (#152, #153). `tokenize(source, language)` keeps the Nitro method's
+ * TurboModule until hybrid libraries autolink (#153). `tokenize(source, language)` keeps the Nitro method's
  * contract: `(endUtf16, tokenId)` uint32 pairs in an `ArrayBuffer`, or `undefined` when the language is not a lexer
  * ID or the lexer cannot run. The lexer is the module's own `t3_highlights_tokenize`, the C that iOS and Android run.
  *
