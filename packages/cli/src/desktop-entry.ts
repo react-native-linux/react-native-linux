@@ -3,6 +3,7 @@ interface DesktopEntryManifest {
   readonly displayName: string;
   readonly comment?: string;
   readonly exec: string;
+  readonly execArguments?: readonly string[];
   readonly icon: string;
   readonly categories: readonly string[];
   readonly urlSchemes?: readonly string[];
@@ -40,11 +41,12 @@ const joinDesktopEntryList = (items: readonly string[]): string =>
 
 const executableNeedsQuoting = /[\s"'\\><~|&;$*?#()`]/u;
 
-const quoteExecutableArgument = (exec: string): string => {
-  if (!executableNeedsQuoting.test(exec)) {
-    return exec;
+const quoteExecutableArgument = (argument: string): string => {
+  const escapedPercent = argument.replaceAll("%", "%%");
+  if (!executableNeedsQuoting.test(escapedPercent)) {
+    return escapedPercent;
   }
-  const shellEscaped = exec
+  const shellEscaped = escapedPercent
     .replaceAll("\\", String.raw`\\`)
     .replaceAll('"', String.raw`\"`)
     .replaceAll("$", String.raw`\$`)
@@ -83,12 +85,16 @@ const generateDesktopEntry = (manifest: DesktopEntryManifest): GeneratedDesktopE
   const { fieldCode, mimeTypes } = resolveMimeTypesAndFieldCode(manifest.urlSchemes, manifest.fileAssociationMimeTypes);
   const { comment } = manifest;
 
+  const execCommand = [manifest.exec, ...(manifest.execArguments ?? [])]
+    .map((argument) => quoteExecutableArgument(argument))
+    .join(" ");
+
   const lines = [
     "[Desktop Entry]",
     "Type=Application",
     `Name=${escapeDesktopEntryValue(manifest.displayName)}`,
     ...(typeof comment === "string" ? [`Comment=${escapeDesktopEntryValue(comment)}`] : []),
-    `Exec=${escapeDesktopEntryValue(quoteExecutableArgument(manifest.exec))}${fieldCode}`,
+    `Exec=${escapeDesktopEntryValue(execCommand)}${fieldCode}`,
     `Icon=${icon}`,
     `Categories=${joinDesktopEntryList(manifest.categories)}`,
     "Terminal=false",

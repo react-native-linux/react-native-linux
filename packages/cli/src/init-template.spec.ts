@@ -27,7 +27,11 @@ const appVersions = readDependencyVersions(path.join(appDirectory, "package.json
 
 describe("the init template", () => {
   it("names its placeholder and template directory the way the community CLI reads them", () => {
-    expect(templateConfig).toStrictEqual({ placeholderName: "HelloWorld", templateDir: "./template" });
+    expect(templateConfig).toStrictEqual({
+      placeholderName: "HelloWorld",
+      templateDir: "./template",
+      titlePlaceholder: "Hello App Display Name",
+    });
     expect(readFileSync(path.join(appDirectory, "index.tsx"), "utf8")).toContain('registerComponent("HelloWorld"');
   });
 
@@ -35,7 +39,7 @@ describe("the init template", () => {
     expect(readJson(path.join(appDirectory, "package.json"))).toMatchObject({
       scripts: {
         "launch:linux":
-          "rnl_window --fabric build/index.linux.bundle.js --module 'HelloWorld' --app-id 'org.example.HelloWorld'",
+          "rnl_window --fabric build/index.linux.bundle.js --module 'HelloWorld' --app-id 'org.example.HelloWorld' --title \"Hello App Display Name\"",
         linux: "pnpm bundle:linux && pnpm launch:linux",
       },
     });

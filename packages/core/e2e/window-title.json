@@ -1,0 +1,21 @@
+{
+  "name": "window-title",
+  "bundle": "decorations-target.js",
+  "ready": "decorations-target: committed surface 1",
+  "frames": 30,
+  "env": {
+    "WAYLAND_DEBUG": "client"
+  },
+  "windowFlags": [
+    "--force-client-decorations",
+    "--app-id",
+    "org.reactnative.linux.e2e",
+    "--title",
+    "Default App",
+    "--title",
+    "The Flagship"
+  ],
+  "steps": ["sleep 200"],
+  "expect": [".set_title(\"The Flagship\")", "[rnl-decorations] mode=client app-id=org.reactnative.linux.e2e"],
+  "reject": [".set_title(\"react-native-linux\")", ".set_title(\"Default App\")"]
+}

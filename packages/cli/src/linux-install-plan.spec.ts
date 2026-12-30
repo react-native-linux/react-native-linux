@@ -67,7 +67,7 @@ describe("planLinuxInstall", () => {
     expect(files[desktopEntryFileIndex]?.destinationPath).toBe(
       "usr/share/applications/org.reactnativelinux.Flagship.desktop",
     );
-    expect(files[desktopEntryFileIndex]?.contents).toContain("Exec=/usr/bin/flagship\n");
+    expect(files[desktopEntryFileIndex]?.contents).toContain('Exec=/usr/bin/flagship --title "The Flagship"\n');
     expect(files[desktopEntryFileIndex]?.sourcePath).toBeNull();
   });
 
@@ -84,7 +84,7 @@ describe("planLinuxInstall", () => {
         desktopEntryFileIndex
       ]?.contents ?? "";
 
-    expect(contents).toContain("Exec=/usr/bin/flagship %u\n");
+    expect(contents).toContain('Exec=/usr/bin/flagship --title "The Flagship" %u\n');
     expect(contents).toContain("MimeType=x-scheme-handler/flagship;application/x-flagship;\n");
   });
 
@@ -112,6 +112,14 @@ describe("planLinuxInstall identity with the running application", () => {
     expect(
       assertLinuxInstallIdentity(plan.files[desktopEntryFileIndex]?.contents ?? "", plan.applicationIdentifier),
     ).toBeUndefined();
+  });
+
+  it("passes the manifest displayName as --title with desktop-entry escaping", () => {
+    const displayName = 'Café 100% $5 "Pro"';
+    const contents = plannedFiles({ displayName })[desktopEntryFileIndex]?.contents ?? "";
+
+    expect(contents).toContain(`Name=${displayName}\n`);
+    expect(contents).toContain(`${String.raw`Exec=/usr/bin/flagship --title "Café 100%% \\$5 \\"Pro\\""`}\n`);
   });
 
   it("rejects an icon tree that belongs to another application identifier", () => {

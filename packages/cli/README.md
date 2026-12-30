@@ -90,7 +90,7 @@ schema this is read from, so identity is invented once rather than at every poin
 
 - `LinuxBundleManifest` (`src/linux-bundle-manifest.ts`) holds `applicationIdentifier` (a reverse-DNS identifier
   — the same field `DesktopEntryManifest.applicationIdentifier` (#356) is fed from), `displayName` (free text,
-  used only for the `Name` key — renaming it never changes anything identity-derived), `version` (semantic),
+  used for the desktop entry's `Name` and `Exec --title` — renaming it never changes anything identity-derived), `version` (semantic),
   `categories`, `shortDescription`, `longDescription`, `homepage`, `licence`, `iconSourcePaths` (fed to
   `layoutHicolorIconTree`), and the optional `urlSchemes`, `fileAssociationMimeTypes` and
   `extraRuntimeDependencies`. `validateLinuxBundleManifest(candidate)` checks every field, rejects an unrecognized

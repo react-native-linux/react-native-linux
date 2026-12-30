@@ -85,6 +85,7 @@ const planLinuxInstall = (
     comment: manifest.shortDescription,
     displayName: manifest.displayName,
     exec: executablePath,
+    execArguments: ["--title", manifest.displayName],
     icon: manifest.applicationIdentifier,
     ...("fileAssociationMimeTypes" in manifest ? { fileAssociationMimeTypes: manifest.fileAssociationMimeTypes } : {}),
     ...("urlSchemes" in manifest ? { urlSchemes: manifest.urlSchemes } : {}),
