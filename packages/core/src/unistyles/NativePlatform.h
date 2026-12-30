@@ -49,23 +49,18 @@ public:
     }
 
     unistyles::Dimensions getStatusBarDimensions() override { return {}; }
-
     unistyles::Dimensions getNavigationBarDimensions() override { return {}; }
 
     bool getPrefersRtlDirection() override { return direction_->isRightToLeft(); }
 
     void setRootViewBackgroundColor(double) override {}
-
     void setNavigationBarHidden(bool) override {}
-
     void setStatusBarHidden(bool) override {}
-
     void setImmersiveMode(bool) override {}
 
     Snapshot getMiniRuntime() override;
 
     void registerPlatformListener(const PlatformListener& listener) override { platformListener_ = listener; }
-
     void registerImeListener(const ImeListener& listener) override { imeListener_ = listener; }
 
     void unregisterPlatformListeners() override {
@@ -74,9 +69,7 @@ public:
     }
 
     void dimensionsChanged() { notify({DIMENSIONS, BREAKPOINTS, ORIENTATION, PIXELRATIO}); }
-
     void appearanceChanged() { notify({COLORSCHEME}); }
-
     void directionChanged() { notify({RTL}); }
 
 private:

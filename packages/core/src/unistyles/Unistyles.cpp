@@ -4,7 +4,6 @@
 #include <HybridShadowRegistry.h>
 #include <HybridStyleSheet.h>
 #include <NitroModules/HybridObjectRegistry.hpp>
-#include <ReactCommon/CallInvoker.h>
 #include <utility>
 
 namespace react_native_linux {
