@@ -1,0 +1,24 @@
+diff --git a/cxx/shadowTree/ShadowTreeDiagnostics.cpp b/cxx/shadowTree/ShadowTreeDiagnostics.cpp
+--- a/cxx/shadowTree/ShadowTreeDiagnostics.cpp
++++ b/cxx/shadowTree/ShadowTreeDiagnostics.cpp
+@@ -362,7 +362,7 @@
+ 
+         try {
+             auto expectedRawProps = getExpectedProps(rt, parser, linkedFamily.unistyles);
+-            PropsParserContext propsParserContext{committed->getSurfaceId(), *committed->getContextContainer()};
++            PropsParserContext propsParserContext{committed->getSurfaceId(), *uiManager.getContextContainer()};
+             auto expectedProps = committed->getComponentDescriptor().cloneProps(
+                 propsParserContext,
+                 committed->getProps(),
+diff --git a/cxx/shadowTree/ShadowTreeManager.cpp b/cxx/shadowTree/ShadowTreeManager.cpp
+--- a/cxx/shadowTree/ShadowTreeManager.cpp
++++ b/cxx/shadowTree/ShadowTreeManager.cpp
+@@ -78,7 +78,7 @@
+                     return rootShadowNode;
+                 }
+ 
+-                PropsParserContext propsParserContext{shadowTree.getSurfaceId(), *oldRootShadowNode.getContextContainer()};
++                PropsParserContext propsParserContext{shadowTree.getSurfaceId(), *UIManagerBinding::getBinding(rt)->getUIManager().getContextContainer()};
+                 auto newRootShadowNode = oldRootShadowNode.cloneMultiple(familiesIt->second, [&](const ShadowNode& oldShadowNode, const ShadowNodeFragment& fragment) {
+                     auto propsIt = tagToProps.find(oldShadowNode.getTag());
+ 

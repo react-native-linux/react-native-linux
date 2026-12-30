@@ -52,6 +52,9 @@ Compile new library-specific native code only when an application links the libr
   `platforms.linux: null`. Resize updates dimensions, breakpoints, orientation and pixel ratio. Color scheme and RTL
   follow live changes. Insets and bars measure zero. Content size is `Default`. IME events, bar controls and root color
   are unsupported. Guard `setImmersiveMode` with `Platform.OS` because the method is undefined on Linux.
+  Apps install the published package without this workspace's patch. Its style commits bind a reference to a null
+  `ContextContainer`, which is undefined behavior on every platform. It is harmless on Linux with today's
+  props, because none of the parsers Linux compiles read the container (#988).
 - **Overlays.** Follow the [overlay workflow](upstream-streaming.md#creating-an-overlay) when the ADR calls
   for vendoring and patches.
 

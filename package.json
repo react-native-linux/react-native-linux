@@ -106,6 +106,7 @@
     }
   },
   "patchedDependencies": {
+    "react-native-unistyles@3.8.1": "patches/react-native-unistyles@3.8.1.patch",
     "react-native-worklets@0.13.1": "patches/react-native-worklets@0.13.1.patch"
   },
   "trustedDependencies": []

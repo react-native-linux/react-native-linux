@@ -1386,6 +1386,10 @@ plugin backports [import forwarding](https://github.com/software-mansion/react-n
 The native build's `RuntimeManager.cpp` copies a worker initialization error's message before the worker and its
 JSI values expire. Drop that hunk when upstream propagates errors safely across runtimes (#916).
 
+`patches/react-native-unistyles@3.8.1.patch` takes the prop parser's `ContextContainer` from the `UIManager`. The
+package reads it from the root shadow node, where React Native leaves it null. Drop the patch when a release fixes
+both lines (#988). Both patches apply only in this workspace. Apps install the published packages (#681).
+
 Where `Common/cpp` does not build on a third platform, `src/WorkletsLinuxPrefix.h` — the
 counterpart of the package's Android `WorkletsPCH.h`, compiled in as a precompiled prefix — makes up the
 difference, and each entry is an upstream ask:
