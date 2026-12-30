@@ -153,6 +153,22 @@ TEST(WorkletsModuleTest, MissingWorkletsEntryPointThrowsInJavaScript) {
     EXPECT_FALSE(host.hasReportedFatalError());
 }
 
+TEST(WorkletsModuleTest, WorkerBundleErrorIsCatchableOnTheReactNativeRuntime) {
+    ReactHost host;
+    std::string bundle(kBundle);
+    bundle.insert(bundle.find("globalThis.__customSerializationRegistry"),
+                  "if (globalThis.__RUNTIME_KIND === 3) throw new Error('Worker bundle failed');");
+    bundle.insert(bundle.find("} catch (error)"), "createWorker('worker', true);");
+    host.loadScript(std::make_unique<facebook::react::JSBigStdString>(bundle), "worker-error.js");
+    host.drainJavaScriptThread();
+    ASSERT_FALSE(host.hasReportedFatalError());
+    EXPECT_NE(javaScriptTrace(host).find("Worker bundle failed"), std::string::npos);
+    host.loadScript(std::make_unique<facebook::react::JSBigStdString>("globalThis.workletsTrace = Math.max(1, 42);"),
+                    "after-error.js");
+    host.drainJavaScriptThread();
+    EXPECT_EQ(javaScriptTrace(host), "42");
+}
+
 TEST(WorkletsModuleTest, WorkerLoadingBundleOutlivesReactHost) {
     LoadBarrier loading;
     auto host = std::make_unique<ReactHost>();

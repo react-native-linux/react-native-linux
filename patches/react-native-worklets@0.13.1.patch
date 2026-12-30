@@ -77,3 +77,17 @@ diff --git a/plugin/index.js b/plugin/index.js
 -      return binding.kind === "module" && binding.constant && (binding.path.isImportSpecifier() || binding.path.isImportDefaultSpecifier()) && binding.path.parentPath.isImportDeclaration();
 +      return binding.kind === "module" && binding.constantViolations.length === 0 && (binding.path.isImportSpecifier() || binding.path.isImportDefaultSpecifier()) && binding.path.parentPath.isImportDeclaration();
      }
+diff --git a/Common/cpp/worklets/WorkletRuntime/RuntimeManager.cpp b/Common/cpp/worklets/WorkletRuntime/RuntimeManager.cpp
+--- a/Common/cpp/worklets/WorkletRuntime/RuntimeManager.cpp
++++ b/Common/cpp/worklets/WorkletRuntime/RuntimeManager.cpp
+@@ -5,2 +5,3 @@
+ #include <memory>
++#include <stdexcept>
+ #include <string>
+@@ -67,1 +68,5 @@
+-  workletRuntime->init(targetProxy);
++  try {
++    workletRuntime->init(targetProxy);
++  } catch (const jsi::JSError &error) {
++    throw std::runtime_error(error.getMessage());
++  }

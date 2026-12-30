@@ -1367,7 +1367,10 @@ software-mansion/react-native-reanimated#11237 (issue #10845), whose worklets ha
 the bump that contains it. The `worklets-round-trip` scenario's `maxJournalledFrames` is its proof: an idle window
 caps the run at 28 journalled frames (measured 20–22, against 388 unpatched), and a UI-runtime `setTimeout` started from idle still fires. Bun applies `patchedDependencies` only in the workspace that declares it, so an app outside this repository must carry the same patch (its package manager's `patchedDependencies` or patch-package) until the upstream ask ships; #681 owns delivering it to apps.
 
-No C++ is patched. Where `Common/cpp` does not build on a third platform, `src/WorkletsLinuxPrefix.h` — the
+The `RuntimeManager.cpp` hunk copies a worker initialization error's message before the worker and its JSI
+values expire. Drop it when upstream propagates the error without sharing a JSI value across runtimes (#916).
+
+Where `Common/cpp` does not build on a third platform, `src/WorkletsLinuxPrefix.h` — the
 counterpart of the package's Android `WorkletsPCH.h`, compiled in as a precompiled prefix — makes up the
 difference, and each entry is an upstream ask:
 
