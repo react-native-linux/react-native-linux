@@ -267,9 +267,9 @@ TEST_F(InputDispatcherTest, TheFirstKeyAfterACommitUsesTheNewLengthLimitAndMulti
     focus(kFieldGammaTag);
 
     const auto mounted = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
-    const auto props = fieldDescriptor_.cloneProps(
-        PropsParserContext{kSurfaceId, *contextContainer_}, mounted->getProps(),
-        RawProps{folly::dynamic::object("maxLength", 6)("multiline", true)});
+    const auto props =
+        fieldDescriptor_.cloneProps(PropsParserContext{kSurfaceId, *contextContainer_}, mounted->getProps(),
+                                    RawProps{folly::dynamic::object("maxLength", 6)("multiline", true)});
     const auto updated = mounted->clone({.props = props});
     react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{updated}));
     sink_.stateCalls.clear();
@@ -606,10 +606,9 @@ TEST_F(InputDispatcherImeTest, MakingAComposingFieldReadOnlyDisablesImeAndCancel
 }
 
 TEST_F(InputDispatcherImeTest, AQueuedClearSurvivesImeTeardown) {
-    makeReadOnly(folly::dynamic::object(),
-                 {{.tag = kFieldAlphaTag,
-                   .name = "setTextAndSelection",
-                   .args = folly::dynamic::array(kPreeditEventCount, "", 0, 0)}});
+    makeReadOnly(folly::dynamic::object(), {{.tag = kFieldAlphaTag,
+                                             .name = "setTextAndSelection",
+                                             .args = folly::dynamic::array(kPreeditEventCount, "", 0, 0)}});
     deliverTeardownAndExpectText("");
 }
 

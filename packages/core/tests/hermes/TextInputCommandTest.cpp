@@ -48,10 +48,13 @@ public:
     }
 
     void blurField() override {}
+
     void setSurroundingText(std::string text, int32_t /*cursor*/, int32_t /*anchor*/) override {
         pendingText_ = std::move(text);
     }
+
     void setCursorRectangle(int32_t /*x*/, int32_t /*y*/, int32_t /*width*/, int32_t /*height*/) override {}
+
     void flushTextInput() override {
         EXPECT_EQ(pendingText_, "");
         pendingText_.reset();

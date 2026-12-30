@@ -387,14 +387,14 @@ void StateRecordingTextInputControllerTest::expectEmptyWritesOnReveal(const std:
     for (const Tag tag : {kFieldTag, kSecondFieldTag}) {
         fields.push_back(react_native_linux::makeConfiguredShadowNode(
             stateFieldDescriptor_, tag, kSurfaceId, contextContainer_,
-            folly::dynamic::object("secureTextEntry", true)("accessible", true),
-            std::make_shared<const ChildList>()));
+            folly::dynamic::object("secureTextEntry", true)("accessible", true), std::make_shared<const ChildList>()));
     }
     react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(fields)));
     react_native_linux::InputDispatcher dispatcher(uiManager_, mountingManager_, kSurfaceId);
     dispatcher.dispatch({});
     dispatcher.dispatchCommands({{.tag = kFieldTag, .name = "focus", .args = folly::dynamic::object()},
-                                 setText(kFieldTag, "sample", 6), setText(kSecondFieldTag, "sample")});
+                                 setText(kFieldTag, "sample", 6),
+                                 setText(kSecondFieldTag, "sample")});
     dispatcher.finishInputFrame();
 
     const auto maskedWrites = takeStateWrites();
@@ -408,9 +408,9 @@ void StateRecordingTextInputControllerTest::expectEmptyWritesOnReveal(const std:
     for (const auto& field : root->getChildren()) {
         const auto node = std::static_pointer_cast<const TextInputShadowNode>(field);
         ASSERT_EQ(node->getStateData().attributedStringBox.getValue().getString(), "••••••");
-        const auto props = stateFieldDescriptor_.cloneProps(
-            PropsParserContext{kSurfaceId, *contextContainer_}, node->getProps(),
-            RawProps{folly::dynamic::object("secureTextEntry", false)});
+        const auto props =
+            stateFieldDescriptor_.cloneProps(PropsParserContext{kSurfaceId, *contextContainer_}, node->getProps(),
+                                             RawProps{folly::dynamic::object("secureTextEntry", false)});
         revealed.push_back(node->clone({.props = props}));
     }
     react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(std::move(revealed)));
