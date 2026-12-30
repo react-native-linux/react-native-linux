@@ -116,7 +116,12 @@ describe("library prerequisites", () => {
     writePackage("older-native", "package.json", JSON.stringify({ version: "0.9.0" }));
     writePackage(LIBRARY, "src/ExtraViewNativeComponent.ts", componentSpec("ExtraView", ""));
     const result = checkLibraryCoverage(repositoryRoot, inventory, [...pendingRows, ...matrix]);
-    for (const name of ["first-uncovered-native", "second-uncovered-native", "ExtraView.component", "older-native"]) {
+    for (const name of [
+      "first-uncovered-native",
+      "second-uncovered-native",
+      "ExtraView.component",
+      "older-native: installed version differs from contract version 1.0.0",
+    ]) {
       expect(result.problems.join("\n")).toContain(name);
     }
   });
@@ -245,7 +250,6 @@ describe("Flow specs", () => {
   });
 });
 const SQLITE = "@op-engineering/op-sqlite";
-
 const writeSqliteFixture = (types: string): void => {
   writePackage(SQLITE, "package.json", JSON.stringify({ version: VERSION }));
   writePackage(SQLITE, "src/types.ts", types);
@@ -291,6 +295,6 @@ export type PreparedStatement = { execute(): void };
     writeSqliteFixture(
       `export type OPSQLiteProxy = { open(): void }; export type _InternalDB = { close(): void }; ${declaration}`,
     );
-    expect(problems({ [SQLITE]: contract([]) })).toContain("PreparedStatement");
+    expect(problems({ [SQLITE]: contract([]) })).toContain("PreparedStatement: expected");
   });
 });
