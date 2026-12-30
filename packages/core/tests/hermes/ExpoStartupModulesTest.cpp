@@ -419,6 +419,52 @@ globalThis.trace = [
     EXPECT_EQ(shared, (std::vector<std::string>{"/cache/T3 Code/report.pdf", "/missing"}));
 }
 
+#ifdef RNL_HAS_SHARE
+TEST(ExpoStartupModulesTest, RNShareForwardsOnlySingleLinksAndLocalFilesAndRejectsUnsupportedCalls) {
+    std::vector<std::string> shared;
+    ReactHost reactHost;
+
+    reactHost.fileSharing().isAvailable = [] { return true; };
+    reactHost.fileSharing().openUri = [&shared](const std::string& uri) {
+        shared.push_back(uri);
+        if (uri == "http://example.org/refused") {
+            throw std::runtime_error("refused");
+        }
+    };
+    reactHost.fileSharing().share = [&shared](const std::filesystem::path& file) { shared.push_back(file.string()); };
+
+    EXPECT_EQ(settledTrace(reactHost, R"JAVASCRIPT(
+const share = globalThis.nativeModuleProxy.RNShare;
+const result = promise => promise.then(({success, message}) => success + ' ' + message, error => error.message);
+globalThis.trace = [
+  JSON.stringify(share.getConstants()),
+  await result(share.open({url: 'https://example.org/shared/123', message: 'puzzle', failOnCancel: false})),
+  await result(share.open({url: 'file:///cache/game%201.pdf'})),
+  await result(share.open({url: 'http://example.org/refused'})),
+  await result(share.open({message: 'only text'})),
+  await result(share.open({url: 'data:text/plain;base64,QQ=='})),
+  await result(share.open({url: 'https://example.org', urls: ['file:///tmp/other']})),
+  await result(share.open({url: 'https://example.org/\0rest'})),
+  await result(share.shareSingle({})),
+  await result(share.isPackageInstalled('app')),
+  await result(share.isBase64File('file')),
+].join(' | ');
+)JAVASCRIPT"),
+              "{} | true OK | true OK | not_available | Not implemented | Not implemented | Not implemented"
+              " | Not implemented | Not implemented | Not implemented | Not implemented");
+    EXPECT_EQ(shared, (std::vector<std::string>{"https://example.org/shared/123", "/cache/game 1.pdf",
+                                                "http://example.org/refused"}));
+}
+
+TEST(ExpoStartupModulesTest, RNShareRejectsWithoutAPortal) {
+    EXPECT_EQ(settledTrace(R"JAVASCRIPT(
+globalThis.trace = await globalThis.nativeModuleProxy.RNShare.open({url: 'https://example.org'})
+  .then(() => 'resolved', error => error.message);
+)JAVASCRIPT"),
+              "not_available");
+}
+#endif
+
 /** A host nobody gave a portal, the headless runner or a build without libsystemd, cannot share, and says so. */
 TEST(ExpoStartupModulesTest, SharingWithoutAPortalIsUnavailableAndRejects) {
     EXPECT_EQ(settledTrace(R"JAVASCRIPT(

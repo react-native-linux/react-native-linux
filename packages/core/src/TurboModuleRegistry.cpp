@@ -76,6 +76,9 @@
 #include <variant>
 #include <vector>
 
+#include <react/bridging/Bridging.h>
+#include <react/bridging/Dynamic.h>
+#include <react/bridging/Promise.h>
 #include <react/coremodules/AppStateModule.h>
 #include <react/coremodules/DeviceInfoModule.h>
 #include <react/devsupport/SourceCodeModule.h>
@@ -99,6 +102,67 @@
 extern char** environ;
 
 namespace react_native_linux {
+
+#ifdef RNL_HAS_SHARE
+/** Read options on the JS thread. FileSharing's worker owns portal calls and AsyncPromise returns to JS. */
+class RNShare final : public facebook::react::TurboModule {
+    using Runtime = facebook::jsi::Runtime;
+    using Value = facebook::jsi::Value;
+
+public:
+    RNShare(std::shared_ptr<facebook::react::CallInvoker> jsInvoker, FileSharing& sharing)
+        : TurboModule("RNShare", std::move(jsInvoker)), sharing_(sharing) {
+        methodMap_["getConstants"] = {0, [](Runtime& runtime, TurboModule&, const Value*, size_t) {
+                                          return Value(facebook::jsi::Object(runtime));
+                                      }};
+        methodMap_["open"] = {1, &open};
+        for (const char* name : {"shareSingle", "isPackageInstalled", "isBase64File"}) {
+            methodMap_[name] = {1, &unsupported};
+        }
+    }
+
+private:
+    static Value unsupported(Runtime& runtime, TurboModule&, const Value*, size_t) {
+        const auto promise = runtime.global().getPropertyAsObject(runtime, "Promise");
+        return promise.getPropertyAsFunction(runtime, "reject")
+            .callWithThis(runtime, promise, facebook::jsi::JSError(runtime, "Not implemented").value());
+    }
+
+    static Value open(Runtime& runtime, TurboModule& module, const Value* arguments, size_t count) {
+        auto& self = static_cast<RNShare&>(module);
+        const auto options =
+            count != 0 && arguments[0].isObject() ? arguments[0].getObject(runtime) : facebook::jsi::Object(runtime);
+        const auto url = options.getProperty(runtime, "url");
+        const auto uri = url.isString() ? url.getString(runtime).utf8(runtime) : std::string{};
+        const bool file = uri.starts_with("file:///");
+        if ((!file && !uri.starts_with("https://") && !uri.starts_with("http://")) ||
+            options.hasProperty(runtime, "urls") || uri.find('\0') != std::string::npos) {
+            return unsupported(runtime, module, arguments, count);
+        }
+        facebook::react::AsyncPromise<folly::dynamic> promise(runtime, self.jsInvoker_);
+        auto result = promise.get(runtime);
+        self.sharing_.worker.post([promise = std::move(promise), uri, file, &sharing = self.sharing_]() mutable {
+            try {
+                if (!sharing.isAvailable()) {
+                    promise.reject(facebook::react::Error("not_available"));
+                    return;
+                }
+                if (file) {
+                    sharing.share(pathFromFileUri(uri));
+                } else {
+                    sharing.openUri(uri);
+                }
+                promise.resolve(folly::dynamic::object("success", true)("message", "OK"));
+            } catch (const std::exception&) {
+                promise.reject(facebook::react::Error("not_available"));
+            }
+        });
+        return result;
+    }
+
+    FileSharing& sharing_;
+};
+#endif
 
 #ifdef RNL_ENABLE_NITRO
 class NitroModules final : public facebook::react::TurboModule {
@@ -1345,6 +1409,10 @@ TurboModuleRegistry::TurboModuleRegistry(
     });
     moduleFactories_.emplace(
         "ExpoSharing", [jsInvoker, &sharing = *fileSharing_]() { return makeExpoSharingModule(jsInvoker, sharing); });
+#ifdef RNL_HAS_SHARE
+    moduleFactories_.emplace(
+        "RNShare", [jsInvoker, &sharing = *fileSharing_]() { return std::make_shared<RNShare>(jsInvoker, sharing); });
+#endif
     moduleFactories_.emplace("ExpoApplication", [jsInvoker]() { return makeExpoApplicationModule(jsInvoker); });
     moduleFactories_.emplace("ExpoClipboard", [jsInvoker]() { return makeExpoClipboardModule(jsInvoker); });
     moduleFactories_.emplace("ExpoCrypto", [jsInvoker]() { return makeExpoCryptoModule(jsInvoker); });

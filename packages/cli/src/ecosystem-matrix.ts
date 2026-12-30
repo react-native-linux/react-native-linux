@@ -22,6 +22,7 @@ type EcosystemRow = EcosystemStanding & {
 };
 
 const imageTest = "packages/expo/e2e/image-imports.json";
+const shareTest = "packages/test-harness/e2e/rn-share.json";
 const scanTest = "packages/test-harness/e2e/document-scanner.json";
 const expoDesktopServicesTest = "packages/expo/e2e/expo-desktop-services.json";
 const expoRouterTest = "packages/test-harness/e2e/expo-router.json";
@@ -30,7 +31,7 @@ const opSQLiteTest = "packages/test-harness/e2e/op-sqlite-reload.json";
 const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "^1.49.0", issue: 167, packageName: "lucide-react-native", state: "in progress" },
   { flagshipVersion: "^0.37.1", issue: 153, packageName: "react-native-nitro-modules", state: "in progress" },
-  { flagshipVersion: "^12.3.1", issue: 170, packageName: "react-native-share", state: "in progress" },
+  { flagshipVersion: "^12.3.1", packageName: "react-native-share", state: "works", test: shareTest },
   { flagshipVersion: "^5.1.3", issue: 144, packageName: "reanimated-color-picker", state: "blocked" },
   { flagshipVersion: "~3.2.1", issue: 168, packageName: "react-native-gesture-handler", state: "in progress" },
   { flagshipVersion: "~4.28.0", issue: 166, packageName: "react-native-screens", state: "in progress" },

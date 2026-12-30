@@ -32,7 +32,8 @@
         "test-bundles/expo-router/**/*.{cjs,tsx}",
         "test-bundles/native-stack.tsx",
         "test-bundles/nitro-reload.tsx",
-        "test-bundles/op-sqlite-reload.tsx"
+        "test-bundles/op-sqlite-reload.tsx",
+        "test-bundles/rn-share.tsx"
       ],
       "project": ["src/**/*.tsx", "scripts/**/*.ts"],
       "ignoreDependencies": [

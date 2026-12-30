@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 namespace facebook::react {
 class CallInvoker;
@@ -15,7 +16,7 @@ class TurboModule;
 namespace react_native_linux {
 
 /**
- * What `ExpoSharing` hands a file to (#744), and the one thread it does that on. `WindowSession` points both functions
+ * What `ExpoSharing` and `RNShare` hand files and links to on one worker. `WindowSession` points the functions
  * at the OpenURI portal (`OpenUriPortal.h`); a host that leaves them alone, one built without libsystemd or the
  * headless runner, has nothing to share with, and says so.
  *
@@ -28,6 +29,9 @@ namespace react_native_linux {
 struct FileSharing {
     std::function<bool()> isAvailable = [] { return false; };
     std::function<void(const std::filesystem::path& file)> share = [](const std::filesystem::path&) {
+        throw std::runtime_error("this host has no desktop portal to share through");
+    };
+    std::function<void(const std::string&)> openUri = [](const std::string&) {
         throw std::runtime_error("this host has no desktop portal to share through");
     };
     SerialWorker worker{SerialWorker::OnDestroy::discardQueued};
