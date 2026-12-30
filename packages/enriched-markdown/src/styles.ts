@@ -9,6 +9,8 @@ const markdownElements = [
   "h4",
   "h5",
   "h6",
+  "image",
+  "inlineImage",
   "link",
   "list",
   "paragraph",
@@ -41,6 +43,7 @@ interface BlockStyle {
   readonly marginTop?: number | undefined;
   readonly markerColor?: string | undefined;
   readonly padding?: number | undefined;
+  readonly size?: number | undefined;
   readonly underline?: boolean | undefined;
 }
 
@@ -81,6 +84,8 @@ const defaultStyle: ResolvedStyle = {
   h4: { ...headingText, fontSize: 18, lineHeight: 26 },
   h5: { ...headingText, color: "#374151", fontSize: 16, lineHeight: 24 },
   h6: { ...headingText, color: "#4B5563", fontSize: 14, lineHeight: 22 },
+  image: { borderRadius: 8, height: 200, marginBottom: 16, marginTop: 0 },
+  inlineImage: { size: 20 },
   link: { color: "#2563EB", underline: true },
   list: { ...bodyText, gapWidth: 12, markerColor: "#6B7280" },
   paragraph: bodyText,

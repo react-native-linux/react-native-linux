@@ -21,6 +21,8 @@ describe("resolveStyle", () => {
 
     expect(style.paragraph).toStrictEqual({ color: "#000000", fontSize: 16, lineHeight: 26, marginBottom: 16 });
     expect(style.link).toStrictEqual({ color: "#2563EB", underline: true });
+    expect(style.image).toStrictEqual({ borderRadius: 8, height: 200, marginBottom: 16, marginTop: 0 });
+    expect(style.inlineImage).toStrictEqual({ size: 20 });
   });
 });
 

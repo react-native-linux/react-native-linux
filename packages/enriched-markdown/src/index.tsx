@@ -1,11 +1,11 @@
+import type { ImagePressEvent, ImageSourceResolver, MarkdownRenderers } from "./slots.ts";
 import type { LexedMarkdown, MarkdownLinkOccurrence } from "./lex.ts";
-import type { LinkPressHandler, SharedContext } from "./blocks.tsx";
 import type { MarkdownStyle, ResolvedStyle } from "./styles.ts";
 import { lexAppended, linksOf, nothingLexed } from "./lex.ts";
 import { noMarkdownStyle, resolveStyle, restyle, spanStyles } from "./styles.ts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Block } from "./blocks.tsx";
-import type { MarkdownRenderers } from "./slots.ts";
+import type { SharedContext } from "./blocks.tsx";
 import { View } from "react-native";
 
 type LinksChangeHandler = (links: readonly MarkdownLinkOccurrence[]) => void;
@@ -15,9 +15,11 @@ interface EnrichedMarkdownTextProps {
   readonly markdown: string;
   readonly markdownStyle?: MarkdownStyle;
   readonly md4cFlags?: { readonly hardSoftBreaks?: boolean };
-  readonly onLinkPress?: LinkPressHandler;
+  readonly onImagePress?: (event: ImagePressEvent) => void;
+  readonly onLinkPress?: (event: { readonly url: string }) => void;
   readonly onLinksChange?: LinksChangeHandler;
   readonly renderers?: MarkdownRenderers;
+  readonly resolveImageSource?: ImageSourceResolver;
   readonly selectable?: boolean;
 }
 
@@ -66,45 +68,44 @@ const useLinksChange = (lexed: LexedMarkdown, onLinksChange: LinksChangeHandler 
   }, [handler, lexed, reports]);
 };
 
-/**
- * The Linux `EnrichedMarkdownText` (#639): the library's markdown drawn as React Native `Text` and `View`, so it lays
- * out and paints through the platform's own paragraph pipeline rather than a second native text stack.
- */
-const EnrichedMarkdownText = ({
-  containerStyle,
-  markdown,
-  markdownStyle = noMarkdownStyle,
-  md4cFlags,
-  onLinkPress,
-  onLinksChange,
-  renderers,
-  selectable = false,
-}: EnrichedMarkdownTextProps): React.ReactNode => {
-  const linkPress = useLatest(onLinkPress);
-  const renderersRef = useLatest(renderers);
-  const style = useResolvedStyle(markdownStyle);
-  const hardSoftBreaks = md4cFlags?.hardSoftBreaks === true;
-  const hasCodeRenderer = typeof renderers?.code === "function";
-  const hasImageRenderer = typeof renderers?.image === "function";
-  const context = useMemo<SharedContext>(
+const useRenderContext = (props: EnrichedMarkdownTextProps): SharedContext => {
+  const callbacks = useLatest(props);
+  const style = useResolvedStyle(props.markdownStyle ?? noMarkdownStyle);
+  const hardSoftBreaks = props.md4cFlags?.hardSoftBreaks === true;
+  const selectable = props.selectable === true;
+  const hasCodeRenderer = typeof props.renderers?.code === "function";
+  const hasImagePress = typeof props.onImagePress === "function";
+  const hasImageRenderer = typeof props.renderers?.image === "function";
+  const hasImageResolver = typeof props.resolveImageSource === "function";
+
+  return useMemo<SharedContext>(
     () => ({
       breaks: { hardbreak: "\n", softbreak: hardSoftBreaks ? "\n" : " " },
+      callbacks,
       hasCodeRenderer,
+      hasImagePress,
       hasImageRenderer,
-      onLinkPress: (event: { readonly url: string }): void => linkPress.current?.(event),
-      renderers: renderersRef,
+      hasImageResolver,
       selectable,
       spans: spanStyles(style),
       style,
     }),
-    [hardSoftBreaks, hasCodeRenderer, hasImageRenderer, linkPress, renderersRef, selectable, style],
+    [callbacks, hardSoftBreaks, hasCodeRenderer, hasImagePress, hasImageRenderer, hasImageResolver, selectable, style],
   );
-  const lexed = useLexed(markdown);
+};
 
-  useLinksChange(lexed, onLinksChange ?? null);
+/**
+ * The Linux `EnrichedMarkdownText` (#639): the library's markdown drawn as React Native `Text` and `View`, so it lays
+ * out and paints through the platform's own paragraph pipeline rather than a second native text stack.
+ */
+const EnrichedMarkdownText = (props: EnrichedMarkdownTextProps): React.ReactNode => {
+  const context = useRenderContext(props);
+  const lexed = useLexed(props.markdown);
+
+  useLinksChange(lexed, props.onLinksChange ?? null);
 
   return (
-    <View style={containerStyle}>
+    <View style={props.containerStyle}>
       {lexed.blocks.map((block, index) => (
         <Block block={block} blockIndex={index} context={context} key={String(index)} />
       ))}
@@ -113,7 +114,17 @@ const EnrichedMarkdownText = ({
 };
 
 export type { MarkdownLinkOccurrence } from "./lex.ts";
-export type { MarkdownBlockPlacement, MarkdownCodeBlock, MarkdownImageBlock, MarkdownRenderers } from "./slots.ts";
+export type {
+  ImagePressEvent,
+  ImageSourceResolver,
+  MarkdownBlockPlacement,
+  MarkdownCodeBlock,
+  MarkdownImageBlock,
+  MarkdownImageOccurrence,
+  MarkdownImagePlacement,
+  MarkdownImageSource,
+  MarkdownRenderers,
+} from "./slots.ts";
 export type { MarkdownStyle } from "./styles.ts";
 export type { EnrichedMarkdownTextProps };
 export { EnrichedMarkdownText };
