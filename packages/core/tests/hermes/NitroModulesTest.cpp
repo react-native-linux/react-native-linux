@@ -124,6 +124,7 @@ TEST(NitroModulesTest, WorkerDispatchDuringTeardownLeavesQueuedCapturesOnTheFram
     };
 
     auto host = std::make_unique<ReactHost>();
+    const auto scheduler = host->worklets().uiScheduler();
     const auto dispatcher = ThreadUtils::createUIThreadDispatcher();
     auto capture = std::make_shared<FrameCapture>();
     const std::weak_ptr<FrameCapture> pending = capture;
@@ -144,6 +145,7 @@ TEST(NitroModulesTest, WorkerDispatchDuringTeardownLeavesQueuedCapturesOnTheFram
     EXPECT_FALSE(pending.expired());
     host.reset();
     stopped.store(true);
+    EXPECT_FALSE(scheduler->hasPendingJobs());
     worker.join();
     EXPECT_TRUE(pending.expired());
     EXPECT_FALSE(ThreadUtils::isUIThread());
@@ -163,19 +165,22 @@ worklets.start();
 )JAVASCRIPT");
     const auto uiRuntime = host.worklets().uiWorkletRuntime();
     ASSERT_NE(uiRuntime, nullptr);
-    uiRuntime->runSync([](facebook::jsi::Runtime& runtime) {
+    const auto postCallback = uiRuntime->runSync([](facebook::jsi::Runtime& runtime) {
         const auto source =
             std::make_shared<facebook::jsi::StringBuffer>("globalThis.calls = 0; () => ++globalThis.calls");
         const auto callback = nitro::JSIConverter<std::function<void()>>::fromJSI(
             runtime, runtime.evaluateJavaScript(source, "callback.js"));
         callback();
         EXPECT_EQ(runtime.global().getProperty(runtime, "calls").getNumber(), 0);
+        return callback;
     });
     EXPECT_TRUE(host.hasPendingFrameRequests());
     host.dispatchAnimationFrames({});
     uiRuntime->runSync([](facebook::jsi::Runtime& runtime) {
         EXPECT_EQ(runtime.global().getProperty(runtime, "calls").getNumber(), 1);
     });
+    postCallback();
+    EXPECT_TRUE(host.worklets().uiScheduler()->hasPendingJobs());
 }
 
 } // namespace
