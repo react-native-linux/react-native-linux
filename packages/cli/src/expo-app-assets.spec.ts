@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { declaredFonts, embedExpoAppAssets, requireFunction } from "./expo-app-assets.ts";
+import { declaredFonts, embedExpoAppAssets, expoRouterTransformOptions, requireFunction } from "./expo-app-assets.ts";
 import {
   existsSync,
   mkdirSync,
@@ -81,6 +81,52 @@ const runCommand = async (directory: string, args: readonly string[]): Promise<v
     process.chdir(previousDirectory);
   }
 };
+
+const routerProject = (): string => {
+  const projectRoot = makeProject(null);
+  writeFileSync(path.join(projectRoot, "package.json"), '{"name":"probe","dependencies":{"expo-router":"*"}}');
+  return projectRoot;
+};
+
+describe("expoRouterTransformOptions", () => {
+  it("uses the root configured by the app's Expo Router plugin", () => {
+    const projectRoot = routerProject();
+    symlinkSync(
+      path.resolve(import.meta.dirname, "../../test-harness/node_modules"),
+      path.join(projectRoot, "node_modules"),
+    );
+    mkdirSync(path.join(projectRoot, "src/app"), { recursive: true });
+    writeFileSync(
+      path.join(projectRoot, "app.json"),
+      JSON.stringify({ expo: { plugins: [["expo-router", { root: "routes" }]] } }),
+    );
+
+    expect(expoRouterTransformOptions(projectRoot)).toStrictEqual({ routerRoot: "routes" });
+  });
+
+  it("does not resolve Expo for a non-Expo app", () => {
+    expect(expoRouterTransformOptions(makeProject(null))).toBeUndefined();
+  });
+
+  it.each([null, "module.exports = {};", "exports.getRouterDirectoryModuleIdWithManifest = () => null;"])(
+    "reports an incompatible Expo CLI when the router module contains %s",
+    (source) => {
+      const projectRoot = routerProject();
+      const expo = path.join(projectRoot, "node_modules/expo");
+      const cli = path.join(expo, "node_modules/@expo/cli/build/src/start/server/metro");
+      mkdirSync(cli, { recursive: true });
+      writeFileSync(path.join(expo, "package.json"), '{"version":"59.0.0"}');
+      writeFileSync(path.join(expo, "config.js"), "exports.getConfig = () => ({exp: {}});");
+      if (source !== null) {
+        writeFileSync(path.join(cli, "router.js"), source);
+      }
+
+      expect(() => expoRouterTransformOptions(projectRoot)).toThrow(
+        /59\.0\.0.*customTransformOptions\.routerRoot.*Metro\.runBuild.*bundle-linux\.mts/u,
+      );
+    },
+  );
+});
 
 describe("rnl-expo-assets", () => {
   it.each([false, true])("embeds config and fonts with explicit paths: %s", async (explicit) => {

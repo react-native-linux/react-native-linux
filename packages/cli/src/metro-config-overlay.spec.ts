@@ -200,6 +200,40 @@ const resolveOnly =
     return { filePath: name, type: "sourceFile" };
   };
 
+describe("createLinuxResolveRequest for Screens pairs without a base file", () => {
+  const screens = "/app/node_modules/react-native-screens/src/index.ts";
+  const resolve = createLinuxResolveRequest(() => false);
+
+  it.each(["./TabsHost", "../components/AnotherPair"])("prefers the normal resolution of %s in Screens", (name) => {
+    const context = { originModulePath: screens, resolveRequest: resolveOnly(name) };
+
+    expect(resolve(context, name, "linux")).toMatchObject({ filePath: name });
+    expect(resolve({ ...context, resolveRequest: resolveOnly(`${name}.android`) }, name, "linux")).toMatchObject({
+      filePath: `${name}.android`,
+    });
+  });
+
+  it.each([
+    [screens, "./Missing", "ios"],
+    [screens, "../../other/Missing", "linux"],
+    [screens, "../node_modules/other/Missing", "linux"],
+    [screens, "other", "linux"],
+    ["/app/node_modules/react-native-screens-extra/index.ts", "./Missing", "linux"],
+    ["/app/node_modules/react-native-screens/node_modules/other/index.ts", "./Missing", "linux"],
+    ["/app/src/react-native-screens/index.ts", "./Missing", "linux"],
+  ] as const)("does not retry from %s for %s on %s", (originModulePath, name, platform) => {
+    const context = { originModulePath, resolveRequest: resolveOnly(`${name}.android`) };
+
+    expect(() => resolve(context, name, platform)).toThrow(`cannot resolve ${name}`);
+  });
+
+  it("reports the original missing Screens import when its Android variant is missing too", () => {
+    const context = { originModulePath: screens, resolveRequest: resolveOnly("nothing") };
+
+    expect(() => resolve(context, "./Missing", "linux")).toThrow(/^cannot resolve \.\/Missing$/u);
+  });
+});
+
 describe("createLinuxResolveRequest for an upstream pair with no base file", () => {
   it("retries the specifier as the variant the index names", () => {
     const context = { originModulePath: devToolsOrigin, resolveRequest: resolveOnly(`${devToolsSpecifier}.android`) };

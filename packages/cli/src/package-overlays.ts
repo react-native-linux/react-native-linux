@@ -39,9 +39,8 @@ const linuxPackageOverlayIndex: Readonly<Record<string, string>> = {
 const packageSubpathOf = (filePath: string): string => packageSubpathPattern.exec(filePath)?.groups?.["subpath"] ?? "";
 
 /**
- * Linux uses the indexed overlays and React Navigation's own JavaScript NativeStackView sibling.
- * The latter lays out headers without native bars. package-overlays.spec.ts checks the navigator's
- * import and both view filenames in the installed source and distribution.
+ * Linux selects the JavaScript NativeStackView for React Navigation and Expo Router's bundled copy.
+ * The sibling lays out headers without native bars. Tests follow both navigators' imports.
  */
 const resolveLinuxPackageOverlayForResolvedFile = (filePath: string, platform: string | null): string | null => {
   if (platform !== linuxPlatform) {
@@ -50,7 +49,11 @@ const resolveLinuxPackageOverlayForResolvedFile = (filePath: string, platform: s
 
   const subpath = packageSubpathOf(filePath);
 
-  if (/^@react-navigation[/\\]native-stack[/\\].*[/\\]NativeStackView\.native$/u.test(subpath)) {
+  if (
+    /^(?:@react-navigation|expo-router[/\\]build[/\\]react-navigation)[/\\]native-stack[/\\].*[/\\]NativeStackView\.native$/u.test(
+      subpath,
+    )
+  ) {
     return filePath.replace(/\.native(?=\.[^.]+$)/u, "");
   }
 

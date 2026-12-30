@@ -32,6 +32,7 @@ type EcosystemRow = EcosystemStanding & {
 };
 
 const expoDesktopServicesTest = "packages/expo/e2e/expo-desktop-services.json";
+const expoRouterTest = "packages/test-harness/e2e/expo-router.json";
 const opSQLiteTest = "packages/test-harness/e2e/op-sqlite-reload.json";
 
 const ecosystemMatrix: readonly EcosystemRow[] = [
@@ -57,7 +58,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "~58.0.3", issue: 165, packageName: "expo-linear-gradient", state: "blocked" },
   { flagshipVersion: "~58.0.10", issue: 156, packageName: "expo-linking", state: "in progress" },
   { flagshipVersion: "~58.0.3", issue: 156, packageName: "expo-localization", state: "blocked" },
-  { flagshipVersion: "~58.0.12", issue: 904, packageName: "expo-router", state: "blocked" },
+  { flagshipVersion: "~58.0.12", packageName: "expo-router", state: "shimmed", test: expoRouterTest },
   { flagshipVersion: "~58.0.6", packageName: "expo-screen-capture", state: "shimmed", test: expoDesktopServicesTest },
   {
     flagshipVersion: "~58.0.13",

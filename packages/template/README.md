@@ -46,6 +46,10 @@ identity. No shared data is copied automatically.
 config and fonts. Keep `build/assets/app.config` and `build/assets/fonts/` free for that step.
 Run `pnpm pack` after bundling to ship the bundle and its assets together.
 
+For Expo Router, import `expo-router/entry` in `index.tsx`, use `babel-preset-expo` and merge the Linux resolver into
+`expo/metro-config`’s `getDefaultConfig(__dirname)`. Run `pnpm bundle:linux` and launch with `--module main`.
+Expo picks `src/app` before `app`. To use another folder, set the `expo-router` plugin’s `root` option in your app config.
+
 Worklets work out of the box: `react-native-worklets` is a dependency, at the version core compiles its native
 runtime from, and its Babel plugin runs last in `.babelrc`, as worklets requires. A function with the `'worklet'`
 directive runs on the UI runtime through `scheduleOnUI`; the harness's `worklets-round-trip` e2e scenario proves it

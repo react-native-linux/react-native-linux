@@ -114,7 +114,10 @@ const linuxUpstreamVariantIndex: Readonly<Record<string, "android" | "ios">> = {
 };
 
 const NOT_FOUND = -1;
+const PATH_START = 0;
 const reactNativePackageSegment = `${path.sep}react-native${path.sep}`;
+const nodeModulesSegment = `${path.sep}node_modules${path.sep}`;
+const screensPackageSegment = `${nodeModulesSegment}react-native-screens${path.sep}`;
 const sourceFileExtensionPattern = /\.(?:js|jsx|ts|tsx)$/u;
 
 /**
@@ -146,10 +149,10 @@ interface SourceFileResolution {
   readonly type: "sourceFile";
 }
 
-interface LinuxResolutionContext<Resolution> {
+interface LinuxResolutionContext<Context, Resolution> {
   readonly originModulePath?: string;
   readonly resolveRequest: (
-    context: LinuxResolutionContext<Resolution>,
+    context: Context,
     moduleName: string,
     platform: string | null,
   ) => Resolution | SourceFileResolution;
@@ -158,6 +161,7 @@ interface LinuxResolutionContext<Resolution> {
 /**
  * An upstream pair with no base file cannot resolve at all for `linux`, so the substitution above never sees it: a
  * relative specifier from inside `react-native` that names one is retried as its variant, `<specifier>.<variant>`.
+ * Screens ships several such pairs (#904). Use its Android files only within the same package.
  */
 const baselessVariantSpecifier = (
   moduleName: string,
@@ -169,6 +173,16 @@ const baselessVariantSpecifier = (
   }
 
   const target = path.resolve(path.dirname(originModulePath), moduleName);
+  const packageStart = originModulePath.lastIndexOf(nodeModulesSegment);
+
+  if (
+    originModulePath.startsWith(screensPackageSegment, packageStart) &&
+    target.startsWith(originModulePath.slice(PATH_START, packageStart + screensPackageSegment.length)) &&
+    target.lastIndexOf(nodeModulesSegment) === packageStart
+  ) {
+    return `${moduleName}.android`;
+  }
+
   const segmentIndex = target.lastIndexOf(reactNativePackageSegment);
   const variant =
     segmentIndex === NOT_FOUND
@@ -190,7 +204,11 @@ const resolveWithBaselessVariant = <Resolution>(
       throw error;
     }
 
-    return resolve(variantSpecifier);
+    try {
+      return resolve(variantSpecifier);
+    } catch {
+      throw error;
+    }
   }
 };
 
@@ -218,8 +236,8 @@ const createLinuxResolveRequest = (isPackageResolvable: (packageName: string) =>
     return overlayPath;
   };
 
-  return <Resolution>(
-    context: LinuxResolutionContext<Resolution>,
+  return <Context, Resolution>(
+    context: Context & LinuxResolutionContext<Context, Resolution>,
     moduleName: string,
     platform: string | null,
   ): Resolution | SourceFileResolution => {
