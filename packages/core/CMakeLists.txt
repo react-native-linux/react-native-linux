@@ -630,6 +630,36 @@ foreach(rnl_target IN LISTS RNL_REACT_COMMON_TARGETS)
 endforeach()
 
 # ---------------------------------------------------------------------------
+# The late-revision guard
+#
+# MountingCoordinator accepts a revision older than the one it last mounted (#843). Upstream rejects it since
+# https://github.com/facebook/react-native/pull/59468, which no release up to 0.89 carries. The guard is inserted
+# into a copy in the build directory, which replaces the vendored source in the target. Remove this block when the
+# React Native pin contains that change; configuring fails then.
+# ---------------------------------------------------------------------------
+
+set(RNL_COORDINATOR_SOURCE ${REACT_COMMON_DIR}/react/renderer/mounting/MountingCoordinator.cpp)
+set(RNL_COORDINATOR_COPY ${CMAKE_CURRENT_BINARY_DIR}/MountingCoordinator.cpp)
+set(RNL_COORDINATOR_ANCHOR "    react_native_assert(\n        !lastRevision_.has_value() ||")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RNL_COORDINATOR_SOURCE})
+file(READ ${RNL_COORDINATOR_SOURCE} RNL_COORDINATOR)
+string(REPLACE "${RNL_COORDINATOR_ANCHOR}"
+    "    if (revision.number < baseRevision_.number) {\n      return;\n    }\n\n${RNL_COORDINATOR_ANCHOR}"
+    RNL_GUARDED_COORDINATOR "${RNL_COORDINATOR}")
+get_target_property(RNL_MOUNTING_SOURCES react_renderer_mounting SOURCES)
+list(TRANSFORM RNL_MOUNTING_SOURCES REPLACE "^.*/MountingCoordinator\\.cpp$" "${RNL_COORDINATOR_COPY}")
+
+if(RNL_GUARDED_COORDINATOR STREQUAL RNL_COORDINATOR
+    OR RNL_COORDINATOR MATCHES "revision\\.number < baseRevision_\\.number"
+    OR NOT RNL_COORDINATOR_COPY IN_LIST RNL_MOUNTING_SOURCES)
+    message(FATAL_ERROR
+        "MountingCoordinator.cpp changed upstream: remove the late-revision guard in packages/core/CMakeLists.txt if this React Native pin rejects late revisions, or update it")
+endif()
+
+file(CONFIGURE OUTPUT ${RNL_COORDINATOR_COPY} CONTENT "${RNL_GUARDED_COORDINATOR}" @ONLY)
+set_property(TARGET react_renderer_mounting PROPERTY SOURCES ${RNL_MOUNTING_SOURCES})
+
+# ---------------------------------------------------------------------------
 # The Linux TextLayoutManager
 #
 # react/renderer/textlayoutmanager's own CMakeLists globs platform/cxx, whose TextLayoutManager::measure returns

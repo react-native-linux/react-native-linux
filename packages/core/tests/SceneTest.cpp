@@ -1,12 +1,14 @@
 #include "ExpoBlur.h"
 #include "ImageContent.h"
 #include "LinuxMountingManager.h"
+#include "RecordingEventDispatcher.h"
 #include "RetainedScene.h"
 #include "SceneTestSupport.h"
 #include "TextInputComponent.h"
 
 #include <cstdint>
 #include <folly/dynamic.h>
+#include <functional>
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
@@ -1515,15 +1517,26 @@ makeImageWithLoadObserver(Tag tag, Rect frame, const std::string& uri, bool comp
     return {shadowView, coordinator};
 }
 
+ShadowView makeLoadedImage(const std::shared_ptr<facebook::react::ImageEventEmitter>& eventEmitter) {
+    return makeImageWithLoadObserver(2, makeRect(40, 60, 120, 90), "tile.png", true, eventEmitter).first;
+}
+
+void attachLoadObservers(RetainedScene& scene) {
+    for (const std::function<void()>& subscribe : scene.takeImageLoadSubscriptions()) {
+        subscribe();
+    }
+}
+
 // The mount itself is already `ImageStateBecomesTheImageOnTheNode`'s proof; this adds only the one thing that
 // test cannot see — that a completed request's observer actually reached JavaScript.
 TEST(RetainedSceneImageTest, ALoadObserverAttachesAndFiresWithoutDisturbingTheMount) {
     const std::pair<std::shared_ptr<facebook::react::ImageEventEmitter>, std::shared_ptr<DispatchRecorder>> recording =
         makeRecordingImageEventEmitter();
-    const SceneSnapshot snapshot =
-        sceneWithTile(makeImageWithLoadObserver(2, makeRect(40, 60, 120, 90), "tile.png", true, recording.first).first)
-            .snapshot();
+    RetainedScene scene = sceneWithTile(makeLoadedImage(recording.first));
+    const SceneSnapshot snapshot = scene.snapshot();
 
+    EXPECT_TRUE(recording.second->types.empty());
+    attachLoadObservers(scene);
     EXPECT_EQ(recording.second->types, std::vector<std::string>{"topLoad"});
     ASSERT_FALSE(snapshot.empty());
     EXPECT_TRUE(snapshot[0].image.has_value());
@@ -1535,10 +1548,10 @@ TEST(RetainedSceneImageTest, ALoadObserverAttachesAndFiresWithoutDisturbingTheMo
 TEST(RetainedSceneImageTest, AReMountWithTheSameSourceDoesNotReattachTheLoadObserver) {
     const std::pair<std::shared_ptr<facebook::react::ImageEventEmitter>, std::shared_ptr<DispatchRecorder>> recording =
         makeRecordingImageEventEmitter();
-    RetainedScene scene =
-        sceneWithTile(makeImageWithLoadObserver(2, makeRect(40, 60, 120, 90), "tile.png", true, recording.first).first);
+    RetainedScene scene = sceneWithTile(makeLoadedImage(recording.first));
 
-    scene.updateNode(makeImageWithLoadObserver(2, makeRect(40, 60, 120, 90), "tile.png", true, recording.first).first);
+    scene.updateNode(makeLoadedImage(recording.first));
+    attachLoadObservers(scene);
 
     const SceneSnapshot snapshot = scene.snapshot();
 
@@ -1556,8 +1569,9 @@ TEST(RetainedSceneImageTest, ProgressAndFailureReachTheLoadObserverButProduceNoE
         makeRecordingImageEventEmitter();
     const std::pair<ShadowView, std::shared_ptr<const facebook::react::ImageResponseObserverCoordinator>> fixture =
         makeImageWithLoadObserver(2, makeRect(40, 60, 120, 90), "tile.png", false, recording.first);
-    const RetainedScene scene = sceneWithTile(fixture.first);
+    RetainedScene scene = sceneWithTile(fixture.first);
 
+    attachLoadObservers(scene);
     fixture.second->nativeImageResponseProgress(0.5F, 1, 2);
     fixture.second->nativeImageResponseFailed(facebook::react::ImageLoadError{nullptr});
 
@@ -1566,6 +1580,24 @@ TEST(RetainedSceneImageTest, ProgressAndFailureReachTheLoadObserverButProduceNoE
     ASSERT_EQ(snapshot.size(), 1U);
     EXPECT_EQ(snapshot[0].image.value().uri, "tile.png");
     EXPECT_TRUE(recording.second->types.empty());
+}
+
+// An image decoded before it mounts fires `onLoad` from inside the subscription, so a listener that writes a view hangs
+// if the mount makes it under the scene lock (#969).
+TEST(RetainedSceneImageTest, AListenerForAnAlreadyDecodedImageMayWriteAView) {
+    LinuxMountingManager mountingManager;
+    const std::shared_ptr<const facebook::react::EventDispatcher> eventDispatcher =
+        react_native_linux::makeListeningEventDispatcher([&](const facebook::react::RawEvent& /*event*/) {
+            mountingManager.synchronouslyUpdateViewOnUIThread(2, folly::dynamic::object("opacity", 0.5));
+
+            return true;
+        });
+
+    mountChildAndTakeFrame(mountingManager, makeLoadedImage(std::make_shared<facebook::react::ImageEventEmitter>(
+                                                nullptr, eventDispatcher)));
+    mountingManager.finishMount([] {});
+
+    EXPECT_EQ(mountingManager.visualTreeNodes().at(2).opacity, 0.5F);
 }
 
 // The fixture every scroll test below shares: a 200x150 viewport at (60, 60) holding 470 points of content, one

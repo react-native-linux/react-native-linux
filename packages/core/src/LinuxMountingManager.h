@@ -5,6 +5,7 @@
 #include "RetainedScene.h"
 
 #include <cstdint>
+#include <deque>
 #include <folly/dynamic.h>
 #include <functional>
 #include <memory>
@@ -101,13 +102,13 @@ struct MountDiagnostics {
 /**
  * Applies Fabric mounting transactions to the retained scene.
  *
- * This is the interface `ReactCxxPlatform`'s `SchedulerDelegateImpl` drives, so the Fabric plumbing between the
- * `Scheduler` and this class is upstream code rather than ours.
+ * `SerializedSchedulerDelegate` drives it.
  *
- * Threading contract: executeMount runs on the JS thread, inside the rendering update the `RuntimeScheduler`
- * drains at the end of an event loop tick. takeFrame runs on the platform frame thread, once per frame, and
- * snapshotScene and dumpScene on the thread that owns the process run loop. Copying the scene under sceneMutex_
- * keeps the frame thread from reading a half-applied transaction.
+ * Threading contract: executeMount runs on the thread that committed: the JS thread, inside the rendering update the
+ * `RuntimeScheduler` drains at the end of an event loop tick, or the frame thread. `SerializedSchedulerDelegate`
+ * orders the two. takeFrame runs on the platform frame thread, once per frame, and snapshotScene and dumpScene on
+ * the thread that owns the process run loop. Copying the scene under sceneMutex_ keeps the frame thread from
+ * reading a half-applied transaction.
  *
  * takeFrame exists because the pair has to be atomic: a transaction landing between a snapshot and a damage take
  * would leave the frame thread with damage it cannot satisfy from the scene it holds, and the region would be
@@ -257,17 +258,25 @@ public:
 
     void executeMount(facebook::react::SurfaceId surfaceId,
                       facebook::react::MountingTransaction&& mountingTransaction) override;
-
-    /**
-     * Upstream's after-mount hook, run once a transaction has been applied, after the scene lock is released, on
-     * the thread that mounted. `FabricHost` points it at `Scheduler::reportMount`, which runs `UIManager`'s mount
-     * hooks as every other platform's mounting layer does after it applies a transaction. That is when Event Timing
-     * reports an event whose update has now mounted, and when IntersectionObserver recomputes. Set once, before the
-     * first mount.
-     */
-    void setAfterMountCallback(std::function<void(facebook::react::SurfaceId)>&& onAfterMount) override;
     void dispatchCommand(const facebook::react::ShadowView& shadowView, const std::string& commandName,
                          const folly::dynamic& args) override;
+
+    /**
+     * Sends the events the applied transactions queued, `onLoad` and `insetsChange`, then calls `reportMount`, all in
+     * mount order. The host calls it after each mount with no lock held, because an event listener or a mount hook
+     * runs inside it and may write a view or commit (#969).
+     *
+     * Threading contract: any thread that mounts. One thread runs the queue at a time, and a call made meanwhile,
+     * from another thread, a listener or a hook, returns at once and leaves its events and report to that thread.
+     * Reports therefore never overlap, and the last one sees the newest mounted tree (#965). If a listener throws,
+     * what is queued behind it waits for the next call.
+     *
+     * A queued event owns its emitter or image request and refers to neither the scene nor this object. One sent after
+     * its surface stopped or the scheduler died reaches no component, because its emitter is disabled or has no
+     * dispatcher. A report refers to what its caller captured, and runs only inside a call to this. What is still
+     * queued when the host dies is destroyed without running.
+     */
+    void finishMount(std::function<void()> reportMount);
 
     /**
      * The non-layout fast path: the props an animation frame changed, applied straight to the retained scene with
@@ -282,7 +291,6 @@ public:
     void synchronouslyUpdateViewOnUIThread(facebook::react::Tag tag, const folly::dynamic& props) override;
 
 private:
-    void applyTransaction(facebook::react::MountingTransaction&& mountingTransaction);
     bool verifyTagIsKnown(std::string_view operation, facebook::react::Tag tag);
     void reportRejectedAnimatedProp(const RejectedAnimatedProp& rejectedProp);
     void reportRejectedNonFiniteProp(const RejectedNonFiniteProp& rejectedProp);
@@ -317,10 +325,11 @@ private:
 
     std::vector<PendingShow> unpaintedOverlays_;
     std::vector<PendingShow> paintedOverlays_;
+    std::deque<std::function<void()>> mountFollowUps_;
+    bool isFinishingMounts_{false};
     MountDiagnostics diagnostics_;
     facebook::react::MountingTransaction::Number lastTransactionNumber_{0};
     bool hasPendingDamage_{false};
-    std::function<void(facebook::react::SurfaceId)> onAfterMount_;
     std::shared_ptr<const DimensionsSource> dimensions_;
 };
 

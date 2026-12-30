@@ -172,12 +172,12 @@ add_executable(rnl_core_tests
     LayoutWidthRoundTripTest.cpp
     LineBoxMetricsTest.cpp
     LinuxMountingManagerAccessibilityChangesTest.cpp
-    LinuxMountingManagerAfterMountTest.cpp
     LinuxMountingManagerDiagnosticsTest.cpp
     LinuxMountingManagerMaintainPositionTest.cpp
     LinuxMountingManagerPendingDamageTest.cpp
     ModalFocusTest.cpp
     ModalOverlayTest.cpp
+    MountOrderTest.cpp
     MountingRegistryConformanceTest.cpp
     MountTreeTextTest.cpp
     NestedTextFragmentTest.cpp

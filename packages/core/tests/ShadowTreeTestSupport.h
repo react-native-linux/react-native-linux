@@ -235,7 +235,7 @@ void collectAbsoluteFrames(const std::shared_ptr<const facebook::react::ShadowNo
  * test rather than a mount callback. It forwards each commit to upstream's `LayoutEventEmitter`, as `Scheduler`
  * registers it in a running app: since 0.88 that commit hook, not `ShadowTree::commit`, emits `onLayout`.
  */
-class PassThroughShadowTreeDelegate final : public facebook::react::ShadowTreeDelegate {
+class PassThroughShadowTreeDelegate : public facebook::react::ShadowTreeDelegate {
 public:
     facebook::react::RootShadowNode::Unshared
     shadowTreeWillCommit(const facebook::react::ShadowTree& /*shadowTree*/,

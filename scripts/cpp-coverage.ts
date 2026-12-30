@@ -87,6 +87,7 @@ const scopedSourcePaths: readonly string[] = [
   "packages/core/src/SecretService.cpp",
   "packages/core/src/SeededTestScheduler.cpp",
   "packages/core/src/SerialWorker.cpp",
+  "packages/core/src/SerializedSchedulerDelegate.h",
   "packages/core/src/SingleInstanceActivation.cpp",
   "packages/core/src/StubMessageQueue.cpp",
   "packages/core/src/SurfaceCommitGate.cpp",

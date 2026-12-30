@@ -3,8 +3,11 @@
 #include "ModalHostComponent.h"
 #include "SafeArea.h"
 
+#include <algorithm>
+#include <folly/ScopeGuard.h>
 #include <functional>
 #include <glog/logging.h>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -283,20 +286,8 @@ void LinuxMountingManager::recordAccessibilityChangeIfAny(
         .tag = next.tag, .stateChanged = stateChanged, .valueChanged = valueChanged, .testId = nextProps->testId});
 }
 
-void LinuxMountingManager::executeMount(facebook::react::SurfaceId surfaceId,
+void LinuxMountingManager::executeMount(facebook::react::SurfaceId /*surfaceId*/,
                                         facebook::react::MountingTransaction&& mountingTransaction) {
-    applyTransaction(std::move(mountingTransaction));
-
-    if (onAfterMount_) {
-        onAfterMount_(surfaceId);
-    }
-}
-
-void LinuxMountingManager::setAfterMountCallback(std::function<void(facebook::react::SurfaceId)>&& onAfterMount) {
-    onAfterMount_ = std::move(onAfterMount);
-}
-
-void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction&& mountingTransaction) {
     const std::lock_guard<std::mutex> guard(sceneMutex_);
 
     lastTransactionNumber_ = mountingTransaction.getNumber();
@@ -389,6 +380,8 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
         maintainedScrollOffsets_.push_back(maintained);
     }
 
+    std::ranges::move(scene_.takeImageLoadSubscriptions(), std::back_inserter(mountFollowUps_));
+
     for (auto& [tag, provider] : safeAreaProviders_) {
         if (scene_.nodes().at(tag).layoutMetrics.frame.size == facebook::react::Size{}) {
             continue;
@@ -398,12 +391,36 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
 
         if (frame && provider.lastFrame != frame) {
             provider.lastFrame = frame;
-            provider.emitter->dispatchEvent("insetsChange", safeAreaMetrics(*frame));
+            mountFollowUps_.emplace_back([emitter = provider.emitter, metrics = safeAreaMetrics(*frame)] {
+                emitter->dispatchEvent("insetsChange", folly::dynamic(metrics));
+            });
         }
     }
 
     for (const RejectedNonFiniteProp& rejectedProp : scene_.takeRejectedNonFiniteProps()) {
         reportRejectedNonFiniteProp(rejectedProp);
+    }
+}
+
+void LinuxMountingManager::finishMount(std::function<void()> reportMount) {
+    std::unique_lock<std::mutex> lock(sceneMutex_);
+
+    mountFollowUps_.push_back(std::move(reportMount));
+
+    if (isFinishingMounts_) {
+        return;
+    }
+
+    isFinishingMounts_ = true;
+    SCOPE_EXIT { isFinishingMounts_ = false; };
+
+    while (!mountFollowUps_.empty()) {
+        const std::function<void()> followUp = std::move(mountFollowUps_.front());
+
+        mountFollowUps_.pop_front();
+        lock.unlock();
+        SCOPE_EXIT { lock.lock(); };
+        followUp();
     }
 }
 

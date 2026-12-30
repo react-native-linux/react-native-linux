@@ -70,7 +70,7 @@ executable takes an optional bundle path and falls back to an inline smoke line 
   `UIManager::startEmptySurface` instead of `AppRegistryBinding::startSurface`. That is the whole reason a bundle
   without React Native's JavaScript runtime can drive the renderer. `SurfaceHandler::stop` has no such branch and
   always calls `RN$stopSurface`, so `FabricHost` installs a no-op for it.
-- `SchedulerDelegateImpl` from `ReactCxxPlatform` pulls each `MountingTransaction` and hands it to
+- `SerializedSchedulerDelegate` pulls each `MountingTransaction` and hands it, under one mutex, to
   `LinuxMountingManager`, our `IMountingManager`, which applies the five `ShadowViewMutation` operations to
   `RetainedScene`. The scene is mutated in place across commits; Fabric owns the diff, we do not.
 - The surface root is created by the host, not by a mutation: the differ only emits an `Update` for the root
@@ -95,8 +95,8 @@ Nothing in this bootstrap is headless-only. `hello_react` and `rnl_window` const
 same `FabricHost`; the headless host dumps the scene once the JavaScript thread goes quiet, and the window host
 draws it every frame. See *The retained scene, and the threads it crosses*.
 
-Every applied transaction is reported to `Scheduler::reportMount` through upstream's
-`IMountingManager::setAfterMountCallback`, once the scene lock is released. That runs `UIManager`'s mount hooks
+Every applied transaction is reported to `Scheduler::reportMount` by `SerializedSchedulerDelegate`, once its mount
+mutex and the scene lock are released. That runs `UIManager`'s mount hooks
 as the other platforms' mounting layers do: Event Timing's report of an event whose update has mounted, and
 IntersectionObserver's recomputation. Additional surfaces exist for `Fantom.createRoot`; see *Upstream itests
 through Fantom*.
@@ -173,6 +173,24 @@ linked into `rnl_core_tests`, so the only build change is the source file itself
   exactly the last committed tree with zero unknown-tag operations, whatever the interleaving. The test is
   deterministic by construction: a `std::latch` starts both threads and a commit counter, not a sleep, ends the
   consumer loop.
+
+### Commits from two threads mount in revision order (#843)
+
+The JavaScript and frame threads both commit and mount, so an older tree could reach the scene last in two ways.
+`MountOrderTest.cpp` forces each one.
+
+- **A late push.** `ShadowTree` numbers a revision before it pushes it, so a newer one can be mounted in between.
+  `MountingCoordinator` then rejects the late revision. `packages/core/CMakeLists.txt` inserts that check from
+  [upstream's fix](https://github.com/facebook/react-native/pull/59468) at configure time.
+- **A late apply.** `SerializedSchedulerDelegate` holds one mutex from pulling a transaction to applying it, so a
+  second thread cannot pull and apply a newer transaction in between.
+
+`onLoad` and `insetsChange` are queued while a transaction is applied and sent once both locks are released (#969),
+because a listener runs inside the send and may write a view or commit. `LinuxMountingManager::finishMount` sends them
+and then reports the mount. One thread runs that queue at a time, so events keep the order of their mounts and the last
+report hands the mount hooks the newest tree (#965); a thread that finds another one running it leaves its events and
+report to it. Native Animated ignores an event sent from a thread that never ran an animation frame, so a native-driven
+`Animated.event` misses those the JavaScript thread sends: the ones it mounted, and any it sends for the frame thread.
 
 ### Follow-ups
 
