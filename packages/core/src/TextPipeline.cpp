@@ -90,6 +90,10 @@ constexpr char kSegmentationLocale[] = "en";
 
 class ApplicationFontProvider final : public skia::textlayout::TypefaceFontProvider {
     sk_sp<SkFontStyleSet> onMatchFamily(const char familyName[]) const override {
+        if (familyName == nullptr) {
+            return nullptr;
+        }
+
         const std::string_view family{familyName};
 
         if (family.starts_with(kApplicationFontPrefix)) {
@@ -224,7 +228,7 @@ std::vector<SkString> resolveNamedFamily(const facebook::react::TextAttributes& 
     SkString applicationKey{attributes.fontFamily};
 
     if (usesBundledFamilyName || usesReservedPrefix) {
-        applicationKey.prepend(kApplicationFontPrefix.data());
+        applicationKey.prepend(kApplicationFontPrefix);
     }
 
     const SkFontStyle requestedStyle = toFontStyle(attributes);
@@ -234,11 +238,7 @@ std::vector<SkString> resolveNamedFamily(const facebook::react::TextAttributes& 
         if (usesBundledFamilyName &&
             (attributes.fontWeight.has_value() || attributes.fontStyle.has_value()) &&
             applicationFace->fontStyle() != requestedStyle) {
-            const auto bundledFaces = fontCollection.findTypefaces({SkString{kBundledFontFamily}}, requestedStyle);
-
-            if (!bundledFaces.empty() && bundledFaces.front()->fontStyle() == requestedStyle) {
-                return {};
-            }
+            return {};
         }
 
         return {applicationKey};

@@ -201,6 +201,7 @@ TEST(ApplicationFontsTest, EmbeddedNotoSansKeepsTheBundledDefaultFaces) {
     const auto embedded = shape("NotoSans-Italic", std::nullopt, std::nullopt);
     EXPECT_EQ(shape("Noto Sans", std::nullopt, std::nullopt), embedded);
     EXPECT_EQ(shape("Noto Sans", std::nullopt, FontStyle::Italic), embedded);
+    EXPECT_EQ(shape("Noto Sans", std::nullopt, FontStyle::Normal), upright);
     EXPECT_EQ(shape("Noto Sans", FontWeight::Bold, std::nullopt), bold);
     EXPECT_TRUE(registerApplicationFont("App Italic", {italicFile.string()}));
     const auto expoAlias = shape("App Italic", std::nullopt, std::nullopt);
