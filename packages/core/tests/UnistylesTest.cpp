@@ -4,7 +4,6 @@
 #include "I18n.h"
 #include "unistyles/NativePlatform.h"
 
-#include <atomic>
 #include <barrier>
 #include <gtest/gtest.h>
 #include <memory>
@@ -76,24 +75,29 @@ TEST_F(UnistylesTest, DeliversOnlyPlatformChangesAndReleasesBothListeners) {
     platform_.dimensionsChanged();
     appearance_->onPortalColorSchemeChanged(ColorScheme::Dark);
     platform_.appearanceChanged();
+    direction_->forceRightToLeft(true);
+    platform_.directionChanged();
     platform_.unregisterPlatformListeners();
     platform_.unregisterPlatformListeners();
     platform_.dimensionsChanged();
     platform_.appearanceChanged();
-    const std::vector<std::vector<UnistyleDependency>> expected{{DIMENSIONS, BREAKPOINTS, ORIENTATION, PIXELRATIO},
-                                                                {COLORSCHEME}};
+    platform_.directionChanged();
+    const std::vector<std::vector<UnistyleDependency>> expected{
+        {DIMENSIONS, BREAKPOINTS, ORIENTATION, PIXELRATIO}, {COLORSCHEME}, {RTL}};
     EXPECT_EQ(changes, expected);
     EXPECT_EQ(*capture, 0);
     EXPECT_EQ(capture.use_count(), 1);
 }
 
 TEST_F(UnistylesTest, FrameAndJavaScriptNotificationsReadOneConsistentSetOfWindowMetrics) {
-    constexpr int kUpdates = 128;
-    std::atomic<int> notifications{};
+    constexpr int kUpdates = 129;
+    int notifications = 0;
+    UnistylesNativeMiniRuntime last{};
     platform_.registerPlatformListener([&](const auto&, const auto& snapshot) {
         EXPECT_EQ(snapshot.screen.width * snapshot.pixelRatio, 800);
         EXPECT_EQ(snapshot.isLandscape, snapshot.screen.width > snapshot.screen.height);
         EXPECT_NE(snapshot.isLandscape, snapshot.isPortrait);
+        last = snapshot;
         ++notifications;
     });
     std::barrier start(2);
@@ -112,7 +116,8 @@ TEST_F(UnistylesTest, FrameAndJavaScriptNotificationsReadOneConsistentSetOfWindo
     }
     frame.join();
     platform_.unregisterPlatformListeners();
-    EXPECT_EQ(notifications.load(), 2 * kUpdates);
+    EXPECT_EQ(notifications, 2 * kUpdates);
+    EXPECT_EQ(last, platform_.getMiniRuntime());
 }
 
 } // namespace

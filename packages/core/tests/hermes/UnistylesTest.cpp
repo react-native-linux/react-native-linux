@@ -4,8 +4,10 @@
 #include <NitroModules/HybridObjectRegistry.hpp>
 #include <chrono>
 #include <cxxreact/JSBigString.h>
+#include <exception>
 #include <gtest/gtest.h>
 #include <memory>
+#include <string>
 
 namespace react_native_linux {
 namespace {
@@ -28,6 +30,41 @@ TEST(UnistylesTest, ResizesAndReloadsWithoutImportingUnistyles) {
     EXPECT_FALSE(HybridObjectRegistry::hasHybridObject("UnistylesRuntime"));
     EXPECT_FALSE(HybridObjectRegistry::hasHybridObject("UnistylesStyleSheet"));
     EXPECT_FALSE(HybridObjectRegistry::hasHybridObject("UnistylesShadowRegistry"));
+}
+
+TEST(UnistylesTest, PreconfigurationChangesApplyAndBreakpointUnitsResetAcrossHosts) {
+    for (int generation = 0; generation < 2; ++generation) {
+        ReactHost host;
+        host.loadScript(std::make_unique<facebook::react::JSBigStdString>(R"JAVASCRIPT(
+const error = globalThis.nativeModuleProxy.NitroModules.install();
+if (error !== undefined) throw new Error(error);
+const runtime = globalThis.NitroModulesProxy.createHybridObject('UnistylesRuntime');
+const sheet = globalThis.NitroModulesProxy.createHybridObject('UnistylesStyleSheet');
+sheet.jsMethods = {processColor: color => color, parseBoxShadowString: () => []};
+sheet.init({trackDependencies: true});
+globalThis.configure = points => {
+  const breakpoints = {small: 0, large: 600};
+  sheet.configure(points ? {settings: {nativeBreakpointsMode: 'points'}, breakpoints} : {breakpoints});
+  return [runtime.screen.width, runtime.pixelRatio, runtime.colorScheme, runtime.breakpoint].join('/');
+};
+globalThis.initial = 'ready';
+)JAVASCRIPT"), "UnistylesBreakpoints.js");
+        ASSERT_EQ(awaitGlobalString(host, "initial"), "ready");
+        host.dimensions()->configure(700, 500, 2);
+        host.publishPendingDimensions();
+        host.appearance().onPortalColorSchemeChanged(ColorScheme::Dark);
+        ASSERT_TRUE(host.runUntilQuiescent(std::chrono::seconds(5)));
+        ASSERT_FALSE(host.hasReportedFatalError());
+        const auto result = onJavaScriptThread<std::string>(host, [generation](facebook::jsi::Runtime& runtime) {
+            try {
+                auto configure = runtime.global().getPropertyAsFunction(runtime, "configure");
+                return configure.call(runtime, generation == 0).asString(runtime).utf8(runtime);
+            } catch (const std::exception& error) {
+                return std::string(error.what());
+            }
+        });
+        EXPECT_EQ(result, generation == 0 ? "700/2/dark/small" : "700/2/dark/large");
+    }
 }
 
 TEST(UnistylesTest, ForwardsPlatformChangesToFreshHybridObjectsAcrossReload) {
@@ -92,11 +129,17 @@ const unsubscribe = sheet.addChangeListener(dependencies => {
     globalThis.resized = 'small';
   }
   if (dependencies.includes(5)) {
-    compare('getColorScheme', runtime.colorScheme, 'dark');
-    compare('getThemeName', runtime.themeName, 'dark');
-    compare('getTheme', runtime.getTheme().spacing, 9);
-    unsubscribe();
-    globalThis.changed = 'dark';
+    if (runtime.colorScheme === 'dark') {
+      compare('getThemeName', runtime.themeName, 'dark');
+      compare('getTheme', runtime.getTheme().spacing, 9);
+      globalThis.changed = 'dark';
+      globalThis.nativeModuleProxy.Appearance.setColorScheme('light');
+    } else {
+      compare('getColorScheme', runtime.colorScheme, 'light');
+      compare('getThemeName', runtime.themeName, 'light');
+      unsubscribe();
+      globalThis.overridden = 'light';
+    }
   }
 });
 globalThis.initial = 'ready';
@@ -107,6 +150,7 @@ globalThis.initial = 'ready';
         EXPECT_EQ(awaitGlobalString(host, "resized"), "small");
         host.appearance().onPortalColorSchemeChanged(ColorScheme::Dark);
         EXPECT_EQ(awaitGlobalString(host, "changed"), "dark");
+        EXPECT_EQ(awaitGlobalString(host, "overridden"), "light");
         EXPECT_FALSE(host.hasReportedFatalError());
     }
 }
