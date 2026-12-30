@@ -7089,6 +7089,11 @@ and an unfocused key is dropped — the unhandled-key policy, unchanged. `topKey
 presses in the middle of the sequence produce a `topSelectionChange` and no `topChange`, because moving a caret
 is not an edit. And `X` lands between the two `l`s, so the run ends with `text="HelXlo"`.
 
+On an editable field, `onKeyPress` reports text characters (including Space), `Backspace`, `Enter`,
+`ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown` and `Escape`. Linux follows React Native for Web for
+arrows and Escape. The iOS and Android text fields omit those keys. Each press or repeat reaches JavaScript
+before the resulting selection or blur event. A modal takes Escape before it reaches the field.
+
 The notation is `parseKeySequence` in `InputPipeline.cpp`, which is inside the coverage gate: every character is
 itself, `{Left}` `{Right}` `{Home}` `{End}` `{Backspace}` `{Delete}` `{Enter}` `{Escape}` `{Tab}` name a key,
 `{Shift+Left}` and `{Ctrl+A}` add modifiers. `{DeleteSurrounding}` deletes one byte before the caret.

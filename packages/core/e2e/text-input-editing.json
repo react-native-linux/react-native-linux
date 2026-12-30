@@ -24,12 +24,26 @@
     "key v press",
     "key v release",
     "key Control_L release",
+    "key Left press",
+    "key Left release",
+    "key Up press",
+    "key Up release",
+    "key Down press",
+    "key Down release",
+    "key Escape press",
+    "key Escape release",
     "sleep 500"
   ],
   "expect": [
     "text-input: topFocus on plain",
     "text-input: topChange on plain text=\"Hi\"",
     "text-input: topSelectionChange on plain text=\"Hi\" selection=0..2",
-    "text-input: topChange on plain text=\"HiHi\""
+    "text-input: topKeyPress on plain key=ArrowRight",
+    "text-input: topChange on plain text=\"HiHi\"",
+    "text-input: topKeyPress on plain key=ArrowLeft",
+    "text-input: topKeyPress on plain key=ArrowUp",
+    "text-input: topKeyPress on plain key=ArrowDown",
+    "text-input: topKeyPress on plain key=Escape",
+    "text-input: topBlur on plain"
   ]
 }

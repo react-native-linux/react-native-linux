@@ -282,10 +282,21 @@ TEST_F(TextInputControllerTest, EnterOnAMultilineFieldInsertsANewlineAndKeepsFoc
     EXPECT_EQ(result, TextInputKeyResult::Consumed);
 }
 
-TEST_F(TextInputControllerTest, EscapeBlurs) {
-    commitTextInput(folly::dynamic::object());
-
-    EXPECT_EQ(controller_->handleKey(key("Escape")), TextInputKeyResult::ConsumedAndBlurred);
+TEST_F(TextInputControllerTest, OnlyEditableFieldsReportArrowsAndEscapeWithoutChangingKeyRouting) {
+    for (const bool editable : {true, false}) {
+        SCOPED_TRACE(editable);
+        commitTextInput(folly::dynamic::object("editable", editable));
+        recordedEventTypes_->clear();
+        EXPECT_EQ(controller_->handleKey(key("ArrowLeft", {.control = true})), TextInputKeyResult::Consumed);
+        EXPECT_EQ(controller_->handleKey(key("ArrowRight", {.shift = true})), TextInputKeyResult::Consumed);
+        EXPECT_EQ(controller_->handleKey(key("ArrowUp")), TextInputKeyResult::Ignored);
+        auto down = key("ArrowDown");
+        EXPECT_EQ(controller_->handleKey(down), TextInputKeyResult::Ignored);
+        down.repeat = true;
+        EXPECT_EQ(controller_->handleKey(down), TextInputKeyResult::Ignored);
+        EXPECT_EQ(controller_->handleKey(key("Escape")), TextInputKeyResult::ConsumedAndBlurred);
+        EXPECT_EQ(countRecorded("topKeyPress"), editable ? 6U : 0U);
+    }
 }
 
 TEST_F(TextInputControllerTest, TabIsNeverConsumedByTheField) {
