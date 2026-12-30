@@ -1411,7 +1411,8 @@ that thread, and it is compiled into `rnl_worklets`, which `rnl_react_core` now 
 - At teardown `ReactHost` marks `RNRuntimeStatus` dead and destroys the proxy on the JavaScript thread before it
   quits that thread.
 - For [Bundle Mode setup](https://docs.swmansion.com/react-native-worklets/docs/0.13/bundleMode/setup/), follow
-  the upstream Babel and Metro instructions including the Metro runtime patch for Fast Refresh.
+  the upstream Babel and Metro instructions. As on mobile, Fast Refresh updates on the UI runtime require the
+  upstream `metro-runtime` patch.
   `ReactHost` shares the application's `JSBigString` with Worklets until installation or host teardown
   if Worklets is never imported. Ordinary mode releases it at installation.
   In Bundle Mode upstream's `ScriptBuffer` keeps the bytes alive through the last runtime load, even after host
