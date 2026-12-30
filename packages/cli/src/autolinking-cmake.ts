@@ -119,9 +119,6 @@ const codegenTargetLines = (
 ];
 
 const libraryLines = (library: AutolinkedLibrary): readonly string[] => {
-  if (library.rule === "expo-blur") {
-    return [];
-  }
   if (library.rule === "document-scanner") {
     return ["", "set(RNL_DOCUMENT_SCANNER ON)"];
   }
@@ -184,18 +181,20 @@ const duplicateGuardLines: readonly string[] = [
   "",
 ];
 
-const registerDescriptor = (descriptor: string): string =>
-  `    react_native_linux::autolinkedComponentDescriptorProviders().push_back(concreteComponentDescriptorProvider<${descriptor}>());`;
-
 /**
- * Compile into the host itself so the linker keeps the static initializer. It registers modules and
- * descriptors before TurboModuleRegistry copies the global map and FabricHost reads the providers (#148–150).
+ * The C++ half: every C++ TurboModule a library names by `cxxModuleHeaderName` is registered into upstream's
+ * `globalExportedCxxTurboModuleMap`, exactly as the `cpp-library` template's iOS `OnLoad.mm` does and with the
+ * class-name convention Android's generated autolinking uses. The file is compiled into the host executable
+ * itself, so the static initializer is never dropped by the linker the way one inside a static archive can be, and
+ * it runs before `main` and so before `TurboModuleRegistry` copies the map. A name two libraries both register
+ * aborts at startup naming the second package, rather than one module silently replacing the other (#148). Each
+ * codegen-generated component descriptor joins core's autolinked provider list the same way, before `FabricHost`
+ * reads it (#149), and so does each descriptor of the library's own C++ (#150).
  */
 const generateAutolinkingRegistration = (
   libraries: readonly AutolinkedLibrary[],
   codegenLibraries: readonly CodegenLibrary[],
 ): string => {
-  const hasBlur = libraries.some(({ rule }) => rule === "expo-blur");
   const modules = libraries.flatMap(({ moduleHeaderName, packageName }) =>
     moduleHeaderName === null ? [] : [{ moduleHeaderName, packageName }],
   );
@@ -206,7 +205,6 @@ const generateAutolinkingRegistration = (
   return [
     `// ${generatedNotice}`,
     "#include <AutolinkedComponents.h>",
-    ...(hasBlur ? ["#include <ExpoBlur.h>"] : []),
     "#include <ReactCommon/CxxTurboModuleUtils.h>",
     "",
     ...modules.map(({ moduleHeaderName }) => `#include <${moduleHeaderName}.h>`),
@@ -230,9 +228,11 @@ const generateAutolinkingRegistration = (
     "const bool autolinkedModulesRegistered = [] {",
     ...modules.flatMap((module) => registrationLines(module)),
     ...componentLibraries.flatMap(({ componentDescriptors }) =>
-      componentDescriptors.map((name) => registerDescriptor(name)),
+      componentDescriptors.map(
+        (descriptor) =>
+          `    react_native_linux::autolinkedComponentDescriptorProviders().push_back(concreteComponentDescriptorProvider<${descriptor}>());`,
+      ),
     ),
-    ...(hasBlur ? [registerDescriptor("ExpoBlurComponentDescriptor")] : []),
     "    return true;",
     "}();",
     "",

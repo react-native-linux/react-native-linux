@@ -193,6 +193,23 @@ TEST(ScenePainterTest, BackdropSaturatesWithoutDoublingAlphaOrFadingAtTheWindowE
     EXPECT_EQ(filtered, pixels.getColor(32, 20));
 }
 
+TEST(ScenePainterTest, RoundedBackdropAndTintShareOneCoverageMask) {
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(48, 48));
+    const SceneSnapshot scene{{.frame = {{0, 0}, {48, 48}}, .backgroundColorArgb = SK_ColorBLACK},
+                              {.frame = {{14, 0}, {34, 48}}, .backgroundColorArgb = SK_ColorBLUE},
+                              {.frame = {{8, 8}, {32, 32}},
+                               .borderRadii = {.topLeft = {12, 12}},
+                               .backdropSigma = 6,
+                               .backgroundColorArgb = SK_ColorRED}};
+    paintScene(*surface->getCanvas(), scene, {});
+    SkPixmap pixels;
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    const SkColor edge = pixels.getColor(11, 11);
+    EXPECT_GT(SkColorGetR(edge), 0U);
+    EXPECT_LT(SkColorGetR(edge), 255U);
+    EXPECT_EQ(SkColorGetB(edge), 0U);
+}
+
 TEST(ScenePainterTest, AFullWidthBackdropBelowTheTitleBarKeepsARectangularDamageClip) {
     struct ClipCanvas final : SkCanvas {
         using SkCanvas::SkCanvas;

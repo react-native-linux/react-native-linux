@@ -40,8 +40,8 @@ See [surface checks](src) and [Expo scenarios](e2e) for the tested APIs. The [SQ
 
 ## BlurView
 
-The [linked adapter](../core/src/ExpoBlur.h) supplies the native view for [expo-blur 58.0.5](e2e/expo-blur.json).
-Without it, Expo warns about the missing view and the children render without blur. Unknown tints warn and use `default`.
+Fabric registers the [native view](../core/src/ExpoBlur.h) for [expo-blur 58.0.5](e2e/expo-blur.json)
+in every Linux app. Unknown tints warn and use `default`.
 
 The backdrop includes earlier paint in the same window, including other blurs. The view clips the result
 to its rounded bounds and paints its children on top. Inside an opacity group below 1, the blur sees only

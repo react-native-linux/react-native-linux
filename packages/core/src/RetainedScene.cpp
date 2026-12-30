@@ -1129,7 +1129,7 @@ SceneVisit visitNode(const SceneNode& node, const ScenePaintState& state, bool i
                            .borderStyles = node.borderMetrics.borderStyles,
                            .borderColorsArgb = toArgbEdges(node.borderMetrics.borderColors, opacity),
                            .shadows = resolveShadowOpacity(node.shadows, opacity),
-                           .backdropSigma = node.backdropSigma,
+                           .backdropSigma = opacity > 0 ? node.backdropSigma : 0,
                            .backgroundColorArgb =
                                node.backgroundColor.has_value() ? toArgb(node.backgroundColor.value(), opacity) : 0,
                            .backgroundImage = node.backgroundImage,
@@ -1393,11 +1393,9 @@ SceneDamage expandBackdropDamage(const SceneSnapshot& scene, SceneDamage damage)
         }
         const Rect bounds = primitiveDamageBounds(primitive);
         if (hasArea(bounds)) {
-            // Largest singular value of the affine's linear part, including shear.
             const SceneMatrix& matrix = primitive.matrix;
-            const float scale = (std::hypot(matrix.scaleX + matrix.scaleY, matrix.skewX - matrix.skewY) +
-                                 std::hypot(matrix.scaleX - matrix.scaleY, matrix.skewX + matrix.skewY)) /
-                                2;
+            const float scale = std::max(std::abs(matrix.scaleX) + std::abs(matrix.skewX),
+                                         std::abs(matrix.skewY) + std::abs(matrix.scaleY));
             pending.push_back(outset(bounds, std::ceil(3 * primitive.backdropSigma * scale)));
         }
     }

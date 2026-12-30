@@ -700,9 +700,8 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, Paragraph
         replace.setBlendMode(SkBlendMode::kSrc);
         canvas.clipRRect(outer, true);
         canvas.saveLayer(SkCanvas::SaveLayerRec(nullptr, &replace, blur.get(), 0));
-    }
-
-    if (SkColorGetA(primitive.backgroundColorArgb) != 0) {
+        canvas.drawColor(primitive.backgroundColorArgb);
+    } else if (SkColorGetA(primitive.backgroundColorArgb) != 0) {
         SkPaint paint;
 
         paint.setAntiAlias(true);

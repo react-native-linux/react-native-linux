@@ -4,7 +4,7 @@ import type {
   AutolinkingVerdict,
   NativeBuildDescriptor,
 } from "./linux-autolinking-types.ts";
-import { documentScanner, expoBlur } from "./linux-autolinking-types.ts";
+import { documentScanner } from "./linux-autolinking-types.ts";
 import path from "node:path";
 
 const linuxPlatformName = "linux";
@@ -195,6 +195,10 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
     return linkExplicitly(dependency, linux);
   }
 
+  if (dependency.name === documentScanner.packageName) {
+    return documentScanner;
+  }
+
   if (dependency.name === "@op-engineering/op-sqlite" || dependency.name === "react-native-nitro-modules") {
     return {
       kind: "linked",
@@ -207,11 +211,7 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
     };
   }
 
-  return (
-    [documentScanner, expoBlur].find(({ packageName }) => packageName === dependency.name) ??
-    classifyByConfigFile(request, dependency) ??
-    classifyByPlatforms(request, dependency)
-  );
+  return classifyByConfigFile(request, dependency) ?? classifyByPlatforms(request, dependency);
 };
 
 const descriptorKeys = [

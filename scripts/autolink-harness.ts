@@ -54,11 +54,7 @@ const autolinkHarness = async (outputDirectory: string): Promise<number> => {
       return [name, await dependencyConfigOf(libraryRoot)] as const;
     }),
   );
-  const blur = realpathSync(path.join(repositoryRoot, "packages/expo/node_modules/expo-blur"));
-  const config = {
-    dependencies: { ...Object.fromEntries(entries), "expo-blur": await dependencyConfigOf(blur) },
-    root: harnessRoot,
-  };
+  const config = { dependencies: Object.fromEntries(entries), root: harnessRoot };
 
   mkdirSync(outputDirectory, { recursive: true });
   writeFileSync(configPath, `${JSON.stringify(config, null, JSON_INDENTATION)}\n`);

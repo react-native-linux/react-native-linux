@@ -2,6 +2,7 @@
 
 #include "ApplicationKey.h"
 #include "AutolinkedComponents.h"
+#include "ExpoBlur.h"
 #include "ModalHostComponent.h"
 #include "ReactHost.h"
 #include "ReanimatedModule.h"
@@ -120,6 +121,7 @@ facebook::react::ComponentRegistryFactory createComponentRegistryFactory(
         facebook::react::ActivityIndicatorViewComponentDescriptor>());
     add(facebook::react::concreteComponentDescriptorProvider<SwitchComponentDescriptor>());
     add(facebook::react::concreteComponentDescriptorProvider<ModalHostComponentDescriptor>());
+    add(facebook::react::concreteComponentDescriptorProvider<facebook::react::ExpoBlurComponentDescriptor>());
 
     for (const facebook::react::ComponentDescriptorProvider& provider : autolinkedComponentDescriptorProviders()) {
         add(provider);

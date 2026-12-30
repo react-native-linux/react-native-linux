@@ -5,15 +5,13 @@ import { registerRootComponent } from "expo";
 
 const App = (): React.JSX.Element => {
   const list = useRef<ScrollView>(null);
+  const reported = useRef(false);
   useEffect(() => {
     let frame = 0;
     let request = 0;
     const scroll = (): void => {
       frame += 1;
       list.current?.scrollTo({ animated: false, y: (frame * 3) % 1440 });
-      if (frame === 240) {
-        console.log("blur: scrolled 240 frames");
-      }
       request = requestAnimationFrame(scroll);
     };
     request = requestAnimationFrame(scroll);
@@ -23,7 +21,12 @@ const App = (): React.JSX.Element => {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView ref={list} style={{ flex: 1 }}>
+      <ScrollView ref={list} style={{ flex: 1 }} onScroll={({ nativeEvent }) => {
+        if (!reported.current && nativeEvent.contentOffset.y >= 720) {
+          reported.current = true;
+          console.log("blur: scrolled 720 pixels");
+        }
+      }}>
         {Array.from({ length: 60 }, (_, index) => (
           <View key={index} style={{ height: 48, backgroundColor: index % 2 === 0 ? "#2166aa" : "#f8b457" }} />
         ))}

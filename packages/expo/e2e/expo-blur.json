@@ -1,7 +1,6 @@
 {
   "name": "expo-blur",
   "bundle": "expo-blur.tsx",
-  "harnessAutolinking": true,
   "ready": "blur: mounted",
   "frames": 300,
   "steps": ["click 60 40", "await blur: props updated"],
