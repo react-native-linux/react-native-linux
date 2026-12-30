@@ -8290,7 +8290,8 @@ native frame import report unsupported errors. `NativeBufferView` logs a warning
 A canvas restored after hiding or suspension can remain empty until the next draw.
 Renderer device loss copies each shared canvas's latest frame again, so each canvas keeps that frame's source
 texture (width × height × 4 bytes) until its next draw. A frame presented before Vulkan returns can use readback
-with `reason=no-vulkan-device`. The next frame probes sharing again.
+with `reason=no-vulkan-device`. A canvas that cannot share probes again after the renderer is rebuilt or on
+`configure()`. A failed allocation or import keeps readback until the next `configure()`.
 Worker presentation remains untested with real Dawn.
 
 Readback can stall JavaScript for the duration of GPU work. The thread waiting for the buffer map can hold
@@ -8301,17 +8302,23 @@ The frame loop polls even on idle ticks. It skips a poll if the producer holds t
 [Skia waits at `FRAGMENT_SHADER | TRANSFER`](https://github.com/rust-skia/skia/blob/c9c3c5a91e9d74181a2ca34de81d78fef9b4d2b6/src/gpu/ganesh/vk/GrVkCommandBuffer.cpp#L646-L657), so the renderer explicitly waits at `ALL_COMMANDS` to acquire image ownership.
 
 Lavapipe CI checks the readback reason and reload golden. Import/export, fence handoff, layouts, shared pixels and loss with live slots require hardware.
-For sharing code or Dawn/Skia pin changes, run the prebundled `webgpu-canvas.tsx` harness with the RADV driver manifest.
-Apply the no-readback check only to normal runs without injected device loss.
+For sharing code or Dawn/Skia pin changes, bundle the `webgpu-canvas.tsx` scene and run it on a Radeon GPU. `RADV_ICD` names
+Mesa's RADV manifest: `radeon_icd.json` on Ubuntu and Arch Linux, `radeon_icd.x86_64.json` on Fedora.
 
 ```sh
+RADV_ICD=/usr/share/vulkan/icd.d/radeon_icd.json
+WEBGPU_BUNDLE="$PWD/build/webgpu-canvas.js"
+(cd packages/test-harness && node scripts/bundle.ts "$WEBGPU_BUNDLE" test-bundles/webgpu-canvas.tsx)
 VK_DRIVER_FILES="$RADV_ICD" VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 \
   build/dev/bin/rnl_window --fabric "$WEBGPU_BUNDLE" --frames 600 --frame-log frames.jsonl --screenshot canvas.png >gate.log 2>&1
 grep -F '[WebGPU] route=shared' gate.log && ! grep -F '[WebGPU] route=readback' gate.log
 ```
 
 Check validation output and the three canvases against the golden.
-Repeat with loss injected after first publication to verify clearing and redraw. See #925 and #918 for remaining hardware runs.
+The repository has no trigger for a loss after the first shared frame: `--window-debug` loses the device before one is
+published. The recorded runs preloaded a local shim that returned `VK_ERROR_DEVICE_LOST` from `vkAcquireNextImageKHR`
+once a chosen number of shared frames had been published. Such a run logs `route=readback` while Vulkan is gone, so skip
+the no-readback check for it. See #918 for the remaining hardware runs.
 
 ### Fast Refresh (#81)
 

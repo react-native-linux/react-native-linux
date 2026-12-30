@@ -287,6 +287,21 @@ TEST_F(WebGPUReadbackTest, SharedUnshownFramesCannotOvertakeReadbackAfterFallbac
     EXPECT_EQ(displayed_, (std::vector<int>{2, 4}));
 }
 
+TEST_F(WebGPUReadbackTest, ImportFailureKeepsReadbackUntilConfigure) {
+    mount();
+    presentShared(1);
+    fallback();
+    presentShared(2);
+    presentShared(3);
+    EXPECT_EQ(displayed_, (std::vector<int>{2, 3}));
+    configure();
+    presentShared(4);
+    EXPECT_EQ(displayed_, (std::vector<int>{2, 3}));
+    frames_.at(4).ready = true;
+    pollShared();
+    EXPECT_EQ(displayed_, (std::vector<int>{2, 3, 4}));
+}
+
 TEST_F(WebGPUReadbackTest, SharedFenceErrorKeepsSlotAndLetsOwedAndNewReadbacksThrough) {
     std::shared_ptr<const DecodedImageFrames> displayed;
     canvas_.attach([&](auto frame) {

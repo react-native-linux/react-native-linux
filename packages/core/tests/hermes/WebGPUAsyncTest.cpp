@@ -5,6 +5,7 @@
 #include "../SceneTestSupport.h"
 #include "ScenePainter.h"
 #include "WebGPUReadback.h"
+#include "WebGPUSharedImage.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
@@ -155,6 +156,32 @@ protected:
         canvas->submit();
     }
 
+    void replaceRenderer() { setWebGPUDevice({.device = reinterpret_cast<VkDevice>(1)}); }
+
+    void presentRejected(int value, const wgpu::Device& device) {
+        canvas->offer(value, [this, device](int source, uint64_t generation) {
+            submitted.push_back(source);
+            EXPECT_FALSE(canvas->share(device, {}, false, generation));
+            canvas->finish(generation, std::make_shared<DecodedImageFrames>());
+        });
+        canvas->submit();
+    }
+
+    bool probing() { return canvas->route_ == WebGPUReadback::Probe; }
+
+    uint64_t rejectedBy() { return canvas->rejectedBy_; }
+
+    static wgpu::Device deviceWithoutSharing() {
+        auto instance = wgpu::CreateInstance();
+        wgpu::Adapter adapter;
+        const wgpu::RequestAdapterOptions options{.backendType = wgpu::BackendType::Null};
+        instance.WaitAny(instance.RequestAdapter(&options, wgpu::CallbackMode::WaitAnyOnly,
+                                                 [&](wgpu::RequestAdapterStatus, wgpu::Adapter result,
+                                                     wgpu::StringView) { adapter = std::move(result); }),
+                         0);
+        return adapter ? adapter.CreateDevice() : nullptr;
+    }
+
     void publishPair(PublishCanvas publish) {
         auto other = std::make_shared<WebGPUReadback>();
         auto lock = holdDevice();
@@ -224,6 +251,35 @@ TEST_F(WebGPUAsyncTestDevice, ClearBeforePushSelectsReadbackOnceThenAllowsSimula
     poll(*surface);
     EXPECT_EQ(displayed, 2);
     EXPECT_EQ(submitted, (std::vector<int>{1, 2}));
+}
+
+TEST_F(WebGPUAsyncTestDevice, IncompatibleRendererIsProbedOnceUntilReplacedOrConfigured) {
+    canvas->attach([this](auto) { ++displayed; });
+    const auto device = deviceWithoutSharing();
+    ASSERT_TRUE(device);
+    replaceRenderer();
+    testing::internal::CaptureStderr();
+    presentRejected(1, device);
+    const auto first = rejectedBy();
+    presentRejected(2, nullptr);
+    EXPECT_EQ(rejectedBy(), first);
+    clearWebGPUDevice();
+    replaceRenderer();
+    presentRejected(3, device);
+    EXPECT_GT(rejectedBy(), first);
+    EXPECT_EQ(testing::internal::GetCapturedStderr(), "[WebGPU] route=readback reason=missing-shared-features\n");
+    EXPECT_EQ(displayed, 3);
+    EXPECT_FALSE(active());
+    EXPECT_TRUE(probing());
+    activate();
+    offerShared(4);
+    canvas->submit();
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(1, 1));
+    poll(*surface);
+    EXPECT_EQ(displayed, 4);
+    EXPECT_EQ(submitted, (std::vector<int>{1, 2, 3, 4}));
+    canvas->retire();
+    EXPECT_EQ(rejectedBy(), 0U);
 }
 
 TEST_F(WebGPUAsyncTestDevice, ClearAfterPushBeforeFinishRetriesOnce) {

@@ -21,10 +21,12 @@ using rnwgpu::async::RuntimeContext;
 
 #ifdef RNL_ENABLE_WEBGPU_SHARING
 static WebGPUDevice renderer{};
+static uint64_t rendererVersion{};
 
 void setWebGPUDevice(WebGPUDevice device) {
     std::lock_guard lock(WebGPUReadback::deviceMutex_);
     renderer = device;
+    ++rendererVersion;
 }
 
 void clearWebGPUDevice() {
@@ -62,8 +64,12 @@ bool WebGPUReadback::share(const wgpu::Device& device, const wgpu::Texture& text
         return fallback("no-vulkan-device", Probe);
     }
     if (route_ == Probe) {
+        if (rejectedBy_ == rendererVersion) {
+            return false;
+        }
         if (auto reason = webGPUSharingFailure(renderer, device)) {
-            return fallback(reason);
+            rejectedBy_ = rendererVersion;
+            return fallback(reason, Probe);
         }
         activeCanvases_.insert(shared_from_this());
     }

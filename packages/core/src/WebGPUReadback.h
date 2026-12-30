@@ -44,6 +44,7 @@ public:
         shared_.discard();
         route_ = Probe;
         announced_ = Probe;
+        rejectedBy_ = 0;
         owed_ = {};
         schedule_ = std::move(schedule);
     }
@@ -227,7 +228,7 @@ private:
     std::function<void()> poll_, schedule_;
     std::function<void(uint64_t)> owed_, submitting_;
     PublishCanvas publish_;
-    uint64_t generation_{};
+    uint64_t generation_{}, rejectedBy_{};
     bool busy_{};
 };
 } // namespace react_native_linux
