@@ -31,6 +31,7 @@ type EcosystemRow = EcosystemStanding & {
   readonly flagshipVersion: string;
 };
 
+const expoDesktopServicesTest = "packages/expo/e2e/expo-desktop-services.json";
 const opSQLiteTest = "packages/test-harness/e2e/op-sqlite-reload.json";
 
 const ecosystemMatrix: readonly EcosystemRow[] = [
@@ -52,12 +53,12 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "~58.0.10", issue: 155, packageName: "expo-dev-client", state: "blocked" },
   { flagshipVersion: "~58.0.5", packageName: "expo-font", state: "works", test: "packages/expo/e2e/expo-font.json" },
   { flagshipVersion: "~58.0.3", issue: 156, packageName: "expo-glass-effect", state: "blocked" },
-  { flagshipVersion: "~58.0.4", issue: 156, packageName: "expo-haptics", state: "blocked" },
+  { flagshipVersion: "~58.0.7", packageName: "expo-haptics", state: "shimmed", test: expoDesktopServicesTest },
   { flagshipVersion: "~58.0.3", issue: 165, packageName: "expo-linear-gradient", state: "blocked" },
   { flagshipVersion: "~58.0.10", issue: 156, packageName: "expo-linking", state: "in progress" },
   { flagshipVersion: "~58.0.3", issue: 156, packageName: "expo-localization", state: "blocked" },
   { flagshipVersion: "~58.0.12", issue: 155, packageName: "expo-router", state: "blocked" },
-  { flagshipVersion: "~58.0.5", issue: 156, packageName: "expo-screen-capture", state: "blocked" },
+  { flagshipVersion: "~58.0.6", packageName: "expo-screen-capture", state: "shimmed", test: expoDesktopServicesTest },
   {
     flagshipVersion: "~58.0.13",
     packageName: "expo-sharing",
@@ -67,6 +68,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "~58.0.4", issue: 156, packageName: "expo-splash-screen", state: "blocked" },
   { flagshipVersion: "~58.0.8", issue: 638, packageName: "expo-sqlite", state: "blocked" },
   { flagshipVersion: "~58.0.3", issue: 156, packageName: "expo-status-bar", state: "blocked" },
+  { flagshipVersion: "~58.0.2", packageName: "expo-store-review", state: "shimmed", test: expoDesktopServicesTest },
   { flagshipVersion: "~58.0.5", issue: 156, packageName: "expo-system-ui", state: "blocked" },
   { flagshipVersion: "58.0.2", issue: 155, packageName: "@expo/dom-webview", state: "blocked" },
   { flagshipVersion: "58.0.15", issue: 155, packageName: "@expo/log-box", state: "blocked" },

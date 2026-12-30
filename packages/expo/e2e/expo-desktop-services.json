@@ -1,0 +1,18 @@
+{
+  "name": "expo-desktop-services",
+  "bundle": "expo-desktop-services.tsx",
+  "ready": "feedback resolved and recorder unmounted",
+  "frames": 600,
+  "steps": ["sleep 100"],
+  "automation": { "listErrorsMustBeEmpty": true },
+  "expect": [
+    "'review', false, false, null",
+    "'capture', false, 'denied', 'denied', false",
+    "'protection', 'ERR_UNAVAILABLE'",
+    "'protection', 'ERR_UNAVAILABLE'",
+    "'protection', 'ERR_UNAVAILABLE'",
+    "'protection', 'ERR_UNAVAILABLE'",
+    "feedback resolved and recorder unmounted"
+  ],
+  "reject": ["unexpected screenshot", "unexpected protection"]
+}
