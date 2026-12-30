@@ -136,4 +136,4 @@ const runCoreCodegen = (paths: CoreCodegenPaths, environment: CoreCodegenEnviron
   environment.report(`Generated ${LIBRARY_NAME} from ${specFilePaths.length} spec files into ${paths.outputDirectory}`);
 };
 
-export { buildCodegenLock, collectSpecFilePaths, runCoreCodegen };
+export { buildCodegenLock, buildCoreSchema, collectSpecFilePaths, runCoreCodegen };

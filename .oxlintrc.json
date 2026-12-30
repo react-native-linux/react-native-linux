@@ -97,7 +97,7 @@
       }
     },
     {
-      "files": ["packages/*/src/index.ts"],
+      "files": ["packages/*/src/index.ts", "scripts/library-coverage/check.ts"],
       "rules": {
         "import/no-relative-parent-imports": "off"
       }

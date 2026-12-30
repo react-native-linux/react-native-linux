@@ -1,21 +1,44 @@
 # Port a library to Linux
 
-Start with the library's shared C++ code. Keep platform-specific includes and types behind explicit branches,
-and document what another platform must supply. See [ADR-0002](../adr/0002-cpp-first-compatibility-layer-and-fork-and-overlay-packages.md)
-for the design and the [overlay guide](package-template.md) if you need to carry patches against an upstream tag.
+## Contract
 
-## What the build supports
+Use the smallest integration that fulfills the package's public API under
+[ADR-0006](../adr/0006-porting-libraries-to-linux.md). Preserve its upstream names, types and observable
+behavior. Record desktop differences using the package's availability and error conventions.
 
-- **C++ TurboModules.** The [discovery rules](../../packages/cli/src/linux-autolinking.ts) prefer an explicit
-  `platforms.linux` build. An application can opt out with `platforms.linux: null` in its config. For a library
-  without Linux settings, discovery can reuse Android's `cxxModuleCMakeListsPath`. It checks for nonportable
-  includes such as JNI and Apple frameworks. A successful build and a call from JavaScript still need testing.
+## One-page plan
+
+In the tracking issue, record these details before writing the port.
+
+- The exact version in the flagship and the screen or flow that needs it.
+- The upstream entry, the first failure on Linux and the source of the native contract.
+- The chosen ADR option, the evidence that earlier options cannot supply the needed behavior and the
+  app's linking or resolution path.
+- The expected behavior, known gaps, how to test the real package and what would let us remove any patch.
+
+For SVG, the icon flow needs the published components, Fabric descriptors and drawing for the shapes those
+icons use. Codegen can supply the descriptors. The renderer must consume their props, and the icon fixture can
+prove the pixels while the contract list accounts for the remaining features.
+[SVG research](../research/ecosystem-compatibility.md#linux-svg-support-167)
+
+## Build
+
+Compile new library-specific native code only when an application links the library.
+
+- **C++ TurboModules.** The app can opt out with `platforms.linux: null`. Otherwise discovery first honors
+  an explicit `platforms.linux` build and can fall back to Android's `cxxModuleCMakeListsPath` for portable
+  C++. The fallback screens for obvious nonportable includes, such as JNI and Apple frameworks.
+  [Discovery rules](../../packages/cli/src/linux-autolinking.ts)
 - **Fabric components.** Keep shared descriptors, shadow nodes and props in
-  `common/cpp/react/renderer/components/<codegenConfig.name>/`. A registered layout-only component with
-  `ViewProps` can mount as a View, as in the [safe area scenario](../../packages/test-harness/e2e/safe-area-provider.json).
-- **Expo modules.** Check [per-module support and limitations](../../packages/expo/README.md).
+  `common/cpp/react/renderer/components/<codegenConfig.name>/`. Component codegen runs independently of the
+  native library verdict. A registered layout-only component with `ViewProps` can mount as a View, as in the
+  [safe area scenario](../../packages/test-harness/e2e/safe-area-provider.json).
+- **Expo modules.** Use the module's own native names and read the module table for existing support.
+  [Expo module table](../../packages/expo/README.md)
+- **Overlays.** Follow the [overlay workflow](upstream-streaming.md#creating-an-overlay) when the ADR calls
+  for vendoring and patches.
 
-## Try a C++ module
+### Try a C++ module
 
 After [workspace setup](../../README.md#build-prerequisites), run this from the repository root.
 It uses the [C++ library fixture](../../packages/cli/test-fixtures/cpp-library) and the relevant fields
@@ -53,11 +76,62 @@ With [autolinking configured](../cpp-toolchain.md#autolinking-146-147-149), the 
 Build `rnl_window` with the same configuration to use the module in a window. Installing a JavaScript
 dependency alone cannot add native code to a packed binary.
 
-## Pending work
+## Coverage
 
-| Capability | Status |
+List the complete native contract from the installed package at its pinned version. Include TurboModule
+methods and events, and Fabric component props, events and commands. For modules without React Native
+codegen specs, use a source in the package that describes the surface or explain why the list is maintained
+by hand. Give every entry one classification. Today the [checker](../../scripts/library-coverage/check.ts) reads
+Codegen specs and op-sqlite's named JSI types and direct calls. For the first library of another kind, such as
+an Expo module or a Nitro library, extend the checker in the same PR.
+The [View coverage list](../prop-coverage.md) covers props inherited from `ViewProps`.
+
+| Classification | What to record |
 | --- | --- |
-| Custom component painting | A general extension point is [pending](https://github.com/react-native-linux/react-native-linux/issues/151). |
-| Nitro | Discovery classifies `nitro.json`. [Runtime support](https://github.com/react-native-linux/react-native-linux/issues/152) and [native registration](https://github.com/react-native-linux/react-native-linux/issues/153) are pending. |
-| Binary compatibility | [Prebuilt core binaries and an ABI contract](https://github.com/react-native-linux/react-native-linux/issues/89) are pending. Build against the pinned sources. |
-| Standalone tests | The [external conformance kit](https://github.com/react-native-linux/react-native-linux/issues/157) is pending. Use the [in-tree checks](../../CONTRIBUTING.md#checks). `bun run conformance` runs this repository's goldens and E2E scenarios. |
+| `implemented` | A test that demonstrates the behavior |
+| `deviating` | The difference, its reason and a tracking issue, including for untested behavior |
+| `not-implemented` | The issue that tracks the gap |
+
+Grouped inventory entries apply every listed member to every listed owner. Run `bun run library-coverage:check`
+to compare the [inventory](../library-coverage.json) with the pinned packages.
+Each `implemented` entry must name a repository file under `tests/`, `test-bundles/` or `e2e/`, or a `*.spec.ts`
+file, containing each member's final identifier or the component name. The check finds the name even in a comment
+or a test that expects the opposite behavior. Review verifies the assertion and covers signature-only changes
+and undeclared or dynamic bindings.
+
+## Proof
+
+Use the real pinned package through its public API in a Linux bundle. An import shows the package loads.
+Exercise the feature to show it acts. For a renderer port, assert the visible result in a golden and exercise
+the relevant window flow. For a stateful module, test the lifecycle the app uses, including reload when
+applicable. Run `bun run validate` and the [applicable test layers](../../CONTRIBUTING.md#checks).
+The [SVG shapes scenario](../../packages/test-harness/e2e/svg-shapes.json) imports the package, clicks the SVG
+root, waits for a nested shape to update and its sibling to disappear, then compares the result with the golden.
+
+## Ledger
+
+Update the [ecosystem matrix](../../packages/cli/src/ecosystem-matrix.ts) with the flagship version and
+support state. Link a test for `works` or `shimmed`. Use `shimmed` for a tested stand-in or substitute.
+A native package earns `works` with a real-package test and a complete classified contract list. Eight earlier
+`works` rows are temporarily exempt while their lists are tracked in [#913](https://github.com/react-native-linux/react-native-linux/issues/913).
+A `shimmed` row needs no contract list because its test proves the stand-in's documented behavior.
+Link a tracking issue for `in progress`, `blocked` or `declined` and name the substitute for `declined`.
+Update the [T3 Code ledger](../research/t3code-linux.md#4-the-ledger) whenever a T3 Code row changes.
+The [matrix test](../../packages/cli/src/ecosystem-matrix.spec.ts) checks that the two agree on state and owner.
+
+Order open work by the pinned app's dependency graph.
+
+1. Complete shared unblockers first. For T3 Code, land Nitro's
+   [runtime](https://github.com/react-native-linux/react-native-linux/issues/152) and
+   [registration](https://github.com/react-native-linux/react-native-linux/issues/153) before replacing the
+   highlights workaround.
+2. Finish the paired workspace's
+   [navigation header](https://github.com/react-native-linux/react-native-linux/issues/891),
+   [SVG icon coverage](https://github.com/react-native-linux/react-native-linux/issues/167) and
+   [Expo SQLite path](https://github.com/react-native-linux/react-native-linux/issues/638).
+3. Cover secondary T3 Code flows such as
+   [attachments](https://github.com/react-native-linux/react-native-linux/issues/650).
+
+Suuudokuuu's [op-sqlite port](https://github.com/react-native-linux/react-native-linux/pull/905) landed independently.
+See the [T3 Code dependency order and fixture](../research/t3code-linux.md#3-dependency-order) and the
+[ecosystem survey](../research/ecosystem-compatibility.md).

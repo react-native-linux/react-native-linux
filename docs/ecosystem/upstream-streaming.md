@@ -3,10 +3,34 @@
 This workflow applies to overlays that vendor upstream source, such as
 [Reanimated](../../packages/reanimated/README.md) and [Gesture Handler](../../packages/gesture-handler/README.md).
 Each overlay checks in the upstream tree, its `upstream.lock.json` and the ordered `patches/` queue.
-See [ADR-0002](../adr/0002-cpp-first-compatibility-layer-and-fork-and-overlay-packages.md) for the decision.
+[ADR-0006](../adr/0006-porting-libraries-to-linux.md) reserves overlays for libraries that need them.
 
 Edit `upstream/` temporarily to capture a patch or resolve a conflict. Only commit changes that
 `bun run upstream:check` can reproduce from the lock and patch queue.
+
+## Creating an overlay
+
+From the repository root, supply a lowercase kebab-case name, an upstream repository URL and a release
+tag. The default sparse path is `src`. The scaffold refuses to overwrite an existing package.
+
+```sh
+bun run create-package <lib> <upstream-repo-url> <tag> [--sparse <path>...]
+bun run upstream:bump <lib> <tag>
+bun run upstream:check <lib>
+```
+
+The [scaffold](../../scripts/create-package/create-package-scaffold.ts) creates a private package
+with a lock file, a patch directory and README placeholders. The first bump writes pristine digests
+and creates `upstream/`. Commit the tree, lock and patch queue together.
+
+- Verify the root export, which starts at `./upstream/<first sparse path>/index.ts`. Export the
+  subpaths consumers use. See [Reanimated's exports](../../packages/reanimated/package.json).
+- Add the required Linux sources and CMake files. Document the package layout and when to remove
+  each patch in the README.
+- Register a [Metro alias](../../packages/cli/src/package-aliases.ts) when the package can replace
+  upstream. The [resolution rules](../platform-identity.md) preserve subpaths.
+- Follow the [proof requirements](linux-support-contract.md#proof) and keep the package private
+  until publication.
 
 ## The lock file
 
@@ -30,9 +54,6 @@ bun run upstream:bump <lib> <tag>      # re-vendor at a new tag, replay the queu
 bun run upstream:patch <lib> <name>    # capture upstream/'s current diff as the next numbered patch
 bun run upstream:check [<lib>]         # regenerate into a temp dir and diff — the CI drift gate
 ```
-
-[Create a package](package-template.md) to start a new overlay. The first bump writes pristine digests
-and vendors the source. Subsequent `vendor` and `check` runs verify those digests.
 
 ### Capturing a patch
 
@@ -80,14 +101,6 @@ the lock.
 
 ## Graduating a patch to an upstream PR
 
-Carrying a patch forever is the fallback, not the goal. A patch is ready to be proposed upstream when
-it survives at least one bump unchanged, it does not depend on anything Linux-specific that upstream
-has no concept of, and the behavior it adds is covered by our test layers.
-
-The patch paths are relative to the upstream repository root. Apply a patch in a clean checkout
-of the pinned tag with `git apply -p1` and the path to the patch file.
-
-Open the PR with the evidence the library maintainers need: what breaks on Linux without it, the test
-that covers it here, and the platform's out-of-tree status. When it merges, delete the patch on the
-bump that first contains it — the file disappears from the queue and the tree keeps the same content,
-which `bun run upstream:check` confirms in the same commit.
+Apply a patch in a clean checkout of the pinned tag with `git apply -p1` and the path to the patch
+file. Follow the [community catch-up playbook](community-catch-up.md) when proposing it upstream.
+When a release includes the change, remove the patch as part of that tag bump.

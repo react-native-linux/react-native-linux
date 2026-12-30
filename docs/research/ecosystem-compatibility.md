@@ -560,8 +560,9 @@ them, and carried as `react-native-platform-override`-style patch sets where the
 
 ## 7. The first ten ports
 
-Ranked by flagship need × downloads × inverse port size. The order is an execution order: cheap unblockers
-first, then the two large renderer ports, then the gesture machine.
+The September survey ranked ports by flagship need, downloads and estimated effort. The ranking put
+small unblockers ahead of the renderer and gesture ports. See
+[ADR-0006](../adr/0006-porting-libraries-to-linux.md) for the current port order.
 
 | # | Port | Size | DL/mo | Flagship | Why here |
 | ---: | --- | :-: | ---: | :-: | --- |

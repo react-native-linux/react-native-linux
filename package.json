@@ -42,6 +42,7 @@
     "manifest-schema:generate": "bun scripts/linux-bundle-manifest-schema.ts generate",
     "focus-traversal:check": "bun scripts/focus-traversal.ts",
     "pack:local": "bun scripts/pack-local.ts",
+    "library-coverage:check": "bun scripts/library-coverage.ts",
     "prop-coverage:check": "bun scripts/prop-coverage.ts check",
     "prop-coverage:report": "bun scripts/prop-coverage.ts report",
     "test": "vitest run --coverage",
@@ -57,7 +58,7 @@
     "upstream:check": "bun scripts/upstream.ts check",
     "upstream:patch": "bun scripts/upstream.ts patch",
     "upstream:vendor": "bun scripts/upstream.ts vendor",
-    "validate": "bun run format:check && bun run format:cpp:check && bun run ts && bun run lint && bun run deadcode && bun run cpd && bun run test && bun run manifest-schema:check && bun run override:check && bun run focus-traversal:check && bun run validate:meta",
+    "validate": "bun run format:check && bun run format:cpp:check && bun run ts && bun run lint && bun run deadcode && bun run cpd && bun run test && bun run manifest-schema:check && bun run library-coverage:check && bun run override:check && bun run focus-traversal:check && bun run validate:meta",
     "validate:meta": "bun scripts/validate-meta.ts"
   },
   "devDependencies": {

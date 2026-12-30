@@ -1627,9 +1627,9 @@ in its diagnostics (#150). An `interfaceOnly` component's descriptor is the libr
 `react_codegen_<name>`, and each descriptor its react-native.config.js lists under Android's `componentDescriptors`
 is appended when codegen generates it or a header there defines it, as a class or a `using` alias; that header is
 included. A declared name nothing defines is skipped with a printed line. Specs are found as upstream codegen finds
-them, in `jsSrcsDir` and its subdirectories. CI autolinks react-native-safe-area-context 5.11.1,
-react-native-svg 15.16.1 and react-native-screens 4.30.1 from their registry tarballs into every host, and mounts
-`RNCSafeAreaProvider`, `RNCSafeAreaView` and screens' `RNSScreenStackHeaderConfig`
+them, in `jsSrcsDir` and its subdirectories. CI autolinks react-native-safe-area-context 5.11.1 and
+react-native-screens 4.30.1 from registry tarballs and react-native-svg 15.16.1 from the harness install into
+every host. It mounts `RNCSafeAreaProvider`, `RNCSafeAreaView` and screens' `RNSScreenStackHeaderConfig`
 (`test-bundles/layout-only-component.js`). `FabricHost` puts an empty `std::shared_ptr<void>` under
 `"RCTImageLoader"` in its `ContextContainer`, because that descriptor and screens' tabs host read the key in
 `adopt` off Android and only store the pointer. The fixture's `CppLibraryView` is the CI proof
