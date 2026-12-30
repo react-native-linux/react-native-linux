@@ -2,7 +2,8 @@
 #include <iostream>
 #include <memory>
 
-// https://unpkg.com/react-native-nitro-modules@0.37.2/cpp/core/platform/NitroLogger.hpp uses unique_ptr without <memory>.
+// https://unpkg.com/react-native-nitro-modules@0.37.2/cpp/core/platform/NitroLogger.hpp uses unique_ptr without
+// <memory>.
 #include "NitroLogger.hpp"
 
 namespace margelo::nitro {

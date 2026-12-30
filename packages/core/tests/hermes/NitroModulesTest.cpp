@@ -50,9 +50,8 @@ void evaluate(ReactHost& host, const char* script) {
 }
 
 TEST(NitroModulesTest, OneRegistrationServesConsecutiveHostsWithTheirOwnJavaScriptDispatchers) {
-    nitro::HybridObjectRegistry::registerHybridObjectConstructor("NitroProbe", [] {
-        return std::make_shared<NitroProbe>();
-    });
+    nitro::HybridObjectRegistry::registerHybridObjectConstructor("NitroProbe",
+                                                                 [] { return std::make_shared<NitroProbe>(); });
     for (int hostNumber = 0; hostNumber < 2; ++hostNumber) {
         ReactHost host;
         evaluate(host, R"JAVASCRIPT(
@@ -133,7 +132,8 @@ worklets.start();
     const auto uiRuntime = host.worklets().uiWorkletRuntime();
     ASSERT_NE(uiRuntime, nullptr);
     uiRuntime->runSync([](facebook::jsi::Runtime& runtime) {
-        const auto source = std::make_shared<facebook::jsi::StringBuffer>("globalThis.calls = 0; () => ++globalThis.calls");
+        const auto source =
+            std::make_shared<facebook::jsi::StringBuffer>("globalThis.calls = 0; () => ++globalThis.calls");
         const auto callback = nitro::JSIConverter<std::function<void()>>::fromJSI(
             runtime, runtime.evaluateJavaScript(source, "callback.js"));
         callback();

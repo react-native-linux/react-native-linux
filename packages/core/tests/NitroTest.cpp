@@ -10,8 +10,8 @@
 namespace react_native_linux {
 namespace {
 
-using margelo::nitro::LogLevel;
 using margelo::nitro::Logger;
+using margelo::nitro::LogLevel;
 using margelo::nitro::ThreadUtils;
 
 TEST(NitroTest, ThreadNamesRoundTripWithinTheLinuxLimit) {
@@ -30,9 +30,9 @@ TEST(NitroTest, LogsFormattedMessagesWithTheirLevelAndTag) {
     Logger::log(LogLevel::Warning, "probe", "late");
     Logger::log(LogLevel::Error, "probe", "failed");
     EXPECT_EQ(testing::internal::GetCapturedStderr(), "[nitro:Debug] probe: value 42\n"
-                                                     "[nitro:Info] probe: started\n"
-                                                     "[nitro:Warning] probe: late\n"
-                                                     "[nitro:Error] probe: failed\n");
+                                                      "[nitro:Info] probe: started\n"
+                                                      "[nitro:Warning] probe: late\n"
+                                                      "[nitro:Error] probe: failed\n");
 }
 
 TEST(NitroTest, RejectsSynchronousDispatchEvenOnTheUIThread) {

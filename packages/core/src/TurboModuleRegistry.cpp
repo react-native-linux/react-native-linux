@@ -104,16 +104,18 @@ class NitroModules final : public facebook::react::TurboModule {
 public:
     explicit NitroModules(std::shared_ptr<facebook::react::CallInvoker> jsInvoker)
         : TurboModule("NitroModules", std::move(jsInvoker)) {
-        methodMap_["install"] = {0, [](facebook::jsi::Runtime& runtime, TurboModule& module,
-                                       const facebook::jsi::Value*, size_t) -> facebook::jsi::Value {
-            try {
-                auto& invoker = static_cast<NitroModules&>(module).jsInvoker_;
-                margelo::nitro::install(runtime, std::make_shared<margelo::nitro::CallInvokerDispatcher>(invoker));
-                return facebook::jsi::Value::undefined();
-            } catch (const std::exception& error) {
-                return facebook::jsi::String::createFromUtf8(runtime, error.what());
-            }
-        }};
+        methodMap_["install"] = {0,
+                                 [](facebook::jsi::Runtime& runtime, TurboModule& module, const facebook::jsi::Value*,
+                                    size_t) -> facebook::jsi::Value {
+                                     try {
+                                         auto& invoker = static_cast<NitroModules&>(module).jsInvoker_;
+                                         margelo::nitro::install(
+                                             runtime, std::make_shared<margelo::nitro::CallInvokerDispatcher>(invoker));
+                                         return facebook::jsi::Value::undefined();
+                                     } catch (const std::exception& error) {
+                                         return facebook::jsi::String::createFromUtf8(runtime, error.what());
+                                     }
+                                 }};
     }
 };
 #endif
