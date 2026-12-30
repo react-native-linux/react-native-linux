@@ -228,6 +228,20 @@ TEST(ScenePainterTest, AFullWidthBackdropBelowTheTitleBarKeepsARectangularDamage
     EXPECT_FALSE(canvas.usedPath);
 }
 
+TEST(ScenePainterTest, FractionalOutputScaleRepaintsTheOutermostBackdropSample) {
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(64, 48));
+    auto& canvas = *surface->getCanvas();
+    canvas.clear(SK_ColorBLACK);
+    canvas.scale(1.1F, 1.1F);
+    const SceneSnapshot scene{{.frame = {{0, 0}, {56, 40}}, .backgroundColorArgb = SK_ColorWHITE},
+                              {.frame = {{19, 8}, {20, 20}}, .backdropSigma = 1}};
+    paintScene(canvas, scene, {{{22, 16}, {1, 1}}});
+    SkPixmap pixels;
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    EXPECT_EQ(pixels.getColor(20, 18), SK_ColorWHITE);
+    EXPECT_EQ(pixels.getColor(16, 18), SK_ColorWHITE);
+}
+
 TEST(ScenePainterTest, PartialBackdropRepaintsMatchFreshFramesAcrossOverlappingBlurs) {
     const auto info = SkImageInfo::MakeN32Premul(96, 48);
     auto reused = SkSurfaces::Raster(info);

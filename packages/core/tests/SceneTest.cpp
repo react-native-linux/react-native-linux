@@ -814,12 +814,12 @@ TEST(RetainedSceneDamageTest, BackdropAlonePaintsAndDamagesItsFrameUntilRemoved)
 
 TEST(RetainedSceneDamageTest, BackdropIncludesTheWholeHaloWhenOnlyTheAntialiasOutsetTouchesIt) {
     const SceneSnapshot scene{{.frame = makeRect(20.5F, 30.25F, 20, 10), .backdropSigma = 2}};
-    const Rect edge = makeRect(12, 30, 1.25F, 1);
+    const Rect edge = makeRect(11, 30, 1.25F, 1);
     const SceneDamage damage = expandBackdropDamage(scene, {edge});
 
     ASSERT_EQ(damage.size(), 2U);
-    expectRect(damage.back(), makeRect(14, 24, 33, 23));
-    const SceneDamage disjoint{makeRect(12, 30, 1, 1)};
+    expectRect(damage.back(), makeRect(13, 23, 35, 25));
+    const SceneDamage disjoint{makeRect(11, 30, 1, 1)};
     EXPECT_EQ(expandBackdropDamage(scene, disjoint), disjoint);
     EXPECT_TRUE(expandBackdropDamage(scene, {}).empty());
 }
@@ -832,7 +832,7 @@ TEST(RetainedSceneDamageTest, BackdropUsesTheLargestScaleAndTheClippedTransforme
     const SceneDamage damage = expandBackdropDamage(scene, {makeRect(26, 10, 1, 1)});
 
     ASSERT_EQ(damage.size(), 2U);
-    expectRect(damage.back(), makeRect(26, -14, 38, 58));
+    expectRect(damage.back(), makeRect(25, -15, 40, 60));
 }
 
 TEST(RetainedSceneDamageTest, ABackdropRotatedByFortyFiveDegreesIncludesTheKernelCorners) {
@@ -847,7 +847,7 @@ TEST(RetainedSceneDamageTest, ABackdropRotatedByFortyFiveDegreesIncludesTheKerne
                                .backdropSigma = 2}};
     const SceneDamage damage = expandBackdropDamage(scene, {makeRect(3, 20, 1, 1)});
     ASSERT_EQ(damage.size(), 2U);
-    expectRect(damage.back(), makeRect(3, 11, 34, 33));
+    expectRect(damage.back(), makeRect(2, 10, 36, 35));
 }
 
 TEST(RetainedSceneDamageTest, ReachesEarlierBackdropsThroughTouchingHalosButSkipsZeroAndClippedOutBlurs) {
@@ -859,7 +859,7 @@ TEST(RetainedSceneDamageTest, ReachesEarlierBackdropsThroughTouchingHalosButSkip
     const SceneDamage damage = expandBackdropDamage(scene, {makeRect(15, 20, 1, 1)});
 
     ASSERT_EQ(damage.size(), 3U);
-    expectRect(boundsOf(damage), makeRect(14, 14, 42, 22));
+    expectRect(boundsOf(damage), makeRect(13, 13, 44, 24));
 }
 
 TEST(RetainedSceneDamageTest, RechecksHalosAfterTheDamageListCollapsesAcrossAGap) {
@@ -870,7 +870,7 @@ TEST(RetainedSceneDamageTest, RechecksHalosAfterTheDamageListCollapsesAcrossAGap
     const SceneDamage damage = expandBackdropDamage(scene, pending);
 
     ASSERT_EQ(damage.size(), 2U);
-    expectRect(boundsOf(damage), makeRect(4, 14, 87, 27));
+    expectRect(boundsOf(damage), makeRect(3, 13, 88, 29));
 }
 
 TEST(RetainedSceneDamageTest, ANewSurfaceRootDamagesTheWholeSurface) {

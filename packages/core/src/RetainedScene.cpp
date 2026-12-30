@@ -1396,7 +1396,8 @@ SceneDamage expandBackdropDamage(const SceneSnapshot& scene, SceneDamage damage)
             const SceneMatrix& matrix = primitive.matrix;
             const float scale = std::max(std::abs(matrix.scaleX) + std::abs(matrix.skewX),
                                          std::abs(matrix.skewY) + std::abs(matrix.scaleY));
-            pending.push_back(outset(bounds, std::ceil(3 * primitive.backdropSigma * scale)));
+            // At fractional output scales Skia rounds the kernel out again in device pixels.
+            pending.push_back(outset(bounds, std::ceil(3 * primitive.backdropSigma * scale) + 1));
         }
     }
 
