@@ -1,60 +1,56 @@
-import type { ReactElement, ReactNode } from "react";
 import type { MarkdownNode } from "./lex.ts";
+import type { ReactElement } from "react";
 import { plainText } from "./lex.ts";
 
-type MarkdownBlockPlacement = "admonition" | "blockquote" | "root";
-type MarkdownImagePlacement = MarkdownBlockPlacement | "inline" | "link" | "list" | "table";
-
-interface ImagePressEvent {
+type BlockPlacement = "admonition" | "blockquote" | "root";
+type ImagePlacement = BlockPlacement | "inline" | "link" | "list" | "table";
+interface MarkdownImageOccurrence {
   readonly altText: string;
+  readonly id: string;
+  readonly placement: ImagePlacement;
+  readonly title: string;
   readonly url: string;
 }
-
-interface ImageMeta extends ImagePressEvent {
-  readonly title: string;
-}
-
-interface MarkdownImageOccurrence extends ImageMeta {
-  readonly id: string;
-  readonly placement: MarkdownImagePlacement;
-}
-
 interface MarkdownImageSource {
   readonly headers?: Readonly<Record<string, string>>;
   readonly uri: string;
 }
-
-type ImageSourceResolver = (
-  image: MarkdownImageOccurrence,
-) => MarkdownImageSource | Promise<MarkdownImageSource | undefined> | undefined;
-
 interface MarkdownCodeBlock {
   readonly code: string;
   readonly id: string;
   readonly isComplete: boolean;
   readonly kind: "code";
   readonly language: string;
-  readonly placement: MarkdownBlockPlacement;
+  readonly placement: BlockPlacement;
 }
-
-interface MarkdownImageBlock extends ImageMeta {
-  readonly id: string;
+interface MarkdownImageBlock extends MarkdownImageOccurrence {
   readonly kind: "image";
   readonly occurrenceId: string;
-  readonly placement: MarkdownBlockPlacement;
+  readonly placement: BlockPlacement;
 }
-
 interface MarkdownRenderers {
   readonly code?: ((block: MarkdownCodeBlock) => ReactElement | undefined) | undefined;
   readonly image?: ((block: MarkdownImageBlock) => ReactElement | undefined) | undefined;
+}
+interface TaskListItemPressEvent {
+  readonly checked: boolean;
+  readonly index: number;
+  readonly text: string;
+}
+interface MarkdownHandlers {
+  readonly enableTaskListItemToggle?: boolean | undefined;
+  readonly onImagePress?: ((event: { readonly altText: string; readonly url: string }) => void) | undefined;
+  readonly onLinkPress?: ((event: { readonly url: string }) => void) | undefined;
+  readonly onTaskListItemPress?: ((event: TaskListItemPressEvent) => void) | undefined;
+  readonly renderers?: MarkdownRenderers | undefined;
+  readonly resolveImageSource?:
+    | ((image: MarkdownImageOccurrence) => MarkdownImageSource | Promise<MarkdownImageSource | undefined> | undefined)
+    | undefined;
 }
 
 const FIRST = 0;
 const NOT_FOUND = -1;
 const SINGLE = 1;
-const REACT_ELEMENT = Symbol.for("react.element");
-const REACT_TRANSITIONAL = Symbol.for("react.transitional.element");
-const REACT_FRAGMENT = Symbol.for("react.fragment");
 
 const standaloneImageOf = (node: MarkdownNode): MarkdownNode | null => {
   const inline = node.token.type === "paragraph_open" && node.children.length === SINGLE ? node.children[FIRST] : null;
@@ -64,101 +60,51 @@ const standaloneImageOf = (node: MarkdownNode): MarkdownNode | null => {
 
 const codeBlockSlot = (
   node: MarkdownNode,
-  {
-    isComplete,
-    placement,
-    slotKey,
-  }: { readonly isComplete: boolean; readonly placement: MarkdownBlockPlacement; readonly slotKey: string },
+  slot: { readonly isComplete: boolean; readonly placement: BlockPlacement; readonly slotKey: string },
 ): MarkdownCodeBlock => {
   const info = node.token.info.trim();
   const space = info.search(/\s/u);
   const language = space === NOT_FOUND ? info : info.slice(FIRST, space);
   return {
     code: node.token.content.replace(/\n+$/u, ""),
-    id: `code:${slotKey}:${language}`,
-    isComplete,
+    id: `code:${slot.slotKey}:${language}`,
+    isComplete: slot.isComplete,
     kind: "code",
     language,
-    placement,
+    placement: slot.placement,
   };
 };
 
-const imageMeta = (image: MarkdownNode): ImageMeta => ({
+const imageOccurrence = (image: MarkdownNode, slotKey: string, placement: ImagePlacement): MarkdownImageOccurrence => ({
   altText: plainText(image.children).replaceAll(/^[ \t\r\n]+|[ \t\r\n]+$/gu, ""),
+  id: `img:${slotKey}`,
+  placement,
   title: String(image.token.attrGet("title") ?? ""),
   url: String(image.token.attrGet("src")),
 });
 
-const imagePlacement = (inLink: boolean, inTable: boolean, inList: boolean): MarkdownImagePlacement => {
-  if (inLink) {
-    return "link";
-  }
-  if (inTable) {
-    return "table";
-  }
-  return inList ? "list" : "inline";
-};
-
-const imageOccurrence = (
-  image: MarkdownNode,
+const imageBlock = (
+  image: MarkdownImageOccurrence,
   slotKey: string,
-  placement: MarkdownImagePlacement,
-): MarkdownImageOccurrence => ({
-  ...imageMeta(image),
-  id: `img:${slotKey}`,
-  placement,
-});
-
-const imageBlockSlot = (
-  image: MarkdownNode,
-  slotKey: string,
-  placement: MarkdownBlockPlacement,
+  placement: BlockPlacement,
 ): MarkdownImageBlock => ({
-  ...imageMeta(image),
+  ...image,
   id: `image:${slotKey}`,
   kind: "image",
-  occurrenceId: `img:${slotKey}`,
+  occurrenceId: image.id,
   placement,
 });
 
-const isPromise = (value: unknown): value is Promise<MarkdownImageSource | undefined> =>
-  typeof value === "object" && value !== null && "then" in value && typeof value.then === "function";
-
-const normalizedSource = (url: string, value: MarkdownImageSource | null | undefined): MarkdownImageSource | null => {
+const pickSource = (url: string, value: MarkdownImageSource | null | undefined): MarkdownImageSource | null => {
   if (value) {
     return value.uri.length > FIRST ? value : null;
   }
   return url.length > FIRST ? { uri: url } : null;
 };
 
-const runResolver = (
-  image: MarkdownImageOccurrence,
-  resolver: ImageSourceResolver,
-  emit: (source: MarkdownImageSource | null) => void,
-): void => {
-  try {
-    const answer = resolver(image);
-    if (!isPromise(answer)) {
-      emit(normalizedSource(image.url, answer));
-      return;
-    }
-    emit(null);
-    queueMicrotask(async () => {
-      try {
-        emit(normalizedSource(image.url, await answer));
-      } catch {
-        emit(null);
-      }
-    });
-  } catch {
-    emit(null);
-  }
-};
-
-/** Resolves one image occurrence through `resolveImageSource`, returning an effect cleanup that drops late answers. */
 const resolveImageRequest = (
   image: MarkdownImageOccurrence,
-  resolver: ImageSourceResolver | null | undefined,
+  resolver: MarkdownHandlers["resolveImageSource"] | null,
   onResolved: (source: MarkdownImageSource | null) => void,
 ): (() => void) => {
   let cancelled = false;
@@ -167,71 +113,50 @@ const resolveImageRequest = (
       onResolved(source);
     }
   };
-  if (typeof resolver === "function") {
-    runResolver(image, resolver, emit);
-  } else {
-    emit(normalizedSource(image.url, null));
+  try {
+    const answer = typeof resolver === "function" ? resolver(image) : null;
+    if (typeof answer === "object" && answer !== null && "then" in answer) {
+      emit(null);
+      queueMicrotask(async () => {
+        try {
+          emit(pickSource(image.url, await answer));
+        } catch {
+          emit(null);
+        }
+      });
+    } else {
+      emit(pickSource(image.url, answer));
+    }
+  } catch {
+    emit(null);
   }
   return () => {
     cancelled = true;
   };
 };
 
-interface ElementLike {
-  readonly $$typeof?: unknown;
-  readonly props?: { readonly children?: unknown };
-  readonly type?: unknown;
-}
+const isReactElement = (value: unknown): value is ReactElement =>
+  typeof value === "object" && value !== null && "$$typeof" in value;
 
-const isElement = (value: unknown): value is ElementLike =>
-  typeof value === "object" &&
-  value !== null &&
-  "$$typeof" in value &&
-  (value.$$typeof === REACT_ELEMENT || value.$$typeof === REACT_TRANSITIONAL);
-
-const isRenderableChild = (value: unknown): value is ReactNode => {
-  if ((value ?? null) === null || typeof value === "boolean") {
-    return true;
-  }
-  if (Array.isArray(value)) {
-    return value.every((item) => isRenderableChild(item));
-  }
-  return isElement(value) && (value.type !== REACT_FRAGMENT || isRenderableChild(value.props?.children));
-};
-
-/** Runs a custom slot renderer and falls back to `null` on falsy sentinels, invalid children or thrown errors. */
-const renderSlot = <Block>(render: ((block: Block) => unknown) | undefined, block: Block): ReactNode => {
+const renderSlot = <Block>(render: ((block: Block) => unknown) | undefined, block: Block): ReactElement | null => {
   if (typeof render !== "function") {
     return null;
   }
   try {
     const element = render(block);
-    if ((element ?? null) === null || typeof element === "boolean") {
-      return null;
-    }
-    return isRenderableChild(element) ? element : null;
+    return isReactElement(element) ? element : null;
   } catch {
     return null;
   }
 };
 
 export type {
-  ImagePressEvent,
-  ImageSourceResolver,
-  MarkdownBlockPlacement,
   MarkdownCodeBlock,
+  MarkdownHandlers,
   MarkdownImageBlock,
   MarkdownImageOccurrence,
-  MarkdownImagePlacement,
   MarkdownImageSource,
   MarkdownRenderers,
+  TaskListItemPressEvent,
 };
-export {
-  codeBlockSlot,
-  imageBlockSlot,
-  imageOccurrence,
-  imagePlacement,
-  renderSlot,
-  resolveImageRequest,
-  standaloneImageOf,
-};
+export { codeBlockSlot, imageBlock, imageOccurrence, renderSlot, resolveImageRequest, standaloneImageOf };

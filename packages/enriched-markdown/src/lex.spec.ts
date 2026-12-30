@@ -52,12 +52,12 @@ const stream = (
   size: number,
   check?: (lexed: ReturnType<typeof lexAppended>, source: string) => void,
 ): ReturnType<typeof lexAppended> => {
-  let lexed = lexAppended(nothingLexed, "");
+  let lexed = lexAppended(nothingLexed, "", "github");
 
   for (let length = size; length < reply.length + size; length += size) {
     const source = reply.slice(START, length);
 
-    lexed = lexAppended(lexed, source);
+    lexed = lexAppended(lexed, source, "github");
     check?.(lexed, source);
   }
 
@@ -99,7 +99,7 @@ describe("linksOf", () => {
 describe("lexAppended", () => {
   it("lexes a reply streamed a character at a time the same as a full parse at every step", () => {
     const streamed = stream(ONE_CHARACTER, (lexed, source) => {
-      expect(shapeOf(lexed), source).toBe(shapeOf(lexAppended(nothingLexed, source)));
+      expect(shapeOf(lexed), source).toBe(shapeOf(lexAppended(nothingLexed, source, "github")));
     });
 
     expect(streamed.blocks.map(({ source }) => source).join("\n")).toBe(reply);

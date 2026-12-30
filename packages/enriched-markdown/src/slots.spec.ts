@@ -1,4 +1,4 @@
-import { codeBlockSlot, imageBlockSlot, renderSlot, standaloneImageOf } from "./slots.ts";
+import { codeBlockSlot, imageBlock, imageOccurrence, renderSlot, standaloneImageOf } from "./slots.ts";
 import { describe, expect, it, vi } from "vitest";
 import { lexAppended, nothingLexed } from "./lex.ts";
 import type { MarkdownBlock } from "./lex.ts";
@@ -9,7 +9,6 @@ const SECOND = 1;
 const ONCE = 1;
 const REACT_ELEMENT = Symbol.for("react.element");
 const REACT_TRANSITIONAL_ELEMENT = Symbol.for("react.transitional.element");
-const REACT_FRAGMENT = Symbol.for("react.fragment");
 
 const fakeElement = (type: unknown, children?: unknown): object => ({
   $$typeof: REACT_ELEMENT,
@@ -98,8 +97,9 @@ describe("standaloneImageOf and imageBlockSlot", () => {
 
     const image = standalone ? standaloneImageOf(standalone.node) : null;
 
-    expect(image).not.toBeNull();
-    expect(image && imageBlockSlot(image, "0", "root")).toStrictEqual({
+    const occurrence = image ? imageOccurrence(image, "0", "root") : null;
+
+    expect(occurrence && imageBlock(occurrence, "0", "root")).toStrictEqual({
       altText: "alt text",
       id: "image:0",
       kind: "image",
@@ -117,11 +117,9 @@ describe("standaloneImageOf and imageBlockSlot", () => {
     const block = lexAppended(nothingLexed, "![](https://example.com/b.png)").blocks[FIRST];
     const image = block ? standaloneImageOf(block.node) : null;
 
-    expect(image && imageBlockSlot(image, "2", "blockquote")).toStrictEqual({
+    expect(image && imageOccurrence(image, "2", "blockquote")).toStrictEqual({
       altText: "",
-      id: "image:2",
-      kind: "image",
-      occurrenceId: "img:2",
+      id: "img:2",
       placement: "blockquote",
       title: "",
       url: "https://example.com/b.png",
@@ -130,37 +128,29 @@ describe("standaloneImageOf and imageBlockSlot", () => {
 });
 
 describe("renderSlot", () => {
-  it("accepts React elements, transitional elements and valid fragments", () => {
+  const sampleCode = {
+    code: "",
+    id: "code:0:",
+    isComplete: true,
+    kind: "code",
+    language: "",
+    placement: "root",
+  } as const;
+
+  it("accepts React elements and falls back to null on non-elements or thrown errors", () => {
     const view = fakeElement("View");
     const transitional = { $$typeof: REACT_TRANSITIONAL_ELEMENT, key: null, props: {}, type: "View" };
-    const fragment = fakeElement(REACT_FRAGMENT, [view, null, false]);
     const emptyRenderers: MarkdownRenderers = {};
-    const sampleCode = {
-      code: "",
-      id: "code:0:",
-      isComplete: true,
-      kind: "code",
-      language: "",
-      placement: "root",
-    } as const;
 
     expect(renderSlot(emptyRenderers.code, sampleCode)).toBeNull();
-    expect(renderSlot(() => view, "x")).toBe(view);
-    expect(renderSlot(() => transitional, "x")).toBe(transitional);
-    expect(renderSlot(() => fragment, "x")).toBe(fragment);
-  });
-
-  it("falls back to null on invalid children, falsy sentinels or thrown errors", () => {
-    const badFragment = fakeElement(REACT_FRAGMENT, ["raw text"]);
-
-    expect(renderSlot(() => badFragment, "x")).toBeNull();
-    expect(renderSlot(() => null, "x")).toBeNull();
-    expect(renderSlot(() => false, "x")).toBeNull();
-    expect(renderSlot(() => "bare string", "x")).toBeNull();
+    expect(renderSlot(() => view, sampleCode)).toBe(view);
+    expect(renderSlot(() => transitional, sampleCode)).toBe(transitional);
+    expect(renderSlot(() => null, sampleCode)).toBeNull();
+    expect(renderSlot(() => "bare string", sampleCode)).toBeNull();
     expect(
       renderSlot(() => {
         throw new Error("boom");
-      }, "x"),
+      }, sampleCode),
     ).toBeNull();
   });
 });

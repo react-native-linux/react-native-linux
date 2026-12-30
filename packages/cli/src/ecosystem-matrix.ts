@@ -126,9 +126,9 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   },
   {
     flagshipVersion: "file:deps/react-native-enriched-markdown-1.2.0-t3.18-16db4c75.tgz",
-    issue: 688,
     packageName: "react-native-enriched-markdown",
-    state: "in progress",
+    state: "shimmed",
+    test: "packages/enriched-markdown/e2e/streaming-markdown.json",
   },
   {
     flagshipVersion: "file:./modules/t3-source-text",

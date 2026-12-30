@@ -1,9 +1,10 @@
 import type { MarkdownImageOccurrence, MarkdownImageSource } from "./slots.ts";
 import { describe, expect, it } from "vitest";
-import { imageOccurrence, imagePlacement, resolveImageRequest, standaloneImageOf } from "./slots.ts";
+import { imageOccurrence, resolveImageRequest, standaloneImageOf } from "./slots.ts";
 import { lexAppended, nothingLexed } from "./lex.ts";
 
 const FIRST = 0;
+const omitted: { readonly source?: MarkdownImageSource } = {};
 
 const flushMicrotasks = async (): Promise<void> => {
   await Promise.resolve();
@@ -40,10 +41,6 @@ describe("imageOccurrence and imagePlacement", () => {
       title: "Cap",
       url: "https://example.com/pic.png",
     });
-    expect(imagePlacement(true, true, true)).toBe("link");
-    expect(imagePlacement(false, true, true)).toBe("table");
-    expect(imagePlacement(false, false, true)).toBe("list");
-    expect(imagePlacement(false, false, false)).toBe("inline");
   });
 });
 
@@ -57,6 +54,7 @@ describe("resolveImageRequest (sync)", () => {
 
     resolveImageRequest(pic, null, record)();
     resolveImageRequest(sampleOccurrence(""), null, record)();
+    resolveImageRequest(pic, () => omitted.source, record);
     resolveImageRequest(
       pic,
       () => ({ headers: { authorization: "Bearer x" }, uri: "https://cdn.example/a.png" }),
@@ -74,6 +72,7 @@ describe("resolveImageRequest (sync)", () => {
     expect(results).toStrictEqual([
       { uri: "https://example.com/pic.png" },
       null,
+      { uri: "https://example.com/pic.png" },
       { headers: { authorization: "Bearer x" }, uri: "https://cdn.example/a.png" },
       null,
       null,
