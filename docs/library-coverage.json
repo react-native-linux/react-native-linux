@@ -1,0 +1,819 @@
+{
+  "@op-engineering/op-sqlite": {
+    "version": "18.2.5",
+    "entries": [
+      {
+        "owners": ["_InternalDB"],
+        "members": [
+          "method.attach",
+          "method.commitHook",
+          "method.delete",
+          "method.detach",
+          "method.executeBatch",
+          "method.executeRawSync",
+          "method.executeWithHostObjects",
+          "method.flushPendingReactiveQueries",
+          "method.interrupt",
+          "method.loadFile",
+          "method.reactiveExecute",
+          "method.rollbackHook"
+        ],
+        "state": "deviating",
+        "reason": "untested",
+        "issue": "#582"
+      },
+      {
+        "owners": ["_InternalDB"],
+        "members": ["method.loadExtension"],
+        "state": "deviating",
+        "reason": "The Linux build exposes the method and rejects extension loading.",
+        "issue": "#582"
+      },
+      {
+        "owners": ["_InternalDB"],
+        "members": [
+          "method.close",
+          "method.executeRaw",
+          "method.executeSync",
+          "method.getDbPath",
+          "method.prepareStatement",
+          "method.updateHook"
+        ],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/OpSQLiteModuleTest.cpp"
+      },
+      {
+        "owners": ["_InternalDB"],
+        "members": [
+          "method.closeAsync",
+          "method.getReservedBytes",
+          "method.setReservedBytes",
+          "method.sync",
+          "method.transaction"
+        ],
+        "state": "not-implemented",
+        "issue": "#582"
+      },
+      {
+        "owners": ["OPSQLite"],
+        "members": ["method.install"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/OpSQLiteModuleTest.cpp"
+      },
+      {
+        "owners": ["OPSQLite"],
+        "members": ["method.getConstants", "method.getDylibPath", "method.moveAssetsDatabase"],
+        "state": "not-implemented",
+        "issue": "#582"
+      },
+      {
+        "owners": ["OPSQLiteProxy"],
+        "members": ["method.isIOSEmbedded", "method.isLibsql", "method.isTurso"],
+        "state": "deviating",
+        "reason": "untested",
+        "issue": "#582"
+      },
+      {
+        "owners": ["OPSQLiteProxy"],
+        "members": ["method.open"],
+        "state": "deviating",
+        "reason": "The Linux build uses system SQLite and rejects any encryptionKey option.",
+        "issue": "#582"
+      },
+      {
+        "owners": ["OPSQLiteProxy"],
+        "members": ["method.isSQLCipher"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/OpSQLiteModuleTest.cpp"
+      },
+      {
+        "owners": ["OPSQLiteProxy"],
+        "members": ["method.openRemote", "method.openSync"],
+        "state": "not-implemented",
+        "issue": "#582"
+      },
+      {
+        "owners": ["PreparedStatement"],
+        "members": ["method.bind", "method.executeSync"],
+        "state": "deviating",
+        "reason": "untested",
+        "issue": "#582"
+      },
+      {
+        "owners": ["PreparedStatement"],
+        "members": ["method.bindSync"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/OpSQLiteModuleTest.cpp"
+      },
+      {
+        "owners": ["PreparedStatement", "_InternalDB"],
+        "members": ["method.execute"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/OpSQLiteModuleTest.cpp"
+      }
+    ]
+  },
+  "react-native-svg": {
+    "version": "15.16.1",
+    "entries": [
+      {
+        "owners": ["RNSVGCircle"],
+        "members": ["prop.fillOpacity", "prop.r"],
+        "state": "implemented",
+        "test": "packages/core/test-bundles/svg-shapes.js"
+      },
+      {
+        "owners": [
+          "RNSVGCircle",
+          "RNSVGClipPath",
+          "RNSVGDefs",
+          "RNSVGEllipse",
+          "RNSVGFilter",
+          "RNSVGForeignObject",
+          "RNSVGGroup",
+          "RNSVGImage",
+          "RNSVGLine",
+          "RNSVGLinearGradient",
+          "RNSVGMarker",
+          "RNSVGMask",
+          "RNSVGPath",
+          "RNSVGPattern",
+          "RNSVGRadialGradient",
+          "RNSVGRect",
+          "RNSVGSymbol",
+          "RNSVGTSpan",
+          "RNSVGText",
+          "RNSVGTextPath",
+          "RNSVGUse"
+        ],
+        "members": ["prop.name"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": [
+          "RNSVGCircle",
+          "RNSVGClipPath",
+          "RNSVGDefs",
+          "RNSVGEllipse",
+          "RNSVGForeignObject",
+          "RNSVGGroup",
+          "RNSVGImage",
+          "RNSVGLine",
+          "RNSVGLinearGradient",
+          "RNSVGMarker",
+          "RNSVGMask",
+          "RNSVGPath",
+          "RNSVGPattern",
+          "RNSVGRadialGradient",
+          "RNSVGRect",
+          "RNSVGSvgViewAndroid",
+          "RNSVGSymbol",
+          "RNSVGTSpan",
+          "RNSVGText",
+          "RNSVGTextPath",
+          "RNSVGUse"
+        ],
+        "members": ["prop.pointerEvents"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": [
+          "RNSVGCircle",
+          "RNSVGClipPath",
+          "RNSVGDefs",
+          "RNSVGEllipse",
+          "RNSVGForeignObject",
+          "RNSVGGroup",
+          "RNSVGImage",
+          "RNSVGLine",
+          "RNSVGLinearGradient",
+          "RNSVGMarker",
+          "RNSVGMask",
+          "RNSVGPath",
+          "RNSVGPattern",
+          "RNSVGRadialGradient",
+          "RNSVGRect",
+          "RNSVGSymbol",
+          "RNSVGTSpan",
+          "RNSVGText",
+          "RNSVGTextPath",
+          "RNSVGUse"
+        ],
+        "members": [
+          "prop.clipPath",
+          "prop.clipRule",
+          "prop.markerEnd",
+          "prop.markerMid",
+          "prop.markerStart",
+          "prop.mask",
+          "prop.responsible"
+        ],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": [
+          "RNSVGCircle",
+          "RNSVGClipPath",
+          "RNSVGEllipse",
+          "RNSVGForeignObject",
+          "RNSVGGroup",
+          "RNSVGImage",
+          "RNSVGLine",
+          "RNSVGMarker",
+          "RNSVGMask",
+          "RNSVGPath",
+          "RNSVGPattern",
+          "RNSVGRect",
+          "RNSVGSymbol",
+          "RNSVGTSpan",
+          "RNSVGText",
+          "RNSVGTextPath",
+          "RNSVGUse"
+        ],
+        "members": ["prop.filter", "prop.vectorEffect"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse"],
+        "members": ["prop.cx", "prop.cy"],
+        "state": "implemented",
+        "test": "packages/core/test-bundles/svg-shapes.js"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
+        "members": ["prop.fill", "prop.stroke"],
+        "state": "deviating",
+        "reason": "Solid colors, none and currentColor work. Paint references, context-fill and context-stroke yield no paint.",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
+        "members": ["prop.strokeDasharray"],
+        "state": "deviating",
+        "reason": "The native adapter reads arrays and ignores scalar dash values.",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
+        "members": ["prop.strokeMiterlimit"],
+        "state": "deviating",
+        "reason": "untested",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
+        "members": ["prop.display", "prop.matrix", "prop.opacity", "prop.propList"],
+        "state": "implemented",
+        "test": "packages/core/tests/SvgContentTest.cpp"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
+        "members": ["event.onSvgLayout"],
+        "state": "not-implemented",
+        "issue": "#874"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect", "RNSVGSvgView"],
+        "members": ["prop.color"],
+        "state": "deviating",
+        "reason": "Transparent black is treated as an absent color and inherits the parent color.",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect", "RNSVGSvgView"],
+        "members": ["component"],
+        "state": "implemented",
+        "test": "packages/core/test-bundles/svg-shapes.js"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGRect"],
+        "members": ["prop.fillRule"],
+        "state": "deviating",
+        "reason": "untested",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGPath", "RNSVGRect"],
+        "members": ["prop.strokeDashoffset", "prop.strokeOpacity"],
+        "state": "deviating",
+        "reason": "untested",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGLine", "RNSVGRect"],
+        "members": ["prop.strokeLinejoin"],
+        "state": "deviating",
+        "reason": "untested",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGPath", "RNSVGRect"],
+        "members": ["prop.strokeLinecap"],
+        "state": "deviating",
+        "reason": "untested",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGRect"],
+        "members": ["prop.strokeWidth"],
+        "state": "deviating",
+        "reason": "untested",
+        "issue": "#167"
+      },
+      {
+        "owners": [
+          "RNSVGClipPath",
+          "RNSVGDefs",
+          "RNSVGFeBlend",
+          "RNSVGFeColorMatrix",
+          "RNSVGFeComposite",
+          "RNSVGFeFlood",
+          "RNSVGFeGaussianBlur",
+          "RNSVGFeMerge",
+          "RNSVGFeOffset",
+          "RNSVGFilter",
+          "RNSVGForeignObject",
+          "RNSVGImage",
+          "RNSVGLinearGradient",
+          "RNSVGMarker",
+          "RNSVGMask",
+          "RNSVGPattern",
+          "RNSVGRadialGradient",
+          "RNSVGSvgViewAndroid",
+          "RNSVGSymbol",
+          "RNSVGTSpan",
+          "RNSVGText",
+          "RNSVGTextPath",
+          "RNSVGUse"
+        ],
+        "members": ["component"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": [
+          "RNSVGClipPath",
+          "RNSVGDefs",
+          "RNSVGForeignObject",
+          "RNSVGImage",
+          "RNSVGLinearGradient",
+          "RNSVGMarker",
+          "RNSVGMask",
+          "RNSVGPattern",
+          "RNSVGRadialGradient",
+          "RNSVGSymbol",
+          "RNSVGTSpan",
+          "RNSVGText",
+          "RNSVGTextPath",
+          "RNSVGUse"
+        ],
+        "members": ["prop.display", "prop.matrix", "prop.opacity"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": [
+          "RNSVGClipPath",
+          "RNSVGForeignObject",
+          "RNSVGGroup",
+          "RNSVGMarker",
+          "RNSVGMask",
+          "RNSVGPattern",
+          "RNSVGSymbol",
+          "RNSVGTSpan",
+          "RNSVGText",
+          "RNSVGTextPath"
+        ],
+        "members": ["prop.font", "prop.fontSize", "prop.fontWeight"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": [
+          "RNSVGClipPath",
+          "RNSVGForeignObject",
+          "RNSVGImage",
+          "RNSVGMarker",
+          "RNSVGMask",
+          "RNSVGPattern",
+          "RNSVGSvgViewAndroid",
+          "RNSVGSymbol",
+          "RNSVGTSpan",
+          "RNSVGText",
+          "RNSVGTextPath",
+          "RNSVGUse"
+        ],
+        "members": ["prop.color"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": [
+          "RNSVGClipPath",
+          "RNSVGForeignObject",
+          "RNSVGImage",
+          "RNSVGMarker",
+          "RNSVGMask",
+          "RNSVGPattern",
+          "RNSVGSymbol",
+          "RNSVGTSpan",
+          "RNSVGText",
+          "RNSVGTextPath",
+          "RNSVGUse"
+        ],
+        "members": [
+          "prop.fill",
+          "prop.fillOpacity",
+          "prop.fillRule",
+          "prop.propList",
+          "prop.stroke",
+          "prop.strokeDasharray",
+          "prop.strokeDashoffset",
+          "prop.strokeLinecap",
+          "prop.strokeLinejoin",
+          "prop.strokeMiterlimit",
+          "prop.strokeOpacity",
+          "prop.strokeWidth"
+        ],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": [
+          "RNSVGClipPath",
+          "RNSVGForeignObject",
+          "RNSVGImage",
+          "RNSVGMask",
+          "RNSVGTSpan",
+          "RNSVGText",
+          "RNSVGTextPath",
+          "RNSVGUse"
+        ],
+        "members": ["event.onSvgLayout"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
+        "members": ["prop.fillOpacity"],
+        "state": "deviating",
+        "reason": "untested",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGEllipse", "RNSVGRect"],
+        "members": ["prop.rx", "prop.ry"],
+        "state": "implemented",
+        "test": "packages/core/test-bundles/svg-shapes.js"
+      },
+      {
+        "owners": ["RNSVGFeBlend"],
+        "members": ["prop.mode"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": [
+          "RNSVGFeBlend",
+          "RNSVGFeColorMatrix",
+          "RNSVGFeComposite",
+          "RNSVGFeFlood",
+          "RNSVGFeGaussianBlur",
+          "RNSVGFeMerge",
+          "RNSVGFeOffset"
+        ],
+        "members": ["prop.result"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": [
+          "RNSVGFeBlend",
+          "RNSVGFeColorMatrix",
+          "RNSVGFeComposite",
+          "RNSVGFeFlood",
+          "RNSVGFeGaussianBlur",
+          "RNSVGFeMerge",
+          "RNSVGFeOffset",
+          "RNSVGFilter",
+          "RNSVGForeignObject",
+          "RNSVGImage",
+          "RNSVGMask",
+          "RNSVGPattern",
+          "RNSVGTSpan",
+          "RNSVGText",
+          "RNSVGTextPath",
+          "RNSVGUse"
+        ],
+        "members": ["prop.x", "prop.y"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": [
+          "RNSVGFeBlend",
+          "RNSVGFeColorMatrix",
+          "RNSVGFeComposite",
+          "RNSVGFeFlood",
+          "RNSVGFeGaussianBlur",
+          "RNSVGFeMerge",
+          "RNSVGFeOffset",
+          "RNSVGFilter",
+          "RNSVGForeignObject",
+          "RNSVGImage",
+          "RNSVGMask",
+          "RNSVGPattern",
+          "RNSVGUse"
+        ],
+        "members": ["prop.height", "prop.width"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGFeBlend", "RNSVGFeColorMatrix", "RNSVGFeComposite", "RNSVGFeGaussianBlur", "RNSVGFeOffset"],
+        "members": ["prop.in1"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGFeBlend", "RNSVGFeComposite"],
+        "members": ["prop.in2"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGFeColorMatrix"],
+        "members": ["prop.type", "prop.values"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGFeComposite"],
+        "members": ["prop.k1", "prop.k2", "prop.k3", "prop.k4", "prop.operator1"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGFeFlood"],
+        "members": ["prop.floodColor", "prop.floodOpacity"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGFeGaussianBlur"],
+        "members": ["prop.edgeMode", "prop.stdDeviationX", "prop.stdDeviationY"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGFeMerge"],
+        "members": ["prop.nodes"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGFeOffset", "RNSVGTSpan", "RNSVGText", "RNSVGTextPath"],
+        "members": ["prop.dx", "prop.dy"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGFilter"],
+        "members": ["prop.filterUnits", "prop.primitiveUnits"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGGroup", "RNSVGLine"],
+        "members": ["prop.strokeLinecap"],
+        "state": "implemented",
+        "test": "packages/core/test-bundles/svg-shapes.js"
+      },
+      {
+        "owners": ["RNSVGGroup", "RNSVGLine", "RNSVGPath"],
+        "members": ["prop.strokeWidth"],
+        "state": "implemented",
+        "test": "packages/core/test-bundles/svg-shapes.js"
+      },
+      {
+        "owners": ["RNSVGGroup", "RNSVGPath"],
+        "members": ["prop.strokeLinejoin"],
+        "state": "implemented",
+        "test": "packages/core/test-bundles/svg-shapes.js"
+      },
+      {
+        "owners": ["RNSVGImage"],
+        "members": ["event.onLoad", "prop.src"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGImage", "RNSVGMarker", "RNSVGPattern", "RNSVGSvgViewAndroid", "RNSVGSymbol"],
+        "members": ["prop.align", "prop.meetOrSlice"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGLine"],
+        "members": ["prop.strokeDashoffset", "prop.strokeOpacity", "prop.x1", "prop.x2", "prop.y1", "prop.y2"],
+        "state": "implemented",
+        "test": "packages/core/test-bundles/svg-shapes.js"
+      },
+      {
+        "owners": ["RNSVGLinearGradient"],
+        "members": ["prop.x1", "prop.x2", "prop.y1", "prop.y2"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGLinearGradient", "RNSVGRadialGradient"],
+        "members": ["prop.gradient", "prop.gradientTransform", "prop.gradientUnits"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGMarker"],
+        "members": [
+          "prop.markerHeight",
+          "prop.markerUnits",
+          "prop.markerWidth",
+          "prop.orient",
+          "prop.refX",
+          "prop.refY"
+        ],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGMarker", "RNSVGPattern", "RNSVGSvgViewAndroid", "RNSVGSymbol"],
+        "members": ["prop.minX", "prop.minY", "prop.vbHeight", "prop.vbWidth"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGMask"],
+        "members": ["prop.maskContentUnits", "prop.maskType", "prop.maskUnits"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGPath"],
+        "members": ["prop.d", "prop.fillRule"],
+        "state": "implemented",
+        "test": "packages/core/test-bundles/svg-shapes.js"
+      },
+      {
+        "owners": ["RNSVGPattern"],
+        "members": ["prop.patternContentUnits", "prop.patternTransform", "prop.patternUnits"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGRadialGradient"],
+        "members": ["prop.cx", "prop.cy", "prop.fx", "prop.fy", "prop.rx", "prop.ry"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGRect"],
+        "members": ["prop.height", "prop.width", "prop.x", "prop.y"],
+        "state": "implemented",
+        "test": "packages/core/test-bundles/svg-shapes.js"
+      },
+      {
+        "owners": ["RNSVGRenderableModule"],
+        "members": [
+          "method.getBBox",
+          "method.getCTM",
+          "method.getPointAtLength",
+          "method.getRawResource",
+          "method.getScreenCTM",
+          "method.getTotalLength",
+          "method.isPointInFill",
+          "method.isPointInStroke"
+        ],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGSoundModule"],
+        "members": ["method.playTouchSound"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGSvgView"],
+        "members": ["prop.pointerEvents"],
+        "state": "deviating",
+        "reason": "untested",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGSvgView"],
+        "members": ["prop.bbHeight", "prop.bbWidth"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/ScenePainterTest.cpp"
+      },
+      {
+        "owners": ["RNSVGSvgView"],
+        "members": ["prop.align", "prop.meetOrSlice", "prop.minX", "prop.minY", "prop.vbHeight", "prop.vbWidth"],
+        "state": "implemented",
+        "test": "packages/core/test-bundles/svg-shapes.js"
+      },
+      {
+        "owners": ["RNSVGSvgView", "RNSVGSvgViewAndroid"],
+        "members": ["prop.hitSlop"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGSvgViewAndroid"],
+        "members": [
+          "prop.accessible",
+          "prop.backfaceVisibility",
+          "prop.bbHeight",
+          "prop.bbWidth",
+          "prop.borderBlockColor",
+          "prop.borderBlockEndColor",
+          "prop.borderBlockStartColor",
+          "prop.borderBottomColor",
+          "prop.borderBottomEndRadius",
+          "prop.borderBottomLeftRadius",
+          "prop.borderBottomRightRadius",
+          "prop.borderBottomStartRadius",
+          "prop.borderColor",
+          "prop.borderEndColor",
+          "prop.borderEndEndRadius",
+          "prop.borderEndStartRadius",
+          "prop.borderLeftColor",
+          "prop.borderRadius",
+          "prop.borderRightColor",
+          "prop.borderStartColor",
+          "prop.borderStartEndRadius",
+          "prop.borderStartStartRadius",
+          "prop.borderStyle",
+          "prop.borderTopColor",
+          "prop.borderTopEndRadius",
+          "prop.borderTopLeftRadius",
+          "prop.borderTopRightRadius",
+          "prop.borderTopStartRadius",
+          "prop.focusable",
+          "prop.hasTVPreferredFocus",
+          "prop.nativeBackgroundAndroid",
+          "prop.nativeForegroundAndroid",
+          "prop.needsOffscreenAlphaCompositing",
+          "prop.nextFocusDown",
+          "prop.nextFocusForward",
+          "prop.nextFocusLeft",
+          "prop.nextFocusRight",
+          "prop.nextFocusUp",
+          "prop.removeClippedSubviews"
+        ],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGSvgViewModule"],
+        "members": ["method.toDataURL"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGTextPath"],
+        "members": ["prop.method", "prop.midLine", "prop.side", "prop.spacing", "prop.startOffset"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGTextPath", "RNSVGUse"],
+        "members": ["prop.href"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGTSpan"],
+        "members": ["prop.content"],
+        "state": "not-implemented",
+        "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGTSpan", "RNSVGText", "RNSVGTextPath"],
+        "members": [
+          "prop.alignmentBaseline",
+          "prop.baselineShift",
+          "prop.inlineSize",
+          "prop.lengthAdjust",
+          "prop.rotate",
+          "prop.textLength",
+          "prop.verticalAlign"
+        ],
+        "state": "not-implemented",
+        "issue": "#167"
+      }
+    ]
+  }
+}
