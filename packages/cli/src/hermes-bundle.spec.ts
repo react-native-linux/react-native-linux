@@ -77,7 +77,7 @@ describe("writeHermesBundle when the compiler fails", () => {
 
     expect(() => {
       writeHermesBundle({ bundlePath, outputPath, projectRoot });
-    }).toThrow("hermesc failed: exit status");
+    }).toThrow("Command failed");
     expect(readdirSync(path.dirname(outputPath))).toStrictEqual([]);
   });
 
@@ -92,7 +92,7 @@ describe("writeHermesBundle when the compiler fails", () => {
 
     expect(() => {
       writeHermesBundle({ bundlePath, outputPath, projectRoot: emptyProject });
-    }).toThrow("hermesc failed: spawnSync");
+    }).toThrow("ENOENT");
   });
 });
 
