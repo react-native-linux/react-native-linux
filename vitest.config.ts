@@ -12,8 +12,8 @@ export default defineConfig({
         // Imports upstream Flow Vitest cannot parse; the application golden renders through it (#22).
         "packages/core/src-linux/Libraries/NativeComponent/BaseViewConfig.linux.ts",
         // Renders React Native components, which Vitest can neither load (react-native is Flow) nor render (#639).
-        // Its logic is in lex.ts and styles.ts, and the streaming-markdown golden draws each element it renders.
-        "packages/enriched-markdown/src/index.tsx",
+        // Their logic is in lex.ts, slots.ts and styles.ts, and the streaming-markdown golden draws each element.
+        "packages/enriched-markdown/src/*.tsx",
         // The same for ADR-0005's alert views and MenuView's Modal overlay: their rules are in alertRequests.ts and menuModel.ts, and e2e scenarios draw and drive them.
         "packages/core/src-linux/Libraries/Alert/AlertModal.tsx",
         "packages/core/src-linux/Libraries/ReactNative/AppContainer.linux.tsx",

@@ -10,12 +10,13 @@ interface MarkdownNode {
 }
 
 /**
- * One top-level block, the source lines it was lexed from, which are what say whether it changed, and the labels of
- * the link reference definitions inside it.
+ * One top-level block, the source lines it was lexed from, which are what say whether it changed, the labels of the
+ * link reference definitions inside it, and any unclosed trailing code fence still streaming in.
  */
 interface MarkdownBlock {
   readonly labels: readonly string[];
   readonly node: MarkdownNode;
+  readonly openFence: MarkdownNode | null;
   readonly source: string;
 }
 
@@ -37,9 +38,13 @@ interface MarkdownLinkOccurrence {
 const OPENING = 1;
 const CLOSING = -1;
 const FIRST = 0;
+const END_LINE = 1;
+const FENCE_DELIMITERS = 2;
+const LAST = -1;
 const STILL_OPEN = -2;
 const NEXT = 1;
 const LINE_BREAK = "\n";
+const CONTAINER_TOKENS = new Set(["blockquote_open", "bullet_list_open", "list_item_open", "ordered_list_open"]);
 // Kept, so a reference definition is a block of its own with the lines it was defined on.
 const markdownIt = new MarkdownIt("default", { linkify: true }).disable("strip_references");
 
@@ -70,6 +75,27 @@ const labelsOf = (nodes: readonly MarkdownNode[]): string[] =>
     return token.type === "inline" ? [] : labelsOf(children);
   });
 
+const contentLines = (content: string): number =>
+  content.length === FIRST ? FIRST : content.split(LINE_BREAK).length - (content.endsWith(LINE_BREAK) ? NEXT : FIRST);
+
+// Markdown-it's `fence` rule maps `[startLine, nextLine + (haveEndMarker ? 1 : 0)]` and fills `content` from
+// `startLine + 1` to `nextLine`, so a closed fence always spans `contentLines + 2` lines.
+const isFenceClosed = (token: Token): boolean =>
+  token.type !== "fence" ||
+  token.map === null ||
+  token.map[END_LINE] - token.map[FIRST] === contentLines(token.content) + FENCE_DELIMITERS;
+
+/** The unclosed fence at the trailing edge of `node`, if any. */
+const openFenceOf = (node: MarkdownNode): MarkdownNode | null => {
+  let current: MarkdownNode | null = node;
+
+  while (current !== null && CONTAINER_TOKENS.has(current.token.type)) {
+    current = current.children.at(LAST) ?? null;
+  }
+
+  return current !== null && current.token.type === "fence" && !isFenceClosed(current.token) ? current : null;
+};
+
 /**
  * Lexes `source` into top-level blocks, with `references` defined before it. Each block owns the lines from the one
  * it starts on to the one the next block starts on, and the first block owns any blank lines before it, so the
@@ -87,6 +113,7 @@ const lex = (source: string, references: References): LexedMarkdown => {
     blocks: nodes.map((node, index) => ({
       labels: labelsOf([node]),
       node,
+      openFence: index === nodes.length - NEXT ? openFenceOf(node) : null,
       source: lines.slice(starts[index], starts[index + NEXT]).join(LINE_BREAK),
     })),
     references: env.references,
@@ -96,9 +123,14 @@ const lex = (source: string, references: References): LexedMarkdown => {
 // The library's web renderer reads a line break inside a link label as a space (`extractNodeText` in `src/web/utils.ts`).
 const labelBreaks: Readonly<Record<string, string>> = { hardbreak: " ", softbreak: " " };
 
-/** The text a link's children draw, for its label. */
+/** The text a link's or image's children draw, for its label or alt text. */
 const plainText = (nodes: readonly MarkdownNode[]): string =>
-  nodes.map(({ children, token }) => labelBreaks[token.type] ?? token.content + plainText(children)).join("");
+  nodes
+    .map(
+      ({ children, token }) =>
+        labelBreaks[token.type] ?? (children.length === FIRST ? token.content : plainText(children)),
+    )
+    .join("");
 
 const linksIn = (nodes: readonly MarkdownNode[]): MarkdownLinkOccurrence[] =>
   nodes.flatMap(({ children, token }) =>
@@ -130,8 +162,11 @@ const linksOf = ({ blocks }: LexedMarkdown): MarkdownLinkOccurrence[] => blocks.
  * The block lexed before at the same place when it was lexed from the same source and resolves the same links: the
  * links are all a reference definition changes, so a memoised render of it is still right.
  */
-const reused = (before: MarkdownBlock | undefined, block: MarkdownBlock): MarkdownBlock =>
-  before?.source === block.source && JSON.stringify(linksOfBlock(before)) === JSON.stringify(linksOfBlock(block))
+const reused = (before: MarkdownBlock | null, block: MarkdownBlock): MarkdownBlock =>
+  before !== null &&
+  before.source === block.source &&
+  (before.openFence === null) === (block.openFence === null) &&
+  JSON.stringify(linksOfBlock(before)) === JSON.stringify(linksOfBlock(block))
     ? before
     : block;
 
@@ -160,7 +195,7 @@ const lexAppended = (previous: LexedMarkdown, streamed: string): LexedMarkdown =
   return {
     blocks: [
       ...kept.slice(FIRST, start),
-      ...blocks.map((block, index) => reused(previous.blocks[start + index], block)),
+      ...blocks.map((block, index) => reused(previous.blocks[start + index] ?? null, block)),
     ],
     references,
   };
@@ -168,4 +203,5 @@ const lexAppended = (previous: LexedMarkdown, streamed: string): LexedMarkdown =
 
 const nothingLexed: LexedMarkdown = { blocks: [], references: {} };
 
-export { lexAppended, linksOf, nothingLexed };
+export type { LexedMarkdown, MarkdownBlock, MarkdownLinkOccurrence, MarkdownNode };
+export { lexAppended, linksOf, nothingLexed, plainText };

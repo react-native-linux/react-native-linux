@@ -161,4 +161,5 @@ const spanStyles = ({ code, em, link, strikethrough, strong }: ResolvedStyle): R
   strong_open: textOf(strong),
 });
 
+export type { MarkdownStyle, ResolvedStyle };
 export { boxOf, headingElement, noMarkdownStyle, resolveStyle, restyle, spanStyles, textOf };
