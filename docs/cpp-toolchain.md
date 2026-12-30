@@ -202,7 +202,7 @@ linked into `rnl_core_tests`, so the only build change is the source file itself
   buffer; `vkQueuePresentKHR` does that. `xdg_toplevel.close` sets the exit flag, `xdg_toplevel.configure`
   records a resize, `xdg_wm_base.ping` is answered, and `zxdg_decoration_manager_v1` is negotiated. See
   *Decorations and app_id (#329)*.
-- `WaylandSeat` owns the `wl_seat` the window binds, and turns pointer and keyboard events into a queue of
+- `WaylandSeat` owns the `wl_seat` the window binds, and turns pointer, keyboard and touch events into a queue of
   platform-neutral ones. See *Input*.
 - `SkiaVulkanRenderer` owns the `VkInstance` (`VK_KHR_surface` + `VK_KHR_wayland_surface`), the device, the FIFO
   swapchain, and the `GrDirectContext`. It is the top three rungs of the ladder below; `SharedMemoryRasterRenderer`
@@ -867,10 +867,8 @@ keyboard listeners feed `PointerEnter`, `PointerButtonPress`, `KeyboardEnter` an
 the same dispatch that fills its `InputEvent` queue. `WaylandWindow::handleSurfaceConfigure` records `Configure`
 and then acks the serial it just read back out of the ledger rather than the raw listener argument a second
 time, which is what keeps this the one `ack_configure` call site a future edit could otherwise point at the
-wrong event's serial. `wl_touch` is not bound (`WaylandSeat`'s scope is pointer, keyboard and text composition
-only, per *Window host* above), so `recordTouchDown` has no call site yet; the ledger still carries the kind
-because the unit suite proves it independently of any binding, and it is what #60's drag-and-drop scope picks up
-without adding a second ledger.
+wrong event's serial. The seat records each `wl_touch.down` serial with `recordTouchDown` so a title-bar touch
+can start an interactive move or resize.
 
 **`WaylandClipboard` is the first request built from it**: `set_selection` reads `Selection` (#60, below). #62,
 #63 and #40 are each still open, and `WaylandWindow::serialLedger()` is the seam each of them reads from when it
@@ -2414,7 +2412,7 @@ only when the animation **ends**. Reproducing it here by design was the default,
 
 **Hit testing reads the retained scene.** `RetainedScene::findNodeAtPoint(rootTag, surfacePoint)` returns a
 `SceneHit` — the deepest painted node under the point and the absolute origin it was painted at — and
-`InputDispatcher::resolveTarget` asks it first. `UIManager::findNodeAtPoint` is kept only for a painted tag that
+`InputDispatcher::resolveTarget` asks it first. `LayoutableShadowNode::findNodeAtPoint` is kept only for a painted tag that
 the committed shadow tree does not contain.
 
 The alternative was upstream's: keep the shadow-tree hit test and fold the animated value into a mounting override
@@ -2480,9 +2478,9 @@ Four rules are stated rather than inherited:
 There is no re-sync step at animation end, because nothing was ever wrong: the scene held the current value on
 every frame, so the frame after the last one changes no answer.
 
-### What stays on the UIManager path
+### What still uses the shadow tree
 
-- **A painted tag with no shadow node.** `resolveTarget` falls back to `UIManager::findNodeAtPoint` when the tree
+- **A painted tag with no shadow node.** `resolveTarget` falls back to `LayoutableShadowNode::findNodeAtPoint` when the tree
   does not contain the tag the scene named — a node from another surface, or a revision this thread has not seen.
 - **Scroll routing.** `ScrollController` still hit-tests through `UIManager::findNodeAtPoint`, because a wheel
   moves the deepest `<ScrollView>` under the pointer and a ScrollView's own frame is not what an animation moves.
@@ -3139,7 +3137,7 @@ sudo apt-get install -y build-essential git cmake ninja-build ccache python3 pkg
 export CC=clang-18 CXX=clang++-18
 
 # Unit tests, coverage and sanitizers
-sudo apt-get install -y libclang-rt-18-dev llvm-18 libsystemd-dev libxkbcommon-dev
+sudo apt-get install -y libclang-rt-18-dev llvm-18 libsystemd-dev libxkbcommon-dev libwayland-dev wayland-protocols
 export LLVM_COV=llvm-cov-18 LLVM_PROFDATA=llvm-profdata-18
 
 # Window and desktop integration
@@ -5521,7 +5519,7 @@ test for those.
   needs the React Native JavaScript runtime that arrives with the flagship bring-up (#24). The cadence itself is
   asserted — see below — and the bounded mounted-row count is not.
 - **Zoom.** `zoomScale`, `minimumZoomScale`, `maximumZoomScale` and `pinchGestureEnabled` do nothing;
-  `ScrollEvent::zoomScale` is always 1. A pinch needs `wl_touch` or a gesture protocol neither of which is bound.
+  `ScrollEvent::zoomScale` is always 1. Touchscreen pinch and rotation remain deferred (#168).
 - **`horizontal`, `directionalLockEnabled` and RTL.** Both axes are always live and clamp independently, so a
   `horizontal` ScrollView works because its vertical axis has nothing to scroll rather than because the prop was
   read. Directional lock and a right-to-left origin are not modelled.
@@ -5559,11 +5557,11 @@ wl_pointer / wl_keyboard ─▶ WaylandSeat ─▶ InputQueue ─┐        fram
 React's responder system reads only touch events, and every `Pressable`, `Touchable*` and `Text onPress` presses
 through it; Pressability ignores the pointer `click` on purpose, so a press never ran twice on the platforms that
 send both. Android sends touch events beside every pointer gesture, and react-native-windows synthesizes them from
-the mouse, so `InputDispatcher::dispatchTouch` does too:
+the mouse. `InputDispatcher::dispatchContact` follows the same pattern.
 
 - A primary press sends `touchStart` to the node under it.
-- While the button is held, every motion sends `touchMove`, and the release sends `touchEnd`. Both go to that same
-  node, because a touch keeps its start node as its target where the pointer events retarget.
+- While the button is held, every motion sends `touchMove`, and the release sends `touchEnd`. Both go to the
+  start node or its nearest surviving ancestor if it unmounts.
 - A pointer leave, or a wheel that scrolls during the press, sends `touchCancel`.
 - Each step's touch event follows its pointer events, the order Android's `ReactRootView` sends them in. The move
   that activates a gesture is therefore the move whose touch the gesture's root view claims (#168, see
@@ -5755,8 +5753,8 @@ two are surface-space; upstream's own `asJSIValue` aliases `pageX/Y` to `clientX
 Native scrolls the whole surface the way a browser scrolls a page. `clientX/Y` and `screenX/Y` are
 `event.surfacePoint` verbatim: this platform has one window and no independent screen space to report. `offsetX/Y`
 is the one number that is not the press point itself — it is the press point expressed in the target's own local
-box, after every transform between it and the surface, which is this platform's `locationX/Y` since nothing here
-ever builds a legacy `Touch` payload (touch is deferred, above).
+box, after every transform between it and the surface. The same local coordinates supply the pointer event’s
+`offsetX/Y` and the responder touch’s `locationX/Y` for that target.
 
 Filling it used to be `event.surfacePoint - targetOrigin`, where `targetOrigin` was the target's forward-mapped
 absolute origin — the same origin `SceneHit` returns and the same one #97's hit-testing tests pin. That is exactly
@@ -5790,12 +5788,11 @@ because it is its own value #97's tests already pin; `matrix` and `frameOrigin` 
 `InputDispatcher::resolveTarget` reads for `pointerOffsetWithinTarget` now, through the small `transformOfHit`
 and `identityTransformAt` helpers next to it rather than a method that reaches back into the mounting manager.
 
-`PointerTarget::offset` (`InputDispatcher.h`) is therefore what `resolveTarget` produces instead of an origin: the
-local offset, already correct for a translated, scaled, rotated or scrolled target, and now for a fully
-transparent, transformed one too. Only a tag `SceneHit` never carries a matrix for at all — the surface root, and
-a `UIManager::findNodeAtPoint` fallback hit for a painted tag the committed shadow tree does not contain — gets
-`identityTransformAt` its absolute origin instead, which is exactly right for both: neither has a transform of
-its own this reading could miss.
+`PointerTarget::transform` keeps the matrix from the down hit for local coordinates through motion and
+release. The surface root and a `LayoutableShadowNode::findNodeAtPoint` fallback use the absolute layout
+origin. If the pressed view unmounts, its nearest surviving ancestor also uses its absolute origin. The
+scene only supplies a matrix for the hit node, so offsets after that handoff omit the ancestor’s scale
+and rotation.
 
 `InputTest.cpp`'s `PointerOffsetWithinTargetTest` table-tests `pointerOffsetWithinTarget` directly against
 translated, uniformly scaled, non-uniformly scaled, rotated and singular (`scale: 0`) matrices, each one worked by
@@ -5909,9 +5906,13 @@ order.
 
 ### Deferrals, with owners
 
-- **Touch and gestures.** `TouchEventEmitter::onTouchStart` and the responder system are untouched. Nothing on a
-  desktop Wayland seat produces them without `wl_touch`, and a `PanResponder` needs the responder negotiation as
-  well as the events. Not in M1.
+- **Touch and gestures.** Each `wl_touch` contact keeps its down target and last point. If a pressed child unmounts,
+  its nearest surviving ancestor receives the remaining events. A cancel ends all
+  active contacts without waiting for a frame. `TouchWireTest` sends Wayland messages over a socket pair.
+  Cage has no virtual touchscreen, so `gesture-touchscreen` replays decoded contacts at the seat queue through
+  `--inject-key-sequence` and checks gesture and responder events in the running app. A finger drag does
+  not scroll a `ScrollView` yet. Lifting inside a row can accidentally fire its `onPress` (#942). A pan ending on
+  its starting control can still send a click or toggle a Switch with either mouse or touch (#946).
 - **Scroll** is no longer a deferral. `wl_pointer.axis`, `axis_stop` and `axis_discrete` are queued and routed to
   a `<ScrollView>` rather than to the pointer state machine, because a wheel moves a container and a click hits a
   node. `axis_source` is still ignored, and *ScrollView* says why.
@@ -9025,7 +9026,8 @@ ctest --preset asan-tests
 or `tsan-tests` for the ThreadSanitizer build. Both presets carry the same 300-second per-test `execution.timeout`
 as `asan`, `tsan` and `dev`.
 
-**Keymaps in the unit tier (#487).** `rnl_core_tests` links `libxkbcommon`, and nothing else from the window stack.
+**Keymaps and touch in the unit tier (#487, #168).** `rnl_core_tests` links `libxkbcommon`, `libwayland-client`
+and `libwayland-server`. The touch fixture runs both endpoints over a socket pair without a desktop session.
 `KeymapLayoutTest` compiles a US and a French AZERTY keymap and presses evdev `KEY_Q` under each: `key` is `"q"`
 and `"a"`, `code` is `"KeyQ"` both times, as a browser reports it. The case needs a real `xkb_state` but no
 compositor, so it lives here rather than in the window job; the unit, native and window jobs install

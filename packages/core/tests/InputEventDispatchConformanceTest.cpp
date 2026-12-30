@@ -1,7 +1,11 @@
 #include "InputDispatcher.h"
 #include "InputPipeline.h"
+#include "SceneTestSupport.h"
 #include "ShadowTreeTestSupport.h"
+#include "SwitchComponent.h"
 
+#include <algorithm>
+#include <cmath>
 #include <folly/dynamic.h>
 #include <gtest/gtest.h>
 #include <memory>
@@ -53,15 +57,18 @@ constexpr Tag kPanelTag = 30;
 constexpr Tag kChildTag = 31;
 constexpr int kPrimaryButton = 0;
 constexpr facebook::react::SurfaceId kSurfaceId = 1;
+const InputEvent kTouchDownOnChild{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2};
+const InputEvent kTouchUp{.kind = InputEventKind::TouchUp, .touchId = 2};
 
 using ChildList = std::vector<std::shared_ptr<const ShadowNode>>;
 
-/** One `RawEvent` as it left the platform, in the four fields React decides anything from. */
+/** One `RawEvent` as it left the platform. */
 struct RecordedRawEvent {
     Tag tag;
     std::string type;
     RawEvent::Category category;
     bool isUnique;
+    std::shared_ptr<const facebook::react::PointerEvent> pointer;
 };
 
 /**
@@ -79,10 +86,12 @@ makeRawEventRecordingDispatcher(const std::shared_ptr<std::vector<RecordedRawEve
         [recordedEvents](const facebook::react::RawEvent& rawEvent) {
             const std::shared_ptr<const facebook::react::ShadowNodeFamily> family = rawEvent.shadowNodeFamily.lock();
 
-            recordedEvents->push_back(RecordedRawEvent{.tag = family == nullptr ? 0 : family->getTag(),
-                                                       .type = rawEvent.type,
-                                                       .category = rawEvent.category,
-                                                       .isUnique = rawEvent.isUnique});
+            recordedEvents->push_back(RecordedRawEvent{
+                .tag = family == nullptr ? 0 : family->getTag(),
+                .type = rawEvent.type,
+                .category = rawEvent.category,
+                .isUnique = rawEvent.isUnique,
+                .pointer = std::dynamic_pointer_cast<const facebook::react::PointerEvent>(rawEvent.eventPayload)});
 
             return true;
         });
@@ -93,7 +102,7 @@ makeRawEventRecordingDispatcher(const std::shared_ptr<std::vector<RecordedRawEve
  * upstream's dispatching itests build with two nested `<View>`s and a handler on each.
  *
  * The retained scene is left empty on purpose, so `InputDispatcher::resolveTarget` answers from
- * `UIManager::findNodeAtPoint` over the committed tree: this file is about what a resolved target is *sent*,
+ * `LayoutableShadowNode::findNodeAtPoint` over the committed tree: this file is about what a resolved target is *sent*,
  * and the scene hit test itself is `AnimatedHitTestTest` and `HitTestDifferentialTest`'s subject.
  */
 class InputEventDispatchConformanceTest : public ::testing::Test {
@@ -120,6 +129,12 @@ protected:
 
     static InputEvent pointerEvent(InputEventKind kind, float x, float y) {
         return InputEvent{.kind = kind, .surfacePoint = {.x = x, .y = y}, .button = kPrimaryButton};
+    }
+
+    void removeChild() {
+        const auto panel = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
+        const auto emptyPanel = panel->clone({.children = std::make_shared<const ChildList>()});
+        react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{emptyPanel}));
     }
 
     /** The whole of one primary-button press and release at a point, as one frame of compositor input. */
@@ -174,7 +189,6 @@ protected:
     facebook::react::ShadowTree* shadowTree_{nullptr};
     std::unique_ptr<InputDispatcher> dispatcher_;
 
-private:
     static folly::dynamic box(int left, int top, int width, int height) {
         folly::dynamic props = folly::dynamic::object("position", "absolute");
 
@@ -332,6 +346,193 @@ TEST_F(InputEventDispatchConformanceTest, ATouchCancelsOnLeaveAndScrollAndOnlyTh
 
     EXPECT_EQ(touchTypes,
               (std::vector<std::string>{"topTouchStart", "topTouchCancel", "topTouchStart", "topTouchCancel"}));
+}
+
+TEST_F(InputEventDispatchConformanceTest, TouchUpClicksOnceAtTheLastPointOnlyOnTheOriginalTarget) {
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2},
+                           {.kind = InputEventKind::TouchMove, .surfacePoint = {99, 99}, .touchId = 2},
+                           {.kind = InputEventKind::TouchUp, .touchId = 2}});
+    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerMove",
+                                                         "topTouchMove", "topPointerUp", "topClick", "topTouchEnd"}));
+    const auto& click = recordedEventOfType("topClick");
+    EXPECT_EQ(click.tag, kChildTag);
+    ASSERT_NE(click.pointer, nullptr);
+    EXPECT_EQ(click.pointer->pointerType, "touch");
+    EXPECT_EQ(click.pointer->pointerId, 2);
+    EXPECT_TRUE(click.pointer->isPrimary);
+    EXPECT_EQ(click.pointer->clientPoint.x, 99);
+    EXPECT_EQ(click.pointer->offsetPoint.x, 49);
+    recordedEvents_->clear();
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2},
+                           {.kind = InputEventKind::TouchMove, .surfacePoint = {9, 9}, .touchId = 2},
+                           {.kind = InputEventKind::TouchUp, .touchId = 2}});
+    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerMove",
+                                                         "topTouchMove", "topPointerUp", "topTouchEnd"}));
+    for (const auto& event : *recordedEvents_) {
+        EXPECT_EQ(event.tag, kChildTag);
+    }
+}
+
+TEST_F(InputEventDispatchConformanceTest, CancellingAllContactsDoesNotEndTheMousePressOrRetargetAnOrphan) {
+    dispatcher_->dispatch({pointerEvent(InputEventKind::PointerButtonPress, 10, 10),
+                           {.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2},
+                           {.kind = InputEventKind::TouchDown, .surfacePoint = {90, 90}, .touchId = 3}});
+    recordedEvents_->clear();
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchCancel},
+                           {.kind = InputEventKind::TouchMove, .touchId = 2},
+                           {.kind = InputEventKind::TouchUp, .touchId = 3},
+                           pointerEvent(InputEventKind::PointerButtonRelease, 10, 10)});
+    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerCancel", "topTouchCancel", "topPointerCancel",
+                                                         "topTouchCancel", "topPointerUp", "topClick", "topTouchEnd"}));
+    EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
+}
+
+TEST_F(InputEventDispatchConformanceTest, RepeatedDownCancelsTheOldTargetBeforeRestartingItsSlot) {
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2},
+                           {.kind = InputEventKind::TouchDown, .surfacePoint = {10, 10}, .touchId = 2},
+                           {.kind = InputEventKind::TouchUp, .touchId = 2}});
+    EXPECT_EQ(recordedTypes(),
+              (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerCancel", "topTouchCancel",
+                                        "topPointerDown", "topTouchStart", "topPointerUp", "topClick", "topTouchEnd"}));
+    EXPECT_EQ(recordedEventOfType("topPointerCancel").tag, kChildTag);
+    EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
+}
+
+TEST_F(InputEventDispatchConformanceTest, RemovingThePressedChildContinuesOnThePanelAndReleasesItsSlot) {
+    dispatcher_->dispatch({kTouchDownOnChild});
+    recordedEvents_->clear();
+
+    removeChild();
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchMove, .surfacePoint = {80, 80}, .touchId = 2}, kTouchUp});
+    ASSERT_EQ(recordedTypes(),
+              (std::vector<std::string>{"topPointerMove", "topTouchMove", "topPointerUp", "topTouchEnd"}));
+    for (const auto& event : *recordedEvents_) {
+        EXPECT_EQ(event.tag, kPanelTag);
+    }
+    const auto& release = recordedEventOfType("topPointerUp");
+    ASSERT_NE(release.pointer, nullptr);
+    EXPECT_EQ(release.pointer->pointerId, 2);
+    EXPECT_EQ(release.pointer->offsetPoint.x, 80);
+    EXPECT_EQ(release.pointer->offsetPoint.y, 80);
+
+    recordedEvents_->clear();
+    dispatcher_->dispatch({kTouchDownOnChild, kTouchUp});
+    EXPECT_EQ(recordedTypes(),
+              (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerUp", "topClick", "topTouchEnd"}));
+    EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
+}
+
+TEST_F(InputEventDispatchConformanceTest, TwoRestingFingersKeepTheSurvivingButtonsOffsetsAndFocus) {
+    auto props = box(20, 30, 200, 200);
+    props["accessible"] = true;
+    const auto child = makeView(kChildTag, box(50, 50, 100, 100), std::make_shared<const ChildList>());
+    const auto panel = makeView(kPanelTag, std::move(props), std::make_shared<const ChildList>(ChildList{child}));
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{panel}));
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {95, 100}, .touchId = 2},
+                           {.kind = InputEventKind::TouchDown, .surfacePoint = {110, 120}, .touchId = 3}});
+    ASSERT_EQ(recordedEventOfType("topPointerDown").tag, kChildTag);
+    recordedEvents_->clear();
+
+    removeChild();
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchUp, .touchId = 2}});
+    const auto& first = recordedEventOfType("topPointerUp");
+    ASSERT_NE(first.pointer, nullptr);
+    EXPECT_EQ(first.pointer->offsetPoint, (Point{75, 70}));
+    EXPECT_EQ(recordedEventOfType("topFocus").tag, kPanelTag);
+    recordedEvents_->clear();
+
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchUp, .touchId = 3}});
+    const auto& second = recordedEventOfType("topPointerUp");
+    ASSERT_NE(second.pointer, nullptr);
+    EXPECT_EQ(second.tag, kPanelTag);
+    EXPECT_EQ(second.pointer->offsetPoint, (Point{90, 90}));
+    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerUp", "topTouchEnd"}));
+}
+
+TEST_F(InputEventDispatchConformanceTest, AContactWithoutAnySurvivingViewEndsOnceAndFreesItsSlot) {
+    const auto panel = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
+    dispatcher_->dispatch({kTouchDownOnChild});
+    recordedEvents_->clear();
+
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>());
+    dispatcher_->dispatch({kTouchUp, kTouchUp});
+    ASSERT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerUp", "topTouchEnd"}));
+    EXPECT_EQ(recordedEventOfType("topPointerUp").tag, kChildTag);
+    EXPECT_EQ(recordedEventOfType("topTouchEnd").tag, kChildTag);
+
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{panel}));
+    recordedEvents_->clear();
+    dispatcher_->dispatch({kTouchDownOnChild, kTouchUp});
+    EXPECT_EQ(recordedEventOfType("topClick").tag, kChildTag);
+}
+
+TEST_F(InputEventDispatchConformanceTest, RemovingTheTargetContinuesTheMouseResponderOnItsParent) {
+    dispatcher_->dispatch({pointerEvent(InputEventKind::PointerButtonPress, 80, 80)});
+    recordedEvents_->clear();
+    removeChild();
+    dispatcher_->dispatch({pointerEvent(InputEventKind::PointerMotion, 90, 90),
+                           pointerEvent(InputEventKind::PointerButtonRelease, 90, 90)});
+    EXPECT_EQ(recordedTypes(),
+              (std::vector<std::string>{"topPointerMove", "topTouchMove", "topPointerUp", "topTouchEnd"}));
+    EXPECT_EQ(recordedEventOfType("topTouchMove").tag, kPanelTag);
+    EXPECT_EQ(recordedEventOfType("topTouchEnd").tag, kPanelTag);
+}
+
+TEST_F(InputEventDispatchConformanceTest, TouchMotionKeepsTheRotatedScaledDownTransformThroughRelease) {
+    auto props = std::make_shared<ViewProps>();
+    props->transform = Transform::RotateZ(static_cast<float>(M_PI_2)) * Transform::Scale(2, 2, 1);
+    mountChildAndTakeFrame(*mountingManager_, makeStyledView(kChildTag, makeRect(50, 50, 100, 100), props));
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {100, 100}, .touchId = 2},
+                           {.kind = InputEventKind::TouchMove, .surfacePoint = {120, 140}, .touchId = 2},
+                           {.kind = InputEventKind::TouchUp, .touchId = 2}});
+    for (const auto* type : {"topPointerMove", "topPointerUp"}) {
+        const auto& event = recordedEventOfType(type);
+        ASSERT_NE(event.pointer, nullptr);
+        EXPECT_NEAR(event.pointer->offsetPoint.x, 70, 0.001);
+        EXPECT_NEAR(event.pointer->offsetPoint.y, 40, 0.001);
+    }
+}
+
+TEST_F(InputEventDispatchConformanceTest, OnlyACompletedTouchFocusesTheField) {
+    react_native_linux::TextInputComponentDescriptor descriptor(facebook::react::ComponentDescriptorParameters{
+        .eventDispatcher = eventDispatcher_, .contextContainer = contextContainer_, .flavor = nullptr});
+    folly::dynamic props = folly::dynamic::object("accessible", true)("width", 200)("height", 40);
+    const auto field = react_native_linux::makeConfiguredShadowNode(
+        descriptor, kChildTag, kSurfaceId, contextContainer_, std::move(props), std::make_shared<const ChildList>());
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{field}));
+    const InputEvent down{.kind = InputEventKind::TouchDown, .surfacePoint = {10, 10}, .touchId = 2};
+    dispatcher_->dispatch({down, {.kind = InputEventKind::TouchCancel}});
+    const auto cancelled = recordedTypes();
+    EXPECT_EQ(std::count(cancelled.begin(), cancelled.end(), "topFocus"), 0);
+    dispatcher_->dispatch({down, {.kind = InputEventKind::TouchUp, .touchId = 2}});
+    EXPECT_EQ(recordedEventOfType("topFocus").tag, kChildTag);
+}
+
+TEST_F(InputEventDispatchConformanceTest, OnlyThePrimaryTouchTogglesASwitch) {
+    react_native_linux::SwitchComponentDescriptor descriptor(facebook::react::ComponentDescriptorParameters{
+        .eventDispatcher = eventDispatcher_, .contextContainer = contextContainer_, .flavor = nullptr});
+    const auto control =
+        react_native_linux::makeConfiguredShadowNode(descriptor, kChildTag, kSurfaceId, contextContainer_,
+                                                     folly::dynamic::object(), std::make_shared<const ChildList>());
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{control}));
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {9, 9}, .touchId = 2},
+                           {.kind = InputEventKind::TouchDown, .surfacePoint = {12, 12}, .touchId = 3},
+                           {.kind = InputEventKind::TouchUp, .touchId = 2},
+                           {.kind = InputEventKind::TouchDown, .surfacePoint = {9, 9}, .touchId = 2},
+                           {.kind = InputEventKind::TouchUp, .touchId = 3},
+                           {.kind = InputEventKind::TouchUp, .touchId = 2}});
+    const auto types = recordedTypes();
+    std::vector<int> pointers;
+    for (const auto& event : *recordedEvents_) {
+        if (event.type == "topPointerUp") {
+            ASSERT_NE(event.pointer, nullptr);
+            pointers.push_back(event.pointer->pointerId);
+            EXPECT_EQ(event.pointer->isPrimary, pointers.size() == 1);
+        }
+    }
+    EXPECT_EQ(pointers, (std::vector<int>{2, 3, 2}));
+    EXPECT_EQ(std::count(types.begin(), types.end(), "topChange"), 1);
+    EXPECT_EQ(std::count(types.begin(), types.end(), "topClick"), 1);
 }
 
 } // namespace

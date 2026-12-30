@@ -6,9 +6,11 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <react/renderer/components/view/PointerEvent.h>
+#include <react/renderer/components/view/TouchEvent.h>
 #include <react/renderer/core/ReactPrimitives.h>
 #include <react/renderer/graphics/Point.h>
 
@@ -29,6 +31,10 @@ enum class InputEventKind : uint8_t {
     PointerButtonPress,
     PointerButtonRelease,
     PointerLeave,
+    TouchDown,
+    TouchMove,
+    TouchUp,
+    TouchCancel,
     KeyPress,
     KeyRelease,
     ImePreedit,
@@ -68,15 +74,16 @@ enum class ScrollAxisKind : uint8_t {
  * `PointerScrollDiscrete`, and unused otherwise; both grow in the direction `contentOffset` grows in, which is
  * content moving up or left.
  *
- * `eventTimeMilliseconds` is the raw timestamp `wl_pointer`/`wl_keyboard` carried, in the compositor's own units.
- * Wayland defines its base as unspecified, so it is meaningful only for relative comparisons within the session —
- * which is what the axis lock uses it for — and the window maps it onto the client clock once per session into
+ * `eventTimeMilliseconds` is the timestamp carried by the pointer, keyboard or touch event, in the compositor's own
+ * units. Wayland defines its base as unspecified, so it is meaningful only for relative comparisons within the session
+ * — which is what the axis lock uses it for — and the window maps it onto the client clock once per session into
  * `eventTime`. `eventTime` is that mapped value; it is absent for a synthetic injected event and for a protocol
  * event that carried no time, and the pointer event falls back to the route time then.
  */
 struct InputEvent {
     InputEventKind kind{InputEventKind::PointerMotion};
     facebook::react::Point surfacePoint{};
+    int touchId{0};
     int button{0};
     std::string key{};
     std::string code{};
@@ -189,8 +196,7 @@ int domButtonOfEvdevCode(uint32_t evdevCode);
 int buttonsMaskOfDomButton(int domButton);
 
 /**
- * The number of events one frame may carry. Motion coalescing is what keeps a 1000 Hz mouse well under it, so
- * reaching the cap means a button or key stream no human produced; the overflow is counted rather than ignored.
+ * Touch up and cancel must still end their contacts when the queue is full.
  */
 constexpr size_t kInputQueueCapacity = 256;
 
@@ -214,6 +220,7 @@ constexpr size_t kInputQueueCapacity = 256;
 class InputQueue final {
 public:
     void push(const InputEvent& event);
+    void pushTouch(InputEvent event);
     std::vector<InputEvent> drain();
     bool isEmpty() const noexcept;
     size_t droppedEventCount() const noexcept;
@@ -221,7 +228,13 @@ public:
 private:
     std::vector<InputEvent> events_;
     size_t droppedEventCount_{0};
+    std::unordered_map<int, int> touchSlots_;
 };
+
+bool isTouchEvent(const InputEvent& event);
+facebook::react::PointerEvent makeTouchPointer(const InputEvent& event, facebook::react::Point offset, bool primary);
+facebook::react::TouchEvent makeTouchEvent(const facebook::react::Touch& changed, facebook::react::Touches contacts,
+                                           bool down);
 
 enum class PointerDispatchType : uint8_t {
     Move,
@@ -249,7 +262,7 @@ struct PointerDispatch {
  *
  * A target with no transform of its own, no scrolled ancestor and no rotated or scaled ancestor is the identity
  * matrix translated to its absolute origin — which is what a caller with only an absolute origin and no matrix at
- * all (the `UIManager::findNodeAtPoint` fallback, the surface root) builds, and it is why
+ * all (the `LayoutableShadowNode::findNodeAtPoint` fallback, the surface root) builds, and it is why
  * `pointerOffsetWithinTarget` needs no separate untransformed code path: an identity matrix inverts to itself.
  */
 struct PointerTargetTransform {
@@ -264,8 +277,7 @@ struct PointerTargetTransform {
 
 /**
  * Where a surface-space press lands inside a target's own local box — this platform's `locationX/Y`, which is the
- * same number as the pointer event's `offsetX/Y` because nothing here ever builds a legacy `Touch` payload (touch
- * is deferred; see *Input* in docs/cpp-toolchain.md).
+ * same number as the pointer event's `offsetX/Y` and the responder touch's offset.
  *
  * It inverts `transform` rather than subtracting its translation, because a rotated or scaled target's local box
  * is not a translated copy of its surface footprint: the centre of a square rotated 90 degrees about its own

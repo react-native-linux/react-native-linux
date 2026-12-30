@@ -1,0 +1,42 @@
+{
+  "name": "gesture-touchscreen",
+  "bundle": "pan-over-pressable.tsx",
+  "ready": "ownership: committed",
+  "frames": 600,
+  "windowFlags": [
+    "--no-decorations",
+    "--inject-key-sequence",
+    "{TouchDown:42 150 140}{TouchCancel}{TouchDown:42 155 140}{TouchUp:42}{TouchDown:42 150 140}{TouchMove:42 180 140}{TouchMove:42 240 140}{TouchUp:42}"
+  ],
+  "steps": ["move 700 300", "await ownership: pan end success=true"],
+  "expect": [
+    "ownership: committed",
+    "ownership: pan begin 1",
+    "ownership: down touch",
+    "ownership: pressIn",
+    "ownership: cancel touch",
+    "ownership: pressOut",
+    "ownership: pan begin 2",
+    "ownership: outline icon down",
+    "ownership: down touch",
+    "ownership: pressIn",
+    "ownership: filled icon mounted",
+    "ownership: up touch x=155",
+    "ownership: press 1",
+    "ownership: pan begin 3",
+    "ownership: down touch",
+    "ownership: pressIn",
+    "ownership: pan source touch=true start=1",
+    "ownership: pressOut",
+    "ownership: pan end success=true count=1",
+    "ownership: up touch x=240"
+  ],
+  "reject": [
+    "ownership: down mouse",
+    "ownership: up mouse",
+    "ownership: press 2",
+    "ownership: pan begin 4",
+    "start=2",
+    "count=2"
+  ]
+}

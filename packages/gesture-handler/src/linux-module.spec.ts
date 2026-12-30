@@ -31,8 +31,11 @@ const anchoredHandlerTag = 8;
 const toastHandlerTag = 9;
 const scrollHandlerTag = 10;
 const siblingHandlerTag = 11;
+const touchPanHandlerTag = 12;
+const touchTapHandlerTag = 13;
 const firstPointerId = 1;
 const secondPointerId = 2;
+const touchType = 0;
 const dragDistance = 50;
 const movesBeforeDetach = 1;
 const rect = { bottom: 100, left: 0, right: 100, top: 0 };
@@ -327,4 +330,44 @@ it("activates a pan after an active Native recognizer is cancelled in the same b
   ]);
 
   expect(statesOf(stateChange)).toStrictEqual([stateBegan, stateActive, stateEnd]);
+});
+
+it("releases a cancelled touch for a tap and a fresh pan with the same identifier", async () => {
+  const target = createElement();
+  const touch = (type: string, point: typeof pressPoint): RoutedPointer => [
+    type,
+    { nativeEvent: { ...point, pointerId: secondPointerId, pointerType: "touch" }, target, timeStamp: 1 },
+  ];
+  const down = touch("pointerdown", pressPoint);
+  const move = touch("pointermove", releasePoint);
+  const pan = await routeToHandler({ element: target, handlerTag: touchPanHandlerTag }, [
+    down,
+    move,
+    touch("pointercancel", releasePoint),
+    down,
+    touch("pointerup", pressPoint),
+    down,
+    move,
+    touch("pointerup", releasePoint),
+  ]);
+
+  expect(statesOf(pan)).toStrictEqual([
+    stateBegan,
+    stateActive,
+    stateCancelled,
+    stateBegan,
+    stateFailed,
+    stateBegan,
+    stateActive,
+    stateEnd,
+  ]);
+  for (const [event] of pan.mock.calls) {
+    expect(propertyOf(propertyOf(event, "nativeEvent"), "pointerType")).toBe(touchType);
+  }
+  const tap = await routeToHandler({ element: target, handlerTag: touchTapHandlerTag, name: "TapGestureHandler" }, [
+    down,
+    touch("pointerup", pressPoint),
+  ]);
+
+  expect(statesOf(tap)).toStrictEqual([stateBegan, stateActive, stateEnd]);
 });

@@ -7,6 +7,7 @@
 #include "TextInputController.h"
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -22,18 +23,10 @@
 
 namespace react_native_linux {
 
-/**
- * The node a pointer event is delivered to, and where inside its own local box the event lands.
- *
- * `offset` is already `pointerOffsetWithinTarget`'s answer — this platform's `locationX/Y` — rather than an
- * absolute origin a caller would have to invert a transform against later. The two travel together because one
- * hit test produces both: an origin looked up separately would come from the shadow tree's `LayoutMetrics`, which
- * is exactly the stale geometry the scene hit test exists to avoid, and it would carry no matrix to invert a
- * rotated or scaled target's offset against either.
- */
+/** The tag and transform must come from the same scene hit, even when the target is animated. */
 struct PointerTarget {
     std::shared_ptr<const facebook::react::ShadowNode> shadowNode;
-    facebook::react::Point offset{};
+    PointerTargetTransform transform{};
 };
 
 /**
@@ -59,15 +52,8 @@ inline PointerTargetTransform transformOfHit(const SceneHit& hit) {
  * Turns a frame's worth of platform input into Fabric events: hit-test, translate, enqueue — and owns the one
  * focused node the keyboard talks to.
  *
- * Hit testing reads the retained scene, not the shadow tree. `RetainedScene::findNodeAtPoint` walks the same nodes
- * the painter walks, with the same composed matrices and the same `overflow: hidden` clips, and honours
- * `pointerEvents` by the same rule `ConcreteViewShadowNode::canBeTouchTarget` applies. It has to: a native-driven
- * animation writes the scene every frame and commits nothing, so `UIManager::findNodeAtPoint` would answer with
- * where a moving node started rather than where it is — upstream's open react-native#51621, which is a bug there
- * because the shadow tree is their only geometry and would be a bug here for the same reason. See *Hit-testing
- * under animation* in docs/cpp-toolchain.md. The scene answers with a tag; the shadow tree is then searched for
- * the node that tag names, because the event emitter lives there and only there. `UIManager::findNodeAtPoint`
- * remains the fallback for a point whose painted node has no shadow node in this surface's committed tree.
+ * Native animation can move a target without a shadow-tree commit (react-native#51621). The scene hit supplies
+ * its tag and transform. Event delivery, fallback hit testing and focus share one shadow-tree revision per batch.
  *
  * Focus is read from the same tree, for the same reason: the focusable set is the pre-order walk of the committed
  * shadow tree filtered by props, and that walk is also where the event emitters that `onFocus` and `onBlur` go
@@ -144,14 +130,24 @@ public:
     bool advanceCaretBlink(double frameMilliseconds);
 
 private:
+    struct Contact {
+        facebook::react::Touch touch{};
+        std::shared_ptr<const facebook::react::TouchEventEmitter> emitter;
+        PointerTargetTransform transform;
+        bool primary;
+        facebook::react::Tag downTag;
+        facebook::react::Tag focusTag;
+    };
+
     std::shared_ptr<const facebook::react::ShadowNode> rootShadowNode() const;
     PointerTarget resolveTarget(const InputEvent& event) const;
     facebook::react::Point absoluteOrigin(const facebook::react::ShadowNode& shadowNode) const;
 
     void dispatchPointerEvent(const InputEvent& event);
-    void dispatchTouch(const InputEvent& event, const PointerTarget& target,
-                       const std::shared_ptr<const facebook::react::TouchEventEmitter>& emitter);
-    void cancelTouch(const InputEvent& event);
+    void dispatchContact(InputEvent event, const PointerTarget& downTarget = {});
+    void cancelTouches();
+    void retargetUnmountedContacts(const std::shared_ptr<const facebook::react::ShadowNode>& root);
+    void finishTouch(const InputEvent& event, const Contact& contact, facebook::react::PointerEvent pointer);
     void dispatchKeyEvent(const InputEvent& event);
     void emitKeyEvent(const InputEvent& event, bool isComposing) const;
     void emitActivation(const InputEvent& event) const;
@@ -205,15 +201,7 @@ private:
      */
     std::shared_ptr<const facebook::react::TouchEventEmitter> hoveredEmitter_;
 
-    /**
-     * The one touch the primary button is, from its press to its release (#578). React's responder system, and so
-     * every `Pressable`, presses only through touch events, which Android sends beside every pointer gesture. A
-     * touch keeps the node it started on as its target until it ends, so its moves and its end go to that node's
-     * emitter, with `touchOrigin_` the surface point of that node's origin for `locationX`/`locationY`.
-     */
-    std::shared_ptr<const facebook::react::TouchEventEmitter> touchEmitter_;
-    facebook::react::Tag touchTarget_{0};
-    facebook::react::Point touchOrigin_{};
+    std::map<int, Contact> contacts_;
 
     /**
      * The field tag and content purpose the last frame told the compositor's text input, so a trace line is

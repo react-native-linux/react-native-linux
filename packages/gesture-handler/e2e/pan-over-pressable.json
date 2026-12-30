@@ -11,7 +11,7 @@
     "wheel up 3",
     "sleep 200",
     "button left press",
-    "await ownership: pressIn",
+    "await ownership: filled icon mounted",
     "sleep 200",
     "button left release",
     "sleep 400",
@@ -33,7 +33,9 @@
   "expect": [
     "ownership: committed",
     "ownership: pan begin 1",
+    "ownership: outline icon down",
     "ownership: pressIn",
+    "ownership: filled icon mounted",
     "ownership: pressOut",
     "ownership: press 1",
     "ownership: pan begin 2",

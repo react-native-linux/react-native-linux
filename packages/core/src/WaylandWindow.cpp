@@ -445,6 +445,12 @@ std::vector<InputEvent> WaylandWindow::takeInputEvents() {
     return seat_->takeEvents();
 }
 
+void WaylandWindow::injectTouch(const InputEvent& event) {
+    if (seat_ != nullptr) {
+        seat_->pushTouch(event);
+    }
+}
+
 TextInputClient* WaylandWindow::textInput() const noexcept { return seat_ == nullptr ? nullptr : seat_->textInput(); }
 
 const WaylandSerialLedger& WaylandWindow::serialLedger() const noexcept { return serialLedger_; }

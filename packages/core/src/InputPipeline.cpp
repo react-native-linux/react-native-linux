@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <linux/input-event-codes.h>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -393,6 +394,10 @@ void appendKeyPress(std::vector<InputEvent>& events, const std::string& key, Inp
 }
 
 void appendToken(std::vector<InputEvent>& events, const std::string& token) {
+    if (token == "TouchCancel") {
+        events.push_back(InputEvent{.kind = InputEventKind::TouchCancel});
+        return;
+    }
     if (token == kDeleteSurroundingToken) {
         events.push_back(InputEvent{.kind = InputEventKind::ImeDeleteSurrounding, .deleteBeforeLength = 1});
         return;
@@ -404,7 +409,19 @@ void appendToken(std::vector<InputEvent>& events, const std::string& token) {
         const std::string name = token.substr(0, payloadSeparator);
         const std::string payload = token.substr(payloadSeparator + 1);
 
-        if (name == kPreeditToken) {
+        if (name == "TouchDown" || name == "TouchMove" || name == "TouchUp") {
+            InputEvent event{.kind = name == "TouchDown"   ? InputEventKind::TouchDown
+                                     : name == "TouchMove" ? InputEventKind::TouchMove
+                                                           : InputEventKind::TouchUp};
+            std::istringstream input(payload);
+            input >> event.touchId;
+            if (event.kind != InputEventKind::TouchUp) {
+                input >> event.surfacePoint.x >> event.surfacePoint.y;
+            }
+            if (input && input.eof()) {
+                events.push_back(event);
+            }
+        } else if (name == kPreeditToken) {
             events.push_back(InputEvent{.kind = InputEventKind::ImePreedit,
                                         .text = payload,
                                         .preeditCursorBegin = static_cast<int32_t>(payload.size()),
@@ -438,7 +455,8 @@ void appendToken(std::vector<InputEvent>& events, const std::string& token) {
  * scroll deltas sum because every one of them is.
  */
 bool coalesceIntoPrevious(InputEvent& previous, const InputEvent& event) {
-    if (event.kind == InputEventKind::PointerMotion && previous.kind == InputEventKind::PointerMotion) {
+    if ((event.kind == InputEventKind::PointerMotion || event.kind == InputEventKind::TouchMove) &&
+        previous.kind == event.kind && previous.touchId == event.touchId) {
         previous = event;
 
         return true;
@@ -469,12 +487,71 @@ bool coalesceIntoPrevious(InputEvent& previous, const InputEvent& event) {
 
 } // namespace
 
+bool isTouchEvent(const InputEvent& event) {
+    return event.kind == InputEventKind::TouchDown || event.kind == InputEventKind::TouchMove ||
+           event.kind == InputEventKind::TouchUp || event.kind == InputEventKind::TouchCancel;
+}
+
+void InputQueue::pushTouch(InputEvent event) {
+    if (event.kind == InputEventKind::TouchCancel) {
+        touchSlots_.clear();
+    } else if (event.kind == InputEventKind::TouchDown) {
+        if (events_.size() >= kInputQueueCapacity) {
+            ++droppedEventCount_;
+            return;
+        }
+        int slot = kMousePointerId + 1;
+        while (std::ranges::any_of(touchSlots_, [slot](const auto& entry) { return entry.second == slot; })) {
+            ++slot;
+        }
+        event.touchId = touchSlots_.emplace(event.touchId, slot).first->second;
+    } else {
+        const auto found = touchSlots_.find(event.touchId);
+        if (found == touchSlots_.end()) {
+            return;
+        }
+        event.touchId = found->second;
+        if (event.kind == InputEventKind::TouchUp) {
+            touchSlots_.erase(found);
+        }
+    }
+    push(event);
+}
+
+facebook::react::PointerEvent makeTouchPointer(const InputEvent& event, facebook::react::Point offset, bool primary) {
+    const bool active = event.kind == InputEventKind::TouchDown || event.kind == InputEventKind::TouchMove;
+    const bool buttonChanged = event.kind == InputEventKind::TouchDown || event.kind == InputEventKind::TouchUp;
+    auto pointer = makePointerEvent(event, offset, buttonChanged ? kPrimaryButton : kNoButton, kNoDetail,
+                                    active ? kPrimaryButtonsBit : kNoButtonsBits);
+    pointer.pointerType = "touch";
+    pointer.pointerId = event.touchId;
+    pointer.isPrimary = primary;
+    return pointer;
+}
+
+facebook::react::TouchEvent makeTouchEvent(const facebook::react::Touch& changed, facebook::react::Touches contacts,
+                                           bool down) {
+    facebook::react::TouchEvent event{};
+    event.changedTouches.insert(changed);
+    if (!down) {
+        contacts.erase(changed);
+    }
+    event.touches = std::move(contacts);
+    for (const auto& contact : event.touches) {
+        if (contact.target == changed.target) {
+            event.targetTouches.insert(contact);
+        }
+    }
+    return event;
+}
+
 void InputQueue::push(const InputEvent& event) {
     if (!events_.empty() && coalesceIntoPrevious(events_.back(), event)) {
         return;
     }
 
-    if (events_.size() >= kInputQueueCapacity) {
+    if (events_.size() >= kInputQueueCapacity && event.kind != InputEventKind::TouchUp &&
+        event.kind != InputEventKind::TouchCancel) {
         ++droppedEventCount_;
 
         return;
@@ -483,8 +560,7 @@ void InputQueue::push(const InputEvent& event) {
     events_.push_back(event);
 }
 
-// The `wl_pointer` axis this platform reads: the header cannot be included here because the Hermes-free test
-// binary links no Wayland, and the seat passes the raw wire value through. 1 is horizontal scroll.
+// The seat passes the raw wl_pointer axis value through. 1 is horizontal scroll.
 constexpr uint32_t kHorizontalScrollAxis = 1;
 
 ScrollAxisKind scrollAxisForPointerAxis(uint32_t waylandAxis, const InputModifiers& modifiers) {
@@ -636,6 +712,10 @@ std::vector<PointerDispatch> PointerRouter::route(const InputEvent& event, faceb
         return {PointerDispatch{.type = PointerDispatchType::Leave,
                                 .event = makePointerEvent(event, targetOffset, kNoButton, kNoDetail, pressedButtons_)}};
 
+    case InputEventKind::TouchDown:
+    case InputEventKind::TouchMove:
+    case InputEventKind::TouchUp:
+    case InputEventKind::TouchCancel:
     case InputEventKind::KeyPress:
     case InputEventKind::KeyRelease:
     case InputEventKind::ImePreedit:
