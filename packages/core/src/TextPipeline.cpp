@@ -88,22 +88,6 @@ constexpr float kCaretWidth = 1.0F;
 constexpr float kEmptyLineHeightRatio = 1.2F;
 constexpr char kSegmentationLocale[] = "en";
 
-class ApplicationFontProvider final : public skia::textlayout::TypefaceFontProvider {
-    sk_sp<SkFontStyleSet> onMatchFamily(const char familyName[]) const override {
-        if (familyName == nullptr) {
-            return nullptr;
-        }
-
-        const std::string_view family{familyName};
-
-        if (family.starts_with(kApplicationFontPrefix)) {
-            return TypefaceFontProvider::onMatchFamily(familyName + kApplicationFontPrefix.size());
-        }
-
-        return family == kBundledFontFamily ? nullptr : TypefaceFontProvider::onMatchFamily(familyName);
-    }
-};
-
 /**
  * `layout` takes a finite width, and React Native expresses "as wide as it wants" as an infinite maximum. A very
  * large finite width produces the same single-line result without feeding an infinity into Skia's arithmetic.
@@ -219,18 +203,21 @@ std::vector<SkString> resolveGenericFamily(const facebook::react::TextAttributes
     return {SkString{attributes.fontFamily}};
 }
 
+SkString applicationFontKey(SkString family) {
+    if (family.equals(kBundledFontFamily) || std::string_view(family.c_str()).starts_with(kApplicationFontPrefix)) {
+        family.prepend(kApplicationFontPrefix);
+    }
+
+    return family;
+}
+
 sk_sp<SkTypeface> matchApplicationTypeface(const SkString& key, const SkFontStyle& style);
 
 std::vector<SkString> resolveNamedFamily(const facebook::react::TextAttributes& attributes,
                                          skia::textlayout::FontCollection& fontCollection) {
     const bool usesBundledFamilyName = attributes.fontFamily == kBundledFontFamily;
     const bool usesReservedPrefix = attributes.fontFamily.starts_with(kApplicationFontPrefix);
-    SkString applicationKey{attributes.fontFamily};
-
-    if (usesBundledFamilyName || usesReservedPrefix) {
-        applicationKey.prepend(kApplicationFontPrefix);
-    }
-
+    const SkString applicationKey = applicationFontKey(SkString{attributes.fontFamily});
     const SkFontStyle requestedStyle = toFontStyle(attributes);
     const sk_sp<SkTypeface> applicationFace = matchApplicationTypeface(applicationKey, requestedStyle);
 
@@ -897,19 +884,21 @@ std::atomic<uint64_t> fontGeneration{0};
  */
 sk_sp<skia::textlayout::TypefaceFontProvider> makeApplicationFontManager(const std::string& fontDirectory) {
     const sk_sp<SkFontMgr> directory = SkFontMgr_New_Custom_Directory(fontDirectory.c_str());
-    const sk_sp<skia::textlayout::TypefaceFontProvider> provider = sk_make_sp<ApplicationFontProvider>();
+    const sk_sp<skia::textlayout::TypefaceFontProvider> provider = sk_make_sp<skia::textlayout::TypefaceFontProvider>();
 
     for (int familyIndex = 0; familyIndex < directory->countFamilies(); ++familyIndex) {
         const sk_sp<SkFontStyleSet> faces = directory->createStyleSet(familyIndex);
 
         for (int faceIndex = 0; faceIndex < faces->count(); ++faceIndex) {
             const sk_sp<SkTypeface> typeface = faces->createTypeface(faceIndex);
+            SkString familyName;
             SkString postScriptName;
 
-            provider->registerTypeface(typeface);
+            typeface->getFamilyName(&familyName);
+            provider->registerTypeface(typeface, applicationFontKey(std::move(familyName)));
 
             if (typeface->getPostScriptName(&postScriptName)) {
-                provider->registerTypeface(typeface, postScriptName);
+                provider->registerTypeface(typeface, applicationFontKey(std::move(postScriptName)));
             }
         }
     }
@@ -959,12 +948,14 @@ bool registerApplicationFont(const std::string& fontFamily, const std::vector<st
     const std::lock_guard<std::mutex> guard(state.mutex);
 
     if (state.applicationFontManager == nullptr) {
-        state.applicationFontManager = sk_make_sp<ApplicationFontProvider>();
+        state.applicationFontManager = sk_make_sp<skia::textlayout::TypefaceFontProvider>();
         state.fontCollection->setDynamicFontManager(state.applicationFontManager);
     }
 
+    const SkString familyKey = applicationFontKey(SkString{fontFamily.c_str()});
+
     for (const sk_sp<SkTypeface>& typeface : typefaces) {
-        state.applicationFontManager->registerTypeface(typeface, SkString(fontFamily.c_str()));
+        state.applicationFontManager->registerTypeface(typeface, familyKey);
     }
 
     state.fontCollection->clearCaches();
@@ -987,7 +978,14 @@ std::vector<std::string> applicationFontFamilies() {
         SkString family;
 
         state.applicationFontManager->getFamilyName(index, &family);
-        families.emplace_back(family.c_str());
+
+        std::string_view familyName(family.c_str());
+
+        if (familyName.starts_with(kApplicationFontPrefix)) {
+            familyName.remove_prefix(kApplicationFontPrefix.size());
+        }
+
+        families.emplace_back(familyName);
     }
 
     return families;
