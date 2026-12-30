@@ -71,7 +71,7 @@ Use the [pinned Bun workspace](package.json), `catalog:` versions, `bun.lock` an
 
 Write the CLI, harness and scripts in strict TypeScript. JavaScript is limited to runtime inputs such as [test bundles](packages/core/test-bundles) and files required by loaders, including the template configs and [commitlint config](commitlint.config.mjs).
 
-Run `bun run validate` before finishing every change and check the output for skipped tools. Follow the [check table](CONTRIBUTING.md#checks) for additional layers. [CI](.github/workflows/ci.yml) separately checks commits, codegen, upstream trees, props and native jobs.
+Once a change is final, run `bun run format:check`, `bun run ts`, `bun run lint` and the tests you added or changed (`bunx --no-install vitest run <spec>`: `bun run test` also holds the coverage gate, which one spec can't meet). CI runs `bun run validate` and the native suites, so don't run those locally first. Run one only to reproduce a CI failure, or for what CI doesn't cover, and then check the output for skipped tools. Follow the [check table](CONTRIBUTING.md#checks) for additional layers. [CI](.github/workflows/ci.yml) separately checks commits, codegen, upstream trees, props and native jobs.
 
 - Use Bun's formatter and type-aware linter. Keep [formatting](.oxfmtrc.json), [lint rules](.oxlintrc.json) and [strict compiler settings](tsconfig.json) in their configs. Enable every lint category and justify exceptions per rule. No ESLint, Prettier or Biome.
 - Use clang-format 18 for C++. The [CMake presets](CMakePresets.json) export compile commands but do not run clang-tidy. A `NOLINT` needs a stated reason and API-level review.
@@ -88,7 +88,7 @@ After opening a PR, review the complete diff and iterate on this instruction:
 
 > Ensure all overengineering is removed, reduce complexity, and use a state-of-the-art solution with the minimal code possible while following all repository standards.
 
-Fix every vital improvement to correctness, simplicity, repository consistency and required test coverage in the same PR. Repeat the review after each revision until no vital improvements remain. Prefer proven upstream and existing repository approaches; keep the declared scope and file-ownership rules. Test each changed result and run `bun run validate` before finishing.
+Fix every vital improvement to correctness, simplicity, repository consistency and required test coverage in the same PR. Repeat the review after each revision until no vital improvements remain. Prefer proven upstream and existing repository approaches; keep the declared scope and file-ownership rules. Test each changed result, then follow the final checks in [Toolchain](#toolchain).
 
 ## Issue Tracking
 
@@ -111,7 +111,7 @@ Use `agent:<model-slug>` with the resolved model ID normalized by the protocol, 
 
 - Base branch is `main`. The session that owns the PR squash-merges it.
 - Open one PR per session.
-- Each issue must name `bun run validate` and the additional layers it requires.
+- Each issue must name the check layers it requires beyond `bun run validate`, which CI runs.
 - `priority:P0` means a milestone or a flagship app ([#24](https://github.com/react-native-linux/react-native-linux/issues/24) or [#634](https://github.com/react-native-linux/react-native-linux/issues/634)) cannot ship without the change.
 
 ### Lanes

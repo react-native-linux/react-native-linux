@@ -7,7 +7,7 @@
 
 <!-- Include commands, environment, results and any gaps. -->
 
-- [ ] I ran `bun run validate` and checked for skipped steps.
+- [ ] `bun run validate` passed in CI and I checked it for skipped steps.
 - [ ] I covered the applicable unit, golden, end-to-end and performance cases.
 - [ ] I reviewed the full diff, including intentional golden changes, and updated affected docs.
 
