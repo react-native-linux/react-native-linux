@@ -26,6 +26,13 @@ react-native-linux is a GPU-first out-of-tree React Native platform for desktop 
 - Library support lives in [Expo](packages/expo/README.md), [Gesture Handler](packages/gesture-handler/README.md),
   [Reanimated](packages/reanimated/README.md) and [Enriched Markdown](packages/enriched-markdown/README.md).
 
+## Library Ports
+
+- Follow the [Linux port guide](docs/ecosystem/linux-support-contract.md).
+- A library listed in the [ecosystem matrix](packages/cli/src/ecosystem-matrix.ts) may be added as a
+  test-only dev dependency pinned to the exact version used by the flagship. Any other new dependency
+  requires the maintainer's agreement.
+
 ## Reference Implementations
 
 Never design platform plumbing from scratch without first checking how the maintained desktop platforms did it:
