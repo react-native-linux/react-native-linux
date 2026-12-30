@@ -92,7 +92,9 @@ by hand. Give every entry one classification.
 Grouped inventory entries apply every listed member to every listed owner. Run `bun run library-coverage:check`
 to compare the [inventory](../library-coverage.json) with Codegen props, events, commands, native methods
 and native events, plus op-sqlite's named JSI types and direct calls.
-The check misses signature-only changes, undeclared or dynamic bindings, and behavioral changes.
+Each `implemented` entry must name a test containing the final identifier of each member, or the component name
+for a component entry. Runtime tests establish behavior, and source review covers signature-only changes and
+undeclared or dynamic bindings.
 
 ## Proof
 
