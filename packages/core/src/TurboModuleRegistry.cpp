@@ -569,7 +569,9 @@ public:
 
 private:
     void updateDirection(auto setter, bool value) {
-        [[maybe_unused]] const bool previous = i18nModel_->isRightToLeft();
+#ifdef RNL_ENABLE_UNISTYLES
+        const bool previous = i18nModel_->isRightToLeft();
+#endif
         std::invoke(setter, *i18nModel_, value);
 #ifdef RNL_ENABLE_UNISTYLES
         if (auto host = unistyles_.lock(); host && previous != i18nModel_->isRightToLeft()) {

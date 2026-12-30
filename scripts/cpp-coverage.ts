@@ -101,7 +101,6 @@ const scopedSourcePaths: readonly string[] = [
   "packages/core/src/TextTransform.cpp",
   "packages/core/src/ThermalSampler.cpp",
   "packages/core/src/ToplevelState.cpp",
-  "packages/core/src/unistyles/NativePlatform.cpp",
   "packages/core/src/unistyles/NativePlatform.h",
   "packages/core/src/GpuResourceInvalidation.cpp",
   "packages/core/src/I18n.cpp",

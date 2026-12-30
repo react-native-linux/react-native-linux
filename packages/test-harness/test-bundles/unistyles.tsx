@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { AppRegistry, type LayoutRectangle, Pressable, Text, View } from "react-native";
 import { StyleSheet, UnistylesRuntime, useUnistyles } from "react-native-unistyles";
 
@@ -50,6 +50,28 @@ const toggleTheme = (): void => {
   }
 };
 
+const Board = memo(function Board(): React.JSX.Element {
+  const renders = useRef(0);
+  useEffect(() => {
+    renders.current += 1;
+    console.log(`unistyles: board render ${renders.current}`);
+  });
+
+  return (
+    <View style={styles.puzzle(240)}>
+      <View style={styles.grid}>
+        {[8, 2, 6, 3, 5, 7, 4, 9, 1].map((digit) => (
+          <View key={digit} style={styles.cell}>
+            <Text style={styles.digit}>{digit}</Text>
+          </View>
+        ))}
+      </View>
+      <Text style={styles.title}>Daily puzzle</Text>
+      <Text style={styles.detail}>Medium · 36 clues</Text>
+    </View>
+  );
+});
+
 const Puzzle = (): React.JSX.Element => {
   const { theme, rt } = useUnistyles();
   const { screen, breakpoint, themeName } = rt;
@@ -68,17 +90,7 @@ const Puzzle = (): React.JSX.Element => {
   return (
     <View style={styles.screen}>
       <View style={styles.stack}>
-        <View style={styles.puzzle(240)}>
-          <View style={styles.grid}>
-            {[8, 2, 6, 3, 5, 7, 4, 9, 1].map((digit) => (
-              <View key={digit} style={styles.cell}>
-                <Text style={styles.digit}>{digit}</Text>
-              </View>
-            ))}
-          </View>
-          <Text style={styles.title}>Daily puzzle</Text>
-          <Text style={styles.detail}>Medium · 36 clues</Text>
-        </View>
+        <Board />
         <Pressable
           accessibilityRole="button"
           onLayout={({ nativeEvent }) => setButton(nativeEvent.layout)}

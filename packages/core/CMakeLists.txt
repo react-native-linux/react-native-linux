@@ -1671,7 +1671,7 @@ if(RNL_UNISTYLES_ROOT)
     set(RNL_UNISTYLES_CXX "${RNL_UNISTYLES_ROOT}/cxx")
     set(RNL_UNISTYLES_SHARED "${RNL_UNISTYLES_ROOT}/nitrogen/generated/shared/c++")
     file(GLOB RNL_UNISTYLES_SOURCES CONFIGURE_DEPENDS "${RNL_UNISTYLES_CXX}/*/*.cpp" "${RNL_UNISTYLES_SHARED}/*.cpp")
-    add_library(rnl_unistyles OBJECT ${RNL_UNISTYLES_SOURCES} src/unistyles/NativePlatform.cpp src/unistyles/Unistyles.cpp)
+    add_library(rnl_unistyles OBJECT ${RNL_UNISTYLES_SOURCES} src/unistyles/Unistyles.cpp)
     target_include_directories(rnl_unistyles PRIVATE src/unistyles src "${RNL_UNISTYLES_SHARED}"
         "${RNL_UNISTYLES_CXX}/common" "${RNL_UNISTYLES_CXX}/converters" "${RNL_UNISTYLES_CXX}/core"
         "${RNL_UNISTYLES_CXX}/hybridObjects" "${RNL_UNISTYLES_CXX}/parser" "${RNL_UNISTYLES_CXX}/shadowTree")

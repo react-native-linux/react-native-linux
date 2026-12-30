@@ -62,7 +62,14 @@ public:
 
     void setImmersiveMode(bool) override {}
 
-    Snapshot getMiniRuntime() override;
+    Snapshot getMiniRuntime() override {
+        const auto metrics = dimensions_->metrics();
+        const bool landscape = metrics.width > metrics.height;
+        return Snapshot(getColorScheme(), unistyles::Dimensions(metrics.width, metrics.height),
+                        getContentSizeCategory(), getInsets(), metrics.scale, metrics.fontScale,
+                        getPrefersRtlDirection(), getStatusBarDimensions(), getNavigationBarDimensions(), !landscape,
+                        landscape);
+    }
 
     void registerPlatformListener(const PlatformListener& listener) override { platformListener_ = listener; }
 
@@ -80,7 +87,13 @@ public:
     void directionChanged() { notify({RTL}); }
 
 private:
-    void notify(const std::vector<unistyles::UnistyleDependency>& dependencies);
+    void notify(const std::vector<unistyles::UnistyleDependency>& dependencies) {
+        const std::scoped_lock lock(notificationMutex_);
+        if (platformListener_) {
+            platformListener_(dependencies, getMiniRuntime());
+        }
+    }
+
     const std::shared_ptr<DimensionsSource> dimensions_;
     const std::shared_ptr<AppearanceModel> appearance_;
     const std::shared_ptr<I18nModel> direction_;

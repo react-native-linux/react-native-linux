@@ -30,7 +30,7 @@ const registry = nitro.createHybridObject('UnistylesShadowRegistry');
 styles.jsMethods = {processColor: color => color, parseBoxShadowString: () => []};
 styles.init({trackDependencies: true});
 styles.configure({
-  themes: {day: {height: 40, opacity: 0.25}, night: {height: 80, opacity: 0.75}},
+  themes: {day: {height: 40}, night: {height: 80}},
   settings: {initialTheme: 'day'},
 });
 const panel = styles.create(panelStyles).panel;
@@ -59,7 +59,6 @@ globalThis.checkRegistry = () => {
   }
   if (!registry.takeCommittedInstanceHandles().includes(globalThis.handle)) throw new Error('Missing panel handle');
   if (registry.takeCommittedInstanceHandles().length !== 0) throw new Error('Handles were not drained');
-  registry.refreshReactNodes([view], true);
   const nodes = [view, fabric.createNode(4, 'View', 1, {}, {stateNode: {}})];
   const skipped = registry.refreshReactNodes(nodes, false);
   if (skipped.length !== 1 || skipped[0] !== 1) throw new Error('Expected only the unmounted node to be skipped');
@@ -131,16 +130,15 @@ TEST_F(UnistylesStressTest, ForcedDirectionUpdatesAMountedStyleThatOnlyReadsRtl)
         EXPECT_EQ(panel.layoutMetrics.frame.size.height, rtl ? 80.0F : 40.0F);
         EXPECT_EQ(panel.opacity, rtl ? 0.75F : 0.25F);
     }
-    host_.i18n().allowRightToLeft(true);
 }
 
 TEST_F(UnistylesStressTest, ResizingDuringThemeCommitsLeavesTheMountedViewAtTheFinalShadowRevision) {
-    loadPanel("theme => ({panel: {height: theme.height, opacity: theme.opacity}})");
+    loadPanel("(theme, rt) => ({panel: {height: theme.height, opacity: rt.screen.width / 512}})");
     ASSERT_TRUE(host_.runUntilQuiescent(std::chrono::seconds(5)));
     ASSERT_FALSE(host_.hasReportedFatalError());
     const auto initial = fabric_.visualTreeNodes();
     ASSERT_TRUE(initial.contains(kPanelTag));
-    ASSERT_EQ(initial.at(kPanelTag).opacity, 0.25F);
+    ASSERT_EQ(initial.at(kPanelTag).opacity, kInitialSize.width / 512);
 
     // setTheme queues the stylesheet commit on JS. Resize on the frame thread without waiting for that commit.
     for (int step = 1; step <= kThemeChanges; ++step) {
@@ -169,7 +167,7 @@ TEST_F(UnistylesStressTest, ResizingDuringThemeCommitsLeavesTheMountedViewAtTheF
     const facebook::react::Rect expected{.size = {.width = kInitialSize.width + kThemeChanges, .height = 80}};
     ASSERT_EQ(committed.tag, kPanelTag);
     EXPECT_EQ(committed.frame, expected);
-    EXPECT_EQ(committed.opacity, 0.75F);
+    EXPECT_EQ(committed.opacity, expected.size.width / 512);
 
     const auto mounted = fabric_.visualTreeNodes();
     ASSERT_TRUE(mounted.contains(kPanelTag));
