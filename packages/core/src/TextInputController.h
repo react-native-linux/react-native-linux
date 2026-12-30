@@ -110,7 +110,7 @@ public:
     void handleScroll(const InputEvent& event);
 
     /**
-     * Reconcile with React at the end of the frame, then publish after the input dispatcher updates IME focus.
+     * Reconcile with React after the frame's input. Publish once after both command batches.
      */
     void reconcileFields();
     void publishFields();
