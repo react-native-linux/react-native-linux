@@ -43,11 +43,17 @@ public:
     mutable std::function<void()> beforePush{[] {}};
 };
 
+class CommandIgnoringMountingManager : public facebook::react::IMountingManager {
+public:
+    void dispatchCommand(const facebook::react::ShadowView& /*shadowView*/, const std::string& /*commandName*/,
+                         const folly::dynamic& /*args*/) override {}
+};
+
 /**
  * Holds the first transaction between its pull and its application until a second one has been applied, or, once
  * the newer revision is committed, for `kHoldBudget` when the delegate rightly keeps the second one waiting.
  */
-class HoldingMountingManager final : public facebook::react::IMountingManager {
+class HoldingMountingManager final : public CommandIgnoringMountingManager {
 public:
     explicit HoldingMountingManager(std::shared_ptr<LinuxMountingManager> mountingManager)
         : mountingManager_(std::move(mountingManager)) {}
@@ -68,9 +74,6 @@ public:
         }
     }
 
-    void dispatchCommand(const facebook::react::ShadowView& /*shadowView*/, const std::string& /*commandName*/,
-                         const folly::dynamic& /*args*/) override {}
-
     std::latch firstPulled{1};
     std::latch newerCommitted{1};
 
@@ -83,12 +86,9 @@ private:
 };
 
 /** Runs `duringMount` where the platform applies a transaction, as an event listener does. */
-class InterruptedMountingManager final : public facebook::react::IMountingManager {
+class InterruptedMountingManager final : public CommandIgnoringMountingManager {
 public:
     void executeMount(SurfaceId /*surfaceId*/, MountingTransaction&& /*transaction*/) override { duringMount(); }
-
-    void dispatchCommand(const facebook::react::ShadowView& /*shadowView*/, const std::string& /*commandName*/,
-                         const folly::dynamic& /*args*/) override {}
 
     std::function<void()> duringMount;
 };
