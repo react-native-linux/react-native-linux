@@ -150,10 +150,23 @@ const readRawNitroMembers = (directory: string): string[] =>
       const [, owner] = /\bpublic\s+Hybrid(?<owner>\w+)Spec\b/u.exec(source) ?? [];
       const calls = source.matchAll(/\bregisterRawHybridMethod\s*\(\s*(?:"(?<method>\w+)"\s*,)?/gu);
       return Array.from(calls, ([, method]) => {
-        assert.ok(owner && method, `${file}: unsupported raw Nitro registration`);
+        assert.ok(nonemptyText(owner) && nonemptyText(method), `${file}: unsupported raw Nitro registration`);
         return `${owner}.method.${method}`;
       });
     });
+
+const readLibraryMembers = (packageRoot: string, packageName: string): string[] => {
+  if (packageName === "@op-engineering/op-sqlite") {
+    const file = path.join(packageRoot, "src/types.ts");
+    return [...sqliteTypeMembers(readTypes(file)), ...sqliteDirectCalls(path.join(packageRoot, "src"))];
+  }
+  return packageName === "react-native-unistyles"
+    ? [
+        ...readNitroMembers(path.join(packageRoot, "nitrogen/generated/shared/c++")),
+        ...readRawNitroMembers(path.join(packageRoot, "cxx/hybridObjects")),
+      ]
+    : [];
+};
 
 const declaredNames = (repositoryRoot: string, packageName: string, version: string): Set<string> => {
   const expo = packageName.startsWith("expo-");
@@ -168,15 +181,7 @@ const declaredNames = (repositoryRoot: string, packageName: string, version: str
   const members = expo
     ? readExpoMembers(packageRoot, packageName, field(metadata, "types"))
     : readCodegenMembers(packageRoot, manifest);
-  if (packageName === "@op-engineering/op-sqlite") {
-    const file = path.join(packageRoot, "src/types.ts");
-    members.push(...sqliteTypeMembers(readTypes(file)), ...sqliteDirectCalls(path.join(packageRoot, "src")));
-  }
-  if (packageName === "react-native-unistyles") {
-    members.push(...readNitroMembers(path.join(packageRoot, "nitrogen/generated/shared/c++")));
-    members.push(...readRawNitroMembers(path.join(packageRoot, "cxx/hybridObjects")));
-  }
-  return new Set(members);
+  return new Set([...members, ...readLibraryMembers(packageRoot, packageName)]);
 };
 
 const checkNames = (declared: Set<string>, classified: readonly string[]): void => {

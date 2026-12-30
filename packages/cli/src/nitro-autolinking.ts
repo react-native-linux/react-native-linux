@@ -1,4 +1,5 @@
 import type {
+  AutolinkedLibrary,
   AutolinkingDependency,
   AutolinkingRequest,
   AutolinkingVerdict,
@@ -140,18 +141,20 @@ const classifyNitro = (
   return nitroVerdict(dependency, hybrids, details);
 };
 
+const requireRuntime = (linked: readonly AutolinkedLibrary[]): void => {
+  const dependent = linked.find(({ rule }) => rule === "unistyles" || rule === "nitro-hybrids") ?? null;
+
+  if (dependent !== null && !linked.some(({ rule }) => rule === "nitro")) {
+    throw new Error(`${dependent.packageName}: requires react-native-nitro-modules to be linked`);
+  }
+};
+
 const validateNitro = (verdicts: readonly AutolinkingVerdict[]): void => {
   const owners = new Map<string, string>();
   const linked = verdicts.filter((verdict) => verdict.kind === "linked");
-  const runtime = linked.some(({ rule }) => rule === "nitro");
 
-  if (!runtime && linked.some(({ rule }) => rule === "unistyles")) {
-    throw new Error("react-native-unistyles requires react-native-nitro-modules to be linked");
-  }
+  requireRuntime(linked);
   for (const { hybrids, packageName } of linked.filter((verdict) => "hybrids" in verdict)) {
-    if (!runtime) {
-      throw new Error(`${packageName}: Nitro hybrids require react-native-nitro-modules to be linked`);
-    }
     for (const { name } of hybrids) {
       const owner = owners.get(name) ?? null;
 

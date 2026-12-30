@@ -65,7 +65,10 @@ describe("the init template", () => {
     expect(babelConfig).toMatchObject({
       plugins: ["babel-plugin-transform-flow-enums", "react-native-worklets/plugin"],
     });
-    expect(babelConfig).toStrictEqual(readJson(path.join(repositoryRoot, "packages", "test-harness", ".babelrc")));
+    expect(readJson(path.join(repositoryRoot, "packages", "test-harness", ".babelrc"))).toMatchObject({
+      overrides: [{ test: "./test-bundles/unistyles.tsx" }, { plugins: ["react-native-worklets/plugin"] }],
+      plugins: ["babel-plugin-transform-flow-enums"],
+    });
   });
 
   it("pins react-native-worklets to the version core compiles the worklets runtime from", () => {

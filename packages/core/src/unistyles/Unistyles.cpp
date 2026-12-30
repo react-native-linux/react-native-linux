@@ -35,7 +35,8 @@ UnistylesHost::UnistylesHost(const std::shared_ptr<facebook::react::CallInvoker>
     auto runtime = std::make_shared<unistyles::HybridUnistylesRuntime>(platform_, runOnJS, generation_);
     styleSheet_ = std::make_shared<HybridStyleSheet>(runtime);
     HybridObjectRegistry::registerHybridObjectConstructor("UnistylesRuntime", [runtime] { return runtime; });
-    HybridObjectRegistry::registerHybridObjectConstructor("UnistylesStyleSheet", [sheet = styleSheet_] { return sheet; });
+    HybridObjectRegistry::registerHybridObjectConstructor("UnistylesStyleSheet",
+                                                          [sheet = styleSheet_] { return sheet; });
     HybridObjectRegistry::registerHybridObjectConstructor(
         "UnistylesShadowRegistry", [runtime] { return std::make_shared<unistyles::HybridShadowRegistry>(runtime); });
 }
@@ -49,7 +50,9 @@ UnistylesHost::~UnistylesHost() {
 }
 
 void UnistylesHost::dimensionsChanged() { platform_->dimensionsChanged(); }
+
 void UnistylesHost::appearanceChanged() { platform_->appearanceChanged(); }
+
 void UnistylesHost::directionChanged() { platform_->directionChanged(); }
 
 } // namespace react_native_linux

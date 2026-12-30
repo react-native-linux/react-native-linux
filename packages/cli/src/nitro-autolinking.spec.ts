@@ -157,7 +157,9 @@ describe("Nitro package eligibility", () => {
     expect(discover([explicit])).toMatchObject([{ rule: "explicit" }]);
     expect(discover([math], new Set([math.name]))).toMatchObject([{ kind: "opted-out" }]);
   });
+});
 
+describe("Unistyles core rule", () => {
   it("passes the pinned Unistyles root to core unless the app opts out", () => {
     const [, verdict] = discover([unistyles, runtime]);
 
@@ -225,14 +227,14 @@ it("extracts pure virtual methods in declaration order, including callbacks", ()
 
 describe("Nitro registration validation", () => {
   it("rejects Unistyles when the Nitro runtime is absent or opted out", () => {
-    const error = "react-native-unistyles requires react-native-nitro-modules to be linked";
+    const error = "react-native-unistyles: requires react-native-nitro-modules to be linked";
 
     expect(() => discover([unistyles])).toThrow(error);
     expect(() => discover([unistyles, runtime], new Set([name]))).toThrow(error);
   });
 
   it("requires a linked Nitro runtime even when it was explicitly opted out", () => {
-    expect(() => discover([math])).toThrow("hybrid-math: Nitro hybrids require react-native-nitro-modules");
+    expect(() => discover([math])).toThrow("hybrid-math: requires react-native-nitro-modules");
     expect(() => discover([math, runtime], new Set([name]))).toThrow("react-native-nitro-modules");
   });
 

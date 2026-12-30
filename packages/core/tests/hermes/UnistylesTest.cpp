@@ -14,6 +14,15 @@ namespace {
 
 using margelo::nitro::HybridObjectRegistry;
 
+const std::string kInitializeUnistyles = R"JAVASCRIPT(
+const error = globalThis.nativeModuleProxy.NitroModules.install();
+if (error !== undefined) throw new Error(error);
+const runtime = globalThis.NitroModulesProxy.createHybridObject('UnistylesRuntime');
+const sheet = globalThis.NitroModulesProxy.createHybridObject('UnistylesStyleSheet');
+sheet.jsMethods = {processColor: color => color, parseBoxShadowString: () => []};
+sheet.init({trackDependencies: true});
+)JAVASCRIPT";
+
 TEST(UnistylesTest, ResizesAndReloadsWithoutImportingUnistyles) {
     for (int generation = 0; generation < 2; ++generation) {
         ReactHost host;
@@ -35,20 +44,15 @@ TEST(UnistylesTest, ResizesAndReloadsWithoutImportingUnistyles) {
 TEST(UnistylesTest, PreconfigurationChangesApplyAndBreakpointUnitsResetAcrossHosts) {
     for (int generation = 0; generation < 2; ++generation) {
         ReactHost host;
-        host.loadScript(std::make_unique<facebook::react::JSBigStdString>(R"JAVASCRIPT(
-const error = globalThis.nativeModuleProxy.NitroModules.install();
-if (error !== undefined) throw new Error(error);
-const runtime = globalThis.NitroModulesProxy.createHybridObject('UnistylesRuntime');
-const sheet = globalThis.NitroModulesProxy.createHybridObject('UnistylesStyleSheet');
-sheet.jsMethods = {processColor: color => color, parseBoxShadowString: () => []};
-sheet.init({trackDependencies: true});
+        host.loadScript(std::make_unique<facebook::react::JSBigStdString>(kInitializeUnistyles + R"JAVASCRIPT(
 globalThis.configure = points => {
   const breakpoints = {small: 0, large: 600};
   sheet.configure(points ? {settings: {nativeBreakpointsMode: 'points'}, breakpoints} : {breakpoints});
   return [runtime.screen.width, runtime.pixelRatio, runtime.colorScheme, runtime.breakpoint].join('/');
 };
 globalThis.initial = 'ready';
-)JAVASCRIPT"), "UnistylesBreakpoints.js");
+)JAVASCRIPT"),
+                        "UnistylesBreakpoints.js");
         ASSERT_EQ(awaitGlobalString(host, "initial"), "ready");
         host.dimensions()->configure(700, 500, 2);
         host.publishPendingDimensions();
@@ -70,14 +74,8 @@ globalThis.initial = 'ready';
 TEST(UnistylesTest, ForwardsPlatformChangesToFreshHybridObjectsAcrossReload) {
     for (int generation = 0; generation < 2; ++generation) {
         ReactHost host;
-        host.loadScript(std::make_unique<facebook::react::JSBigStdString>(R"JAVASCRIPT(
-const error = globalThis.nativeModuleProxy.NitroModules.install();
-if (error !== undefined) throw new Error(error);
-const runtime = globalThis.NitroModulesProxy.createHybridObject('UnistylesRuntime');
-const sheet = globalThis.NitroModulesProxy.createHybridObject('UnistylesStyleSheet');
+        host.loadScript(std::make_unique<facebook::react::JSBigStdString>(kInitializeUnistyles + R"JAVASCRIPT(
 const shadows = globalThis.NitroModulesProxy.createHybridObject('UnistylesShadowRegistry');
-sheet.jsMethods = {processColor: color => color, parseBoxShadowString: () => []};
-sheet.init({trackDependencies: true});
 sheet.configure({
   themes: {light: {spacing: 4}, dark: {spacing: 8}},
   settings: {initialTheme: 'light'},
@@ -143,7 +141,8 @@ const unsubscribe = sheet.addChangeListener(dependencies => {
   }
 });
 globalThis.initial = 'ready';
-)JAVASCRIPT"), "UnistylesTest.js");
+)JAVASCRIPT"),
+                        "UnistylesTest.js");
         ASSERT_EQ(awaitGlobalString(host, "initial"), "ready");
         host.dimensions()->configure(420, 800, 1);
         host.publishPendingDimensions();
