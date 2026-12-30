@@ -81,9 +81,7 @@ public:
         auto generation = generation_;
         auto copy = std::exchange(owed_, {});
         shared_.latest = {};
-        if (route_ != Readback) {
-            submitting_ = copy;
-        }
+        submitting_ = copy;
         lock.unlock();
         copy(generation);
     }

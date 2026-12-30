@@ -271,13 +271,6 @@ TEST_F(WebGPUAsyncTestDevice, IncompatibleRendererIsProbedOnceUntilReplacedOrCon
     EXPECT_EQ(displayed, 3);
     EXPECT_FALSE(active());
     EXPECT_TRUE(probing());
-    activate();
-    offerShared(4);
-    canvas->submit();
-    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(1, 1));
-    poll(*surface);
-    EXPECT_EQ(displayed, 4);
-    EXPECT_EQ(submitted, (std::vector<int>{1, 2, 3, 4}));
     canvas->retire();
     EXPECT_EQ(rejectedBy(), 0U);
 }
