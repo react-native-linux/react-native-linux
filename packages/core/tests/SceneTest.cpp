@@ -24,7 +24,6 @@
 #include <react/renderer/components/image/ImageEventEmitter.h>
 #include <react/renderer/components/image/ImageProps.h>
 #include <react/renderer/components/image/ImageState.h>
-#include <react/renderer/components/scrollview/ScrollViewProps.h>
 #include <react/renderer/components/scrollview/ScrollViewState.h>
 #include <react/renderer/components/text/ParagraphState.h>
 #include <react/renderer/components/textinput/TextInputState.h>
@@ -766,7 +765,7 @@ TEST(RetainedSceneTest, OverflowHiddenClipsDescendantsToTheRoundedPaddingBox) {
     EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 24, .y = 34}).tag, kSurfaceTag);
 }
 
-TEST(RetainedSceneTest, OverflowHiddenClipsDescendantsToTheSquarePaddingBox) {
+TEST(RetainedSceneTest, OverflowHiddenClipsDescendantsToTheSquareOrCollapsedPaddingBox) {
     RetainedScene scene;
     const std::shared_ptr<ViewProps> clippingProps = propsWithBackground(blue());
 
@@ -779,25 +778,14 @@ TEST(RetainedSceneTest, OverflowHiddenClipsDescendantsToTheSquarePaddingBox) {
 
     EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 27, .y = 37}).tag, 2);
     EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 28, .y = 38}).tag, 3);
-}
 
-TEST(RetainedSceneTest, OverflowHiddenClipsAllDescendantContentWhenBordersConsumeTheView) {
-    RetainedScene scene;
-    const std::shared_ptr<ViewProps> clippingProps = propsWithBackground(blue());
-
-    clippingProps->yogaStyle.setOverflow(yoga::Overflow::Hidden);
-    clippingProps->yogaStyle.setBorder(yoga::Edge::All, yoga::StyleLength::points(30));
-
-    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
-    addChild(scene, kSurfaceTag, makeStyledView(2, makeRect(20, 30, 20, 40), clippingProps));
-    addChild(scene, 2, makePaintedView(3, makeRect(0, 0, 50, 50), red()));
-
+    scene.updateNode(makeStyledView(2, makeRect(20, 30, 8, 12), clippingProps));
     const SceneSnapshot snapshot = scene.snapshot();
 
     ASSERT_EQ(snapshot.size(), 2U);
     ASSERT_EQ(snapshot[1].clips.size(), 1U);
-    expectRect(snapshot[1].clips[0].frame, makeRect(40, 60, 0, 0));
-    EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 30, .y = 50}).tag, 2);
+    expectRect(snapshot[1].clips[0].frame, makeRect(28, 38, 0, 0));
+    EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 24, .y = 34}).tag, 2);
 }
 
 TEST(RetainedSceneTest, AClipCarriesTheTransformOfTheClippingAncestor) {
@@ -1709,29 +1697,20 @@ TEST(RetainedSceneScrollTest, ContentOffsetTranslatesTheChildrenOnBothAxes) {
     expectPrimitive(snapshot[0], makeRect(35, 20, 200, 70), kBlueArgb);
 }
 
-TEST(RetainedSceneScrollTest, AScrollViewClipsItsChildrenWithNoOverflowPropInvolved) {
-    const SceneSnapshot snapshot = sceneWithScrollView(Point{.x = 0, .y = 120}).snapshot();
-
-    ASSERT_EQ(snapshot.size(), 2U);
-    ASSERT_EQ(snapshot[0].clips.size(), 1U);
-    expectRect(snapshot[0].clips.front().frame, scrollViewFrame());
-}
-
-TEST(RetainedSceneScrollTest, ABorderedScrollViewClipsItsChildrenToTheBorderBox) {
-    RetainedScene scene;
-    const auto scrollProps = std::make_shared<facebook::react::ScrollViewProps>();
-    ShadowView scrollView = makeScrollView(2, scrollViewFrame(), Point{}, scrollContentBounds());
+TEST(RetainedSceneScrollTest, AScrollViewClipsItsChildrenToTheBorderBoxWithoutAnOverflowProp) {
+    constexpr Point offset{.x = 0, .y = 120};
+    RetainedScene scene = sceneWithScrollView(offset);
+    const auto scrollProps = std::make_shared<ViewProps>();
+    ShadowView scrollView = makeScrollView(2, scrollViewFrame(), offset, scrollContentBounds());
 
     scrollProps->yogaStyle.setBorder(yoga::Edge::All, yoga::StyleLength::points(8));
     scrollProps->borderColors.all = blue();
     scrollView.props = scrollProps;
-    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
-    addChild(scene, kSurfaceTag, scrollView);
-    addChild(scene, 2, makePaintedView(3, makeRect(0, 0, 200, 150), red()));
+    scene.updateNode(scrollView);
 
     const SceneSnapshot snapshot = scene.snapshot();
 
-    ASSERT_GE(snapshot.size(), 2U);
+    ASSERT_EQ(snapshot.size(), 3U);
     EXPECT_FLOAT_EQ(snapshot[0].borderWidths.left, 8);
     ASSERT_EQ(snapshot[1].clips.size(), 1U);
     expectRect(snapshot[1].clips.front().frame, scrollViewFrame());

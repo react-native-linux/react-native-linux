@@ -1,10 +1,5 @@
-const surfaceId = 1;
 const fabric = globalThis.nativeFabricUIManager;
-
-if (fabric === undefined) {
-  throw new Error('nativeFabricUIManager was not installed');
-}
-
+const surfaceId = 1;
 const instanceHandles = [];
 
 const createView = (props, ...children) => {
