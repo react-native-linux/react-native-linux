@@ -186,7 +186,7 @@ The original dependency order for epic #634, with the current fixture command be
    list margins. At 500 px the fixture checks the compact title and the absence of both sidebar actions.
    After restoring the 1280 px window, it clicks Settings again.
    A separate `native-stack` scenario measures a representative first row. The T3 fixture uses an empty
-   workspace, so it does not exercise a populated list (#907).
+   workspace. [#931](https://github.com/react-native-linux/react-native-linux/issues/931) tracks a populated list.
 8. **The measurement**: against the Electron build (#642), with frame pacing (#20) and the trace surface (#90).
 
 Secondary screens come after the fixture: attachments (#650), webviews (#272), notifications (#274), the image
