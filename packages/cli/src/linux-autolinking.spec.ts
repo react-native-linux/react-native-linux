@@ -178,10 +178,10 @@ describe("discoverLinuxAutolinking, Nitro", () => {
   const moduleFields = { cmakeListsPath: cppLibraryCMakeListsPath, moduleHeaderName: "CppLibraryImpl" };
 
   it.each([
-    [{ ...moduleFields, rule: "cxx-fallback" }, hybridFiles, "missing nitro.json", spec],
-    [{ kind: "expo-module" }, withExpo, "does not list linux", spec],
-    [{ kind: "rejected" }, withJni, "includes <jni.h>", "missing nitro.json"],
-  ])("keeps %j alongside Nitro diagnostics without a manifest", (expected, files, reason, detail) => {
+    [{ ...moduleFields, rule: "cxx-fallback" }, hybridFiles, ["missing nitro.json", spec]],
+    [{ kind: "expo-module" }, withExpo, ["does not list linux", spec]],
+    [{ kind: "rejected" }, withJni, ["includes <jni.h>", "missing nitro.json"]],
+  ])("keeps %j alongside Nitro diagnostics without a manifest", (expected, files, [reason, detail]) => {
     const verdict = discoverOne(cppLibrary, files);
 
     expect(verdict).toMatchObject(expected);
