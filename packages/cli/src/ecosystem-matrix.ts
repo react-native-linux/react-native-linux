@@ -57,7 +57,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "~58.0.3", issue: 165, packageName: "expo-linear-gradient", state: "blocked" },
   { flagshipVersion: "~58.0.10", issue: 156, packageName: "expo-linking", state: "in progress" },
   { flagshipVersion: "~58.0.3", issue: 156, packageName: "expo-localization", state: "blocked" },
-  { flagshipVersion: "~58.0.12", issue: 904, packageName: "expo-router", state: "blocked" },
+  { flagshipVersion: "~58.0.12", issue: 934, packageName: "expo-router", state: "in progress" },
   { flagshipVersion: "~58.0.6", packageName: "expo-screen-capture", state: "shimmed", test: expoDesktopServicesTest },
   {
     flagshipVersion: "~58.0.13",

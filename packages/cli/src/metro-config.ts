@@ -115,6 +115,8 @@ const linuxUpstreamVariantIndex: Readonly<Record<string, "android" | "ios">> = {
 
 const NOT_FOUND = -1;
 const reactNativePackageSegment = `${path.sep}react-native${path.sep}`;
+const nodeModulesSegment = `${path.sep}node_modules${path.sep}`;
+const screensPackageSegment = `${nodeModulesSegment}react-native-screens${path.sep}`;
 const sourceFileExtensionPattern = /\.(?:js|jsx|ts|tsx)$/u;
 
 /**
@@ -158,6 +160,7 @@ interface LinuxResolutionContext<Resolution> {
 /**
  * An upstream pair with no base file cannot resolve at all for `linux`, so the substitution above never sees it: a
  * relative specifier from inside `react-native` that names one is retried as its variant, `<specifier>.<variant>`.
+ * Screens ships several such pairs (#904). Use its Android files only within the same package.
  */
 const baselessVariantSpecifier = (
   moduleName: string,
@@ -169,6 +172,16 @@ const baselessVariantSpecifier = (
   }
 
   const target = path.resolve(path.dirname(originModulePath), moduleName);
+  const packageStart = originModulePath.lastIndexOf(nodeModulesSegment);
+
+  if (
+    originModulePath.startsWith(screensPackageSegment, packageStart) &&
+    target.startsWith(originModulePath.slice(0, packageStart + screensPackageSegment.length)) &&
+    target.lastIndexOf(nodeModulesSegment) === packageStart
+  ) {
+    return `${moduleName}.android`;
+  }
+
   const segmentIndex = target.lastIndexOf(reactNativePackageSegment);
   const variant =
     segmentIndex === NOT_FOUND
@@ -190,7 +203,11 @@ const resolveWithBaselessVariant = <Resolution>(
       throw error;
     }
 
-    return resolve(variantSpecifier);
+    try {
+      return resolve(variantSpecifier);
+    } catch {
+      throw error;
+    }
   }
 };
 

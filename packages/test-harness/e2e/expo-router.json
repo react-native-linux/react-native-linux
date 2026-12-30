@@ -1,0 +1,25 @@
+{
+  "name": "expo-router",
+  "bundle": "expo-router.tsx",
+  "harnessAutolinking": true,
+  "ready": "router: messages",
+  "frames": 600,
+  "steps": [
+    "click 80 88",
+    "await router: details",
+    "click 24 32",
+    "await router: messages",
+    "click 960 694",
+    "await router: saved",
+    "click 320 694",
+    "await router: messages"
+  ],
+  "expect": [
+    "router: native screens false",
+    "router: header",
+    "router: details",
+    "router: messages",
+    "router: saved",
+    "router: messages"
+  ]
+}

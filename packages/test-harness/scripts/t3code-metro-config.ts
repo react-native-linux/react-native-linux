@@ -30,18 +30,6 @@ const desktopProfile: Readonly<Record<string, string>> = {
   "react-native-nitro-modules": path.join(profileDirectory, "react-native-nitro-modules.ts"),
 };
 
-/**
- * T3 Code's react-native-screens fork ships these three as `.ios`/`.android` pairs with no base file, so a linux
- * bundle cannot resolve them at all. The fixture takes the Android variant until #166 decides the screens shim.
- */
-const screensPairsWithoutBase = new Set(["./StackHeaderConfig", "./TabsHost", "./TabsScreen"]);
-const screensPackageSegment = `${path.sep}react-native-screens${path.sep}`;
-
-const androidVariantSpecifier = (moduleName: string, originModulePath: string): string | null =>
-  screensPairsWithoutBase.has(moduleName) && originModulePath.includes(screensPackageSegment)
-    ? `${moduleName}.android`
-    : null;
-
 /** This platform's resolver chain ahead of the application's own resolver, uniwind's in T3 Code. */
 const createResolveRequest = (mobileRoot: string, appResolveRequest: ResolveRequest | null): ResolveRequest => {
   const linux = linuxResolverConfig(mobileRoot);
@@ -61,17 +49,8 @@ const createResolveRequest = (mobileRoot: string, appResolveRequest: ResolveRequ
           : (innerContext, name, innerPlatform) =>
               appResolveRequest({ ...innerContext, resolveRequest: context.resolveRequest }, name, innerPlatform),
     };
-    const variant = androidVariantSpecifier(moduleName, context.originModulePath);
 
-    try {
-      return linux.resolveRequest(throughApplication, moduleName, platform);
-    } catch (error) {
-      if (variant === null) {
-        throw error;
-      }
-
-      return linux.resolveRequest(throughApplication, variant, platform);
-    }
+    return linux.resolveRequest(throughApplication, moduleName, platform);
   };
 };
 

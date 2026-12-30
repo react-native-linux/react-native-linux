@@ -78,11 +78,20 @@ describe("React Navigation native stack", () => {
     }
   });
 
+  it("uses the JavaScript stack of Expo Router only on Linux", () => {
+    const view = "/app/node_modules/expo-router/build/react-navigation/native-stack/views/NativeStackView";
+    const native = `${view}.native.js`;
+
+    expect(resolveLinuxPackageOverlayForResolvedFile(native, "linux")).toBe(`${view}.js`);
+    expect(resolveLinuxPackageOverlayForResolvedFile(native, "android")).toBeNull();
+  });
+
   it.each([
     "@react-navigation/native-stack-extra/views/NativeStackView.native.js",
     "@react-navigation/native-stack/views/CustomNativeStackView.native.tsx",
     "@react-navigation/native-stack/views/NativeStackView.js",
-    "expo-router/build/react-navigation/native-stack/views/NativeStackView.native.js",
+    "expo-router/build/other/native-stack/views/NativeStackView.native.js",
+    "expo-router-extra/build/react-navigation/native-stack/views/NativeStackView.native.js",
   ])("leaves %s alone", (file) => {
     expect(resolveLinuxPackageOverlayForResolvedFile(`/app/node_modules/${file}`, "linux")).toBeNull();
   });
