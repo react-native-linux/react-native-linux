@@ -61,7 +61,7 @@ const fixtureEntries = [
   implemented("NativeFixture", "method.read", "event.onChange"),
 ];
 const fixtureInventory = { [LIBRARY]: contract(fixtureEntries) };
-const pendingRows = [...pendingContracts].map((packageName) => ({ packageName, state: "works" }));
+const pendingRows = pendingContracts.map((packageName) => ({ packageName, state: "works" }));
 const problems = (inventory: unknown): string =>
   checkLibraryCoverage(repositoryRoot, inventory, pendingRows).problems.join("\n");
 
@@ -92,8 +92,8 @@ describe("library coverage", () => {
       "package.json",
       JSON.stringify({ codegenConfig: { ...CODEGEN_CONFIG, jsSrcsDir: "" }, version: VERSION }),
     );
-    writePackage(LIBRARY, "NativeRoot.ts", moduleSpec("read(): string;"));
-    expect(problems({ [LIBRARY]: contract([]) })).toContain("NativeFixture.method.read");
+    writePackage(LIBRARY, "NativeRoot.ts", moduleSpec("readRoot(): string;"));
+    expect(problems({ [LIBRARY]: contract([]) })).toContain("NativeFixture.method.readRoot");
   });
   it("reports exact stale and missing names in one failure", () => {
     write(PROOF, "unrelated");
