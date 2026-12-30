@@ -22,7 +22,7 @@ const styles = StyleSheet.create((theme, rt) => ({
     alignItems: "center",
     backgroundColor: theme.background,
     flex: 1,
-    justifyContent: rt.screen.width > 640 ? "center" : "flex-end",
+    justifyContent: "center",
     paddingBottom: rt.screen.height < 700 ? 12 : 0,
   },
   stack: { gap: rt.screen.height < 700 ? 12 : 20, width: 360 },

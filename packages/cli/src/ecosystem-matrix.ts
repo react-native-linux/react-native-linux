@@ -1,6 +1,7 @@
 /**
  * Suuudokuuu's native dependency ledger (#87). Each M4 change updates its row in the same PR.
- * `flagshipVersion` comes from `packages/app/package.json` (2.18.1) at vitalyiegorov/suuudokuuu@17357d6d9188.
+ * `flagshipVersion` comes from `packages/app/package.json` (2.18.1) at vitalyiegorov/suuudokuuu@17357d6d9188;
+ * `react-native-unistyles` comes from 2.51.1 at 763186a4d.
  * Omit pure JavaScript, web-only and build-time packages. A JavaScript wrapper over a native library is
  * blocked on that library's issue. See docs/research/ecosystem-compatibility.md §1 for the research.
  *
@@ -27,6 +28,7 @@ const scanTest = "packages/test-harness/e2e/document-scanner.json";
 const expoDesktopServicesTest = "packages/expo/e2e/expo-desktop-services.json";
 const expoRouterTest = "packages/test-harness/e2e/expo-router.json";
 const opSQLiteTest = "packages/test-harness/e2e/op-sqlite-reload.json";
+const unistylesTest = "packages/test-harness/e2e/unistyles-dark.json";
 
 const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "^1.49.0", issue: 167, packageName: "lucide-react-native", state: "in progress" },
@@ -291,7 +293,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "2.0.4", packageName: "react-native-document-scanner-plugin", state: "shimmed", test: scanTest },
   { flagshipVersion: "4.7.0", issue: 144, packageName: "react-native-reanimated", state: "blocked" },
   { flagshipVersion: "15.15.5", issue: 167, packageName: "react-native-svg", state: "in progress" },
-  { flagshipVersion: "3.3.0", issue: 162, packageName: "react-native-unistyles", state: "in progress" },
+  { flagshipVersion: "3.8.1", packageName: "react-native-unistyles", state: "works", test: unistylesTest },
   { flagshipVersion: "0.13.0", issue: 135, packageName: "react-native-worklets", state: "blocked" },
 ];
 

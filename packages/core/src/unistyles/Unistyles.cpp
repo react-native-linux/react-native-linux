@@ -7,18 +7,9 @@
 #include <utility>
 
 namespace react_native_linux {
-namespace {
 
 using margelo::nitro::HybridObjectRegistry;
 using unistyles::core::UnistylesRegistry;
-
-void unregisterConstructors() {
-    HybridObjectRegistry::unregisterHybridObjectConstructor("UnistylesRuntime");
-    HybridObjectRegistry::unregisterHybridObjectConstructor("UnistylesStyleSheet");
-    HybridObjectRegistry::unregisterHybridObjectConstructor("UnistylesShadowRegistry");
-}
-
-} // namespace
 
 UnistylesHost::UnistylesHost(const std::shared_ptr<facebook::react::CallInvoker>& invoker,
                              const std::shared_ptr<DimensionsSource>& display,
@@ -30,7 +21,6 @@ UnistylesHost::UnistylesHost(const std::shared_ptr<facebook::react::CallInvoker>
     // A resize can precede the JS import that calls StyleSheet.init().
     registry.createState();
     registry.shouldUsePointsForBreakpoints = false;
-    unregisterConstructors();
     auto runOnJS = [invoker](auto&& callback) { invoker->invokeAsync(std::move(callback)); };
     auto runtime = std::make_shared<unistyles::HybridUnistylesRuntime>(platform_, runOnJS, generation_);
     styleSheet_ = std::make_shared<HybridStyleSheet>(runtime);
@@ -42,11 +32,10 @@ UnistylesHost::UnistylesHost(const std::shared_ptr<facebook::react::CallInvoker>
 }
 
 UnistylesHost::~UnistylesHost() {
-    auto& registry = UnistylesRegistry::get();
-    if (registry.isCurrent(generation_)) {
-        unregisterConstructors();
-    }
-    registry.releaseOwnership(generation_);
+    HybridObjectRegistry::unregisterHybridObjectConstructor("UnistylesRuntime");
+    HybridObjectRegistry::unregisterHybridObjectConstructor("UnistylesStyleSheet");
+    HybridObjectRegistry::unregisterHybridObjectConstructor("UnistylesShadowRegistry");
+    UnistylesRegistry::get().releaseOwnership(generation_);
 }
 
 void UnistylesHost::dimensionsChanged() { platform_->dimensionsChanged(); }
