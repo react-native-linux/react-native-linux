@@ -44,6 +44,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -58,6 +59,8 @@ namespace {
 // The family names of the fonts scripts/vendor-fonts.ts writes into packages/core/fonts, and the family
 // skparagraph itself names as its default. Every text run asks for all of them, in that order.
 constexpr char kBundledFontFamily[] = "Noto Sans";
+// SkParagraph consults its dynamic manager before its asset manager for every family in a run.
+constexpr std::string_view kApplicationFontPrefix = "rnl-app-font:";
 // Noto Sans carries no emoji, so a codepoint outside it needs a second face. Naming that face in the family list
 // rather than leaving it to `FontCollection::defaultEmojiFallback` is what makes it the *vendored* file: the
 // character-fallback path only ever reaches a font manager's `matchFamilyStyleCharacter`, and the asset manager
@@ -200,13 +203,42 @@ std::vector<SkString> resolveGenericFamily(const facebook::react::TextAttributes
     return {SkString{attributes.fontFamily}};
 }
 
-bool isApplicationFontFamily(const std::string& family);
+SkString applicationFontKey(SkString family) {
+    if (family.equals(kBundledFontFamily) || std::string_view(family.c_str()).starts_with(kApplicationFontPrefix)) {
+        family.prepend(kApplicationFontPrefix);
+    }
+
+    return family;
+}
+
+sk_sp<SkTypeface> matchApplicationTypeface(const SkString& key, const SkFontStyle& style);
 
 std::vector<SkString> resolveNamedFamily(const facebook::react::TextAttributes& attributes,
                                          skia::textlayout::FontCollection& fontCollection) {
+    const bool usesBundledFamilyName = attributes.fontFamily == kBundledFontFamily;
+    const bool usesReservedPrefix = attributes.fontFamily.starts_with(kApplicationFontPrefix);
+    const SkString applicationKey = applicationFontKey(SkString{attributes.fontFamily});
+    const SkFontStyle requestedStyle = toFontStyle(attributes);
+    const sk_sp<SkTypeface> applicationFace = matchApplicationTypeface(applicationKey, requestedStyle);
+
+    if (applicationFace != nullptr) {
+        if (usesBundledFamilyName && (attributes.fontWeight.has_value() || attributes.fontStyle.has_value()) &&
+            applicationFace->fontStyle() != requestedStyle) {
+            return {};
+        }
+
+        return {applicationKey};
+    }
+
+    if (usesReservedPrefix) {
+        reportUnresolvedFontFamily(attributes.fontFamily, SkString{kBundledFontFamily});
+
+        return {};
+    }
+
     const ResolvedFaceNames resolved = resolveRequestedFace(attributes, fontCollection);
 
-    if (!isApplicationFontFamily(attributes.fontFamily) && !resolved.family.equals(attributes.fontFamily.c_str()) &&
+    if (!resolved.family.equals(attributes.fontFamily.c_str()) &&
         !resolved.postScriptName.equals(attributes.fontFamily.c_str())) {
         reportUnresolvedFontFamily(attributes.fontFamily, resolved.family);
     }
@@ -601,15 +633,10 @@ TextPipelineState& textPipelineState() {
     return state;
 }
 
-/**
- * Whether an application registered `family`, which `registerApplicationFont` does under a name of the app's choosing
- * that the face's own family and PostScript names need not match: `expo-font` loads Noto Sans Italic as `Brand
- * Italic`. Called under the pipeline's mutex, as every layout is.
- */
-bool isApplicationFontFamily(const std::string& family) {
+sk_sp<SkTypeface> matchApplicationTypeface(const SkString& key, const SkFontStyle& style) {
     const sk_sp<skia::textlayout::TypefaceFontProvider>& provider = textPipelineState().applicationFontManager;
 
-    return provider != nullptr && provider->matchFamily(family.c_str())->count() > 0;
+    return provider == nullptr ? nullptr : provider->matchFamilyStyle(key.c_str(), style);
 }
 
 facebook::react::Rect toRect(const SkRect& rect) {
@@ -863,12 +890,14 @@ sk_sp<skia::textlayout::TypefaceFontProvider> makeApplicationFontManager(const s
 
         for (int faceIndex = 0; faceIndex < faces->count(); ++faceIndex) {
             const sk_sp<SkTypeface> typeface = faces->createTypeface(faceIndex);
+            SkString familyName;
             SkString postScriptName;
 
-            provider->registerTypeface(typeface);
+            typeface->getFamilyName(&familyName);
+            provider->registerTypeface(typeface, applicationFontKey(std::move(familyName)));
 
             if (typeface->getPostScriptName(&postScriptName)) {
-                provider->registerTypeface(typeface, postScriptName);
+                provider->registerTypeface(typeface, applicationFontKey(std::move(postScriptName)));
             }
         }
     }
@@ -922,8 +951,10 @@ bool registerApplicationFont(const std::string& fontFamily, const std::vector<st
         state.fontCollection->setDynamicFontManager(state.applicationFontManager);
     }
 
+    const SkString familyKey = applicationFontKey(SkString{fontFamily.c_str()});
+
     for (const sk_sp<SkTypeface>& typeface : typefaces) {
-        state.applicationFontManager->registerTypeface(typeface, SkString(fontFamily.c_str()));
+        state.applicationFontManager->registerTypeface(typeface, familyKey);
     }
 
     state.fontCollection->clearCaches();
@@ -946,7 +977,14 @@ std::vector<std::string> applicationFontFamilies() {
         SkString family;
 
         state.applicationFontManager->getFamilyName(index, &family);
-        families.emplace_back(family.c_str());
+
+        std::string_view familyName(family.c_str());
+
+        if (familyName.starts_with(kApplicationFontPrefix)) {
+            familyName.remove_prefix(kApplicationFontPrefix.size());
+        }
+
+        families.emplace_back(familyName);
     }
 
     return families;

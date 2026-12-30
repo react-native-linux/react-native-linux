@@ -94,9 +94,8 @@ SceneRoundedBox roundedContentBox(const SceneRoundedBox& borderBox, const facebo
 bool roundedBoxContainsPoint(const SceneRoundedBox& box, facebook::react::Point point);
 
 /**
- * One `overflow: hidden` ancestor: the rounded border box every descendant primitive is clipped to, together with
- * the transform that ancestor was drawn under. The matrix travels with the clip because an ancestor may carry a
- * transform its descendants do not.
+ * One clipping ancestor's rounded box and transform. An `overflow: hidden` view uses its padding box and a
+ * ScrollView uses its border box. The ancestor may carry a transform its descendants do not.
  */
 struct SceneClip {
     facebook::react::Rect frame;

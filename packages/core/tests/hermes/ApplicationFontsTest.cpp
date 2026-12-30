@@ -2,6 +2,8 @@
 #include "ReactHost.h"
 #include "TextGeometry.h"
 #include "TextPipeline.h"
+#include "include/core/SkFont.h"
+#include "include/core/SkTypeface.h"
 
 #include <algorithm>
 #include <atomic>
@@ -13,6 +15,7 @@
 #include <future>
 #include <gtest/gtest.h>
 #include <memory>
+#include <optional>
 #include <string>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -149,6 +152,80 @@ TEST(ApplicationFontsTest, AFaceResolvesByItsPostScriptNameAndAFaceTheDirectoryL
     EXPECT_TRUE(registeredByPostScriptName);
     EXPECT_FALSE(reportedUnregistered("NotoSansHebrew-Regular"));
     EXPECT_TRUE(reportedUnregistered("NotoSansHebrew-Thin"));
+}
+
+TEST(ApplicationFontsTest, EmbeddedNotoSansKeepsTheBundledDefaultFaces) {
+    using facebook::react::FontStyle;
+    using facebook::react::FontWeight;
+
+    const auto shape = [](const std::string& family, std::optional<FontWeight> weight, std::optional<FontStyle> style) {
+        facebook::react::AttributedString attributedString;
+        facebook::react::AttributedString::Fragment fragment;
+
+        fragment.string = "Noto Sans";
+        fragment.textAttributes = facebook::react::TextAttributes::defaultTextAttributes();
+        fragment.textAttributes.fontFamily = family;
+        fragment.textAttributes.fontWeight = weight;
+        fragment.textAttributes.fontStyle = style;
+        attributedString.appendFragment(std::move(fragment));
+
+        const SkFont font =
+            layoutParagraph(attributedString, facebook::react::ParagraphAttributes{}, 200.0F)->getFontAt(0);
+        return sk_ref_sp(font.getTypeface());
+    };
+
+    registerApplicationFonts("");
+    const auto upright = shape("", std::nullopt, std::nullopt);
+    const auto bold = shape("", FontWeight::Bold, std::nullopt);
+    const auto italic = shape("", std::nullopt, FontStyle::Italic);
+    ASSERT_TRUE(upright && bold && italic);
+    EXPECT_EQ(upright->fontStyle(), SkFontStyle::Normal());
+    EXPECT_EQ(bold->fontStyle(), SkFontStyle::Bold());
+    EXPECT_EQ(italic->fontStyle(), SkFontStyle::Italic());
+
+    const std::filesystem::path directory =
+        std::filesystem::temp_directory_path() / ("rnl-application-italic-" + std::to_string(::getpid()));
+    const std::filesystem::path italicFile = directory / "NotoSans-Italic.ttf";
+    std::filesystem::create_directories(directory);
+    std::filesystem::copy_file(std::filesystem::path(RNL_VENDORED_FONT_DIR) / italicFile.filename(), italicFile,
+                               std::filesystem::copy_options::overwrite_existing);
+
+    registerApplicationFonts(directory.string());
+    for (const std::string family : {"", "sans-serif", "system-ui"}) {
+        SCOPED_TRACE(family);
+        EXPECT_EQ(shape(family, std::nullopt, std::nullopt), upright);
+        EXPECT_EQ(shape(family, FontWeight::Bold, std::nullopt), bold);
+        EXPECT_EQ(shape(family, std::nullopt, FontStyle::Italic), italic);
+    }
+
+    const auto embedded = shape("NotoSans-Italic", std::nullopt, std::nullopt);
+    EXPECT_EQ(shape("Noto Sans", std::nullopt, std::nullopt), embedded);
+    EXPECT_EQ(shape("Noto Sans", std::nullopt, FontStyle::Italic), embedded);
+    EXPECT_EQ(shape("Noto Sans", std::nullopt, FontStyle::Normal), upright);
+    EXPECT_EQ(shape("Noto Sans", FontWeight::Bold, std::nullopt), bold);
+    EXPECT_TRUE(registerApplicationFont("App Italic", {italicFile.string()}));
+    const auto expoAlias = shape("App Italic", std::nullopt, std::nullopt);
+
+    for (const std::string fileName : {"NotoSans-Regular.ttf", "NotoSans-Bold.ttf"}) {
+        std::filesystem::copy_file(std::filesystem::path(RNL_VENDORED_FONT_DIR) / fileName, directory / fileName,
+                                   std::filesystem::copy_options::overwrite_existing);
+    }
+
+    registerApplicationFonts(directory.string());
+    const auto embeddedBold = shape("Noto Sans", FontWeight::Bold, std::nullopt);
+    EXPECT_EQ(shape("", FontWeight::Bold, std::nullopt), bold);
+    EXPECT_NE(embeddedBold, bold);
+
+    registerApplicationFonts("");
+    std::filesystem::remove_all(directory);
+
+    ASSERT_TRUE(embedded && expoAlias && embeddedBold);
+    EXPECT_EQ(embeddedBold->fontStyle(), SkFontStyle::Bold());
+    EXPECT_NE(embedded, italic);
+    EXPECT_EQ(embedded->fontStyle(), SkFontStyle::Italic());
+    SkString postScriptName;
+    EXPECT_TRUE(expoAlias->getPostScriptName(&postScriptName));
+    EXPECT_STREQ(postScriptName.c_str(), "NotoSans-Italic");
 }
 
 /**

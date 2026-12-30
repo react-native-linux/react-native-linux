@@ -1102,8 +1102,13 @@ ScenePaintState childPaintState(const SceneNode& node, const ScenePaintState& st
                                .clips = state.clips};
 
     if (node.clipsChildren) {
-        childState.clips.push_back(SceneClip{
-            .frame = geometry.frame, .borderRadii = node.borderMetrics.borderRadii, .matrix = geometry.matrix});
+        const SceneRoundedBox borderBox = roundedBorderBox(geometry.frame, node.borderMetrics.borderRadii);
+        const SceneRoundedBox clipBox = node.scrollContentOffset.has_value()
+                                            ? borderBox
+                                            : roundedContentBox(borderBox, node.borderMetrics.borderWidths);
+
+        childState.clips.push_back(
+            SceneClip{.frame = clipBox.bounds, .borderRadii = clipBox.radii, .matrix = geometry.matrix});
     }
 
     return childState;
