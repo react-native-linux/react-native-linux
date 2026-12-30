@@ -479,7 +479,8 @@ jobs:
           }
           safe_area_context=$(registry_library react-native-safe-area-context 5.11.1 \
             ddf7446e0b7a6c2bc453ab8e87a258338c6126bd61a694fc0fc869ee4460d7a1)
-          svg=$(registry_library react-native-svg 15.16.1 \
+          svg_version=$(jq -er '."react-native-svg".version' docs/library-coverage.json)
+          svg=$(registry_library react-native-svg "$svg_version" \
             6142083abdb5772be857ff2ad196488a032591aeb956750ff9bf0ea52bae77e1)
           screens=$(registry_library react-native-screens 4.30.1 \
             04593f281d706615907e8df114288daa5145c4f5360c4743356dd460e979d23a)
