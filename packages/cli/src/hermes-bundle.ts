@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -30,30 +30,9 @@ const run = (command: string, commandArguments: readonly string[]): void => {
   }
 };
 
-const findCompiler = (reactNative: string, host: string): string | null => {
-  const directory = compilerDirectories[host] ?? null;
-
-  return directory === null
-    ? null
-    : path.join(packageDirectory("hermes-compiler", reactNative), "hermesc", directory, "hermesc");
-};
-
-interface Compilation {
-  readonly compiler: string | null;
-  readonly reactNative: string;
-  readonly bundlePath: string;
-  readonly outputPath: string;
-  readonly sourceMapPath: string;
-}
-
-const compile = ({
-  compiler,
-  reactNative,
-  bundlePath,
-  outputPath,
-  sourceMapPath,
-}: Compilation & { readonly compiler: string }): void => {
-  const compilerSourceMapPath = `${outputPath}.map`;
+const compile = (directory: string, scratch: string, { bundlePath, projectRoot }: HermesBundle): void => {
+  const reactNative = packageDirectory("react-native", projectRoot);
+  const compiler = path.join(packageDirectory("hermes-compiler", reactNative), "hermesc", directory, "hermesc");
 
   run(compiler, [
     "-emit-binary",
@@ -61,54 +40,44 @@ const compile = ({
     "-max-diagnostic-width=80",
     "-output-source-map",
     "-out",
-    outputPath,
+    `${scratch}.tmp`,
     bundlePath,
   ]);
   run(process.execPath, [
     path.join(reactNative, "scripts", "compose-source-maps.js"),
     `${bundlePath}.map`,
-    compilerSourceMapPath,
+    `${scratch}.tmp.map`,
     "-o",
-    sourceMapPath,
+    `${scratch}.map`,
   ]);
-  rmSync(compilerSourceMapPath);
+  rmSync(`${scratch}.tmp.map`);
 };
 
-const keepJavaScript = (host: string, { bundlePath, outputPath, sourceMapPath }: Compilation): void => {
+const keepJavaScript = (host: string, scratch: string, { bundlePath }: HermesBundle): void => {
   process.stderr.write(`hermes-compiler ships no hermesc for ${host}: the bundle stays JavaScript.\n`);
-  copyFileSync(bundlePath, outputPath);
-  copyFileSync(`${bundlePath}.map`, sourceMapPath);
+  copyFileSync(bundlePath, `${scratch}.tmp`);
+  copyFileSync(`${bundlePath}.map`, `${scratch}.map`);
 };
 
 /**
  * Compiles the bundle as React Native's release builds do, with the `hermesc` of the app's own React Native, and writes
- * the source map for what it wrote beside `bundlePath`. The output appears only when it is complete.
+ * the source map for what it wrote beside `bundlePath`. A build that fails leaves no output behind.
  */
-const writeHermesBundle = ({
-  bundlePath,
-  outputPath,
-  projectRoot,
-  host = `${process.platform}-${process.arch}`,
-}: HermesBundle): void => {
-  const reactNative = packageDirectory("react-native", projectRoot);
-  const compiler = findCompiler(reactNative, host);
+const writeHermesBundle = (bundle: HermesBundle): void => {
+  const { bundlePath, outputPath, host = `${process.platform}-${process.arch}` } = bundle;
+  const directory = compilerDirectories[host] ?? null;
   const scratch = path.join(path.dirname(bundlePath), path.basename(outputPath));
-  const compilation = {
-    bundlePath,
-    compiler,
-    outputPath: `${scratch}.tmp`,
-    reactNative,
-    sourceMapPath: `${scratch}.map`,
-  };
 
   rmSync(outputPath, { force: true });
   mkdirSync(path.dirname(outputPath), { recursive: true });
-  if (compiler === null) {
-    keepJavaScript(host, compilation);
+  if (directory === null) {
+    keepJavaScript(host, scratch, bundle);
   } else {
-    compile({ ...compilation, compiler });
+    compile(directory, scratch, bundle);
   }
-  renameSync(compilation.outputPath, outputPath);
+  // A rename would fail where `sourcemaps/` and `build/` are on different file systems.
+  copyFileSync(`${scratch}.tmp`, outputPath);
+  rmSync(`${scratch}.tmp`);
 };
 
 export { writeHermesBundle };

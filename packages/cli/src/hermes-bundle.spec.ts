@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { tmpdir } from "node:os";
@@ -27,6 +27,11 @@ const bundle = (code: string): { readonly bundlePath: string; readonly outputPat
 
 const readText = (filePath: string): string => readFileSync(filePath, "utf8");
 
+const readField = (filePath: string, field: string): unknown => {
+  const value: unknown = JSON.parse(readText(filePath));
+  return typeof value === "object" && value !== null ? Reflect.get(value, field) : null;
+};
+
 afterEach(() => {
   for (const directory of directories.splice(magicStart)) {
     rmSync(directory, { force: true, recursive: true });
@@ -41,7 +46,13 @@ describe("writeHermesBundle", () => {
 
     expect(readFileSync(outputPath).subarray(magicStart, magicBytes).toString("hex")).toBe(bytecodeMagic);
     expect(JSON.parse(readText(map))).toMatchObject({ sources: ["app.tsx"] });
-    expect(existsSync(`${outputPath}.tmp`)).toBe(false);
+    expect(readField(map, "x_hermes_function_offsets")).toBeDefined();
+    expect(readdirSync(path.dirname(bundlePath))).toStrictEqual([
+      "build",
+      "index.linux.bundle.js.map",
+      "packager.js",
+      "packager.js.map",
+    ]);
   });
 
   it("keeps the JavaScript and says why where no compiler ships for the host", () => {
@@ -55,8 +66,10 @@ describe("writeHermesBundle", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("no hermesc for linux-arm64"));
     warn.mockRestore();
   });
+});
 
-  it("stops the build and leaves nothing beside the bundle when the compiler fails", () => {
+describe("writeHermesBundle when the compiler fails", () => {
+  it("stops the build and leaves no output behind", () => {
     const { bundlePath, outputPath } = bundle('print("ready");\n');
 
     writeHermesBundle({ bundlePath, outputPath, projectRoot });
@@ -82,11 +95,6 @@ describe("writeHermesBundle", () => {
     }).toThrow("hermesc failed: spawnSync");
   });
 });
-
-const readField = (filePath: string, field: string): unknown => {
-  const value: unknown = JSON.parse(readText(filePath));
-  return typeof value === "object" && value !== null ? Reflect.get(value, field) : null;
-};
 
 describe("the hermesc an app compiles with", () => {
   it("is the Hermes release that the vendored React Native tag builds into the window", () => {

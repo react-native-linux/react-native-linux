@@ -47,10 +47,16 @@ identity. No shared data is copied automatically.
 config and fonts. Keep `build/assets/app.config` and `build/assets/fonts/` free for that step.
 Run `pnpm pack` after bundling to ship the bundle and its assets together.
 
-The bundle is Hermes bytecode, compiled by the `hermesc` of the app's own React Native, and its source map is in
-`sourcemaps/`, which is not packed. Where `hermes-compiler` ships no `hermesc` (Linux on arm64), the bundle stays
-JavaScript and the step says so. An app made from an older template adopts this by building its bundle as
-[`bundle-linux.mts`](template/bundle-linux.mts) does, with `writeHermesBundle`.
+The bundle is Hermes bytecode, compiled by the `hermesc` of the app's own React Native. Where `hermes-compiler` ships
+no `hermesc` (Linux on arm64), the bundle stays JavaScript and the step says so. An app made from an older template
+adopts this by building its bundle as [`bundle-linux.mts`](template/bundle-linux.mts) does, with `writeHermesBundle`.
+
+The source map is `sourcemaps/index.linux.bundle.js.map`, which is not packed. Keep it with the release, and resolve a
+stack trace from a user with:
+
+```sh
+npx metro-symbolicate sourcemaps/index.linux.bundle.js.map < crash.txt
+```
 
 For Expo Router, import `expo-router/entry` in `index.tsx`, use `babel-preset-expo` and merge the Linux resolver into
 `expo/metro-config`’s `getDefaultConfig(__dirname)`. Run `pnpm bundle:linux` and launch with `--module main`.
