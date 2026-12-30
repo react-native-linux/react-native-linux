@@ -260,6 +260,25 @@ TEST_F(InputDispatcherTest, ChangingEditabilityRefreshesTheImeWithoutMovingFocus
     }
 }
 
+TEST_F(InputDispatcherTest, TheFirstKeyAfterACommitUsesTheNewLengthLimitAndMultilineMode) {
+    const auto field =
+        makeField(kFieldGammaTag, folly::dynamic::object("accessible", true)("text", "abcd")("maxLength", 4));
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{field}));
+    focus(kFieldGammaTag);
+
+    const auto mounted = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
+    const auto props = fieldDescriptor_.cloneProps(
+        PropsParserContext{kSurfaceId, *contextContainer_}, mounted->getProps(),
+        RawProps{folly::dynamic::object("maxLength", 6)("multiline", true)});
+    const auto updated = mounted->clone({.props = props});
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{updated}));
+    sink_.stateCalls.clear();
+    dispatcher_->dispatch({InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter"}});
+    dispatcher_->finishInputFrame();
+
+    EXPECT_EQ(sink_.stateCalls, (std::vector<std::string>{"surrounding abcd\n", "flush"}));
+}
+
 TEST_F(InputDispatcherTest, MakingTheFieldSecureDuringDispatchUpdatesImeBeforePublishingSurroundingText) {
     tabToFieldAndCommitProps(folly::dynamic::object("secureTextEntry", true));
 

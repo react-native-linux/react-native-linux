@@ -94,7 +94,10 @@ TextInputController::TextInputController(std::shared_ptr<facebook::react::UIMana
 
 void TextInputController::TextInputField::adoptShadowNode(const std::shared_ptr<const TextInputShadowNode>& node) {
     shadowNode = node;
-    editor.setSecure(node->getConcreteProps().secureTextEntry);
+    const TextInputProps& props = node->getConcreteProps();
+    editor.setMaximumLength(props.maxLength);
+    editor.setMultiline(props.multiline);
+    editor.setSecure(props.secureTextEntry);
 }
 
 void TextInputController::setMountedFields(const std::vector<std::shared_ptr<const TextInputShadowNode>>& shadowNodes) {
@@ -575,9 +578,6 @@ void TextInputController::reconcile(TextInputField& field) {
 
 void TextInputController::publish(TextInputField& field) {
     const TextInputProps& props = field.shadowNode->getConcreteProps();
-
-    field.editor.setMaximumLength(props.maxLength);
-    field.editor.setMultiline(props.multiline);
 
     const std::string displayed = field.editor.displayText();
     const facebook::react::TextInputState& stateData = field.shadowNode->getStateData();

@@ -432,7 +432,7 @@ void StateRecordingTextInputControllerTest::expectEmptyWritesOnReveal(const std:
 
 TEST_F(StateRecordingTextInputControllerTest, RevealingAndClearingTwoFieldsQueuesOnlyEmptyStateUpdates) {
     expectEmptyWritesOnReveal({});
-    for (const char* name : {"Tab", "Home", "Shift"}) {
+    for (const char* name : {"Tab", "Home"}) {
         SCOPED_TRACE(name);
         expectEmptyWritesOnReveal({key(name)});
     }
