@@ -766,6 +766,7 @@ void clipToDamage(SkCanvas& canvas, const SceneDamage& damage) {
         region.op(pixels, SkRegion::kUnion_Op);
     }
 
+    region.op(localClipBounds.roundOut(), SkRegion::kIntersect_Op);
     if (region.isRect()) {
         canvas.clipRect(SkRect::Make(region.getBounds()), false);
     } else {

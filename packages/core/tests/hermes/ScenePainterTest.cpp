@@ -193,6 +193,24 @@ TEST(ScenePainterTest, BackdropSaturatesWithoutDoublingAlphaOrFadingAtTheWindowE
     EXPECT_EQ(filtered, pixels.getColor(32, 20));
 }
 
+TEST(ScenePainterTest, AFullWidthBackdropBelowTheTitleBarKeepsARectangularDamageClip) {
+    struct ClipCanvas final : SkCanvas {
+        using SkCanvas::SkCanvas;
+        bool usedPath{false};
+
+        void onClipPath(const SkPath& path, SkClipOp operation, ClipEdgeStyle edge) override {
+            usedPath = true;
+            SkCanvas::onClipPath(path, operation, edge);
+        }
+    };
+
+    ClipCanvas canvas(1280, 720);
+    canvas.translate(0, 32);
+    const SceneSnapshot scene{{.frame = {{0, 608}, {1280, 80}}, .backdropSigma = 16}};
+    paintScene(canvas, scene, {{{0, 0}, {1280, 688}}});
+    EXPECT_FALSE(canvas.usedPath);
+}
+
 TEST(ScenePainterTest, PartialBackdropRepaintsMatchFreshFramesAcrossOverlappingBlurs) {
     const auto info = SkImageInfo::MakeN32Premul(96, 48);
     auto reused = SkSurfaces::Raster(info);
