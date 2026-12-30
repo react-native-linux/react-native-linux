@@ -48,6 +48,14 @@ const documentScanner = {
   rule: "document-scanner",
 } as const;
 
+type CoreLibraryRule = "nitro" | "op-sqlite" | "webgpu";
+
+const coreLibraryRules: ReadonlyMap<string, CoreLibraryRule> = new Map([
+  ["@op-engineering/op-sqlite", "op-sqlite"],
+  ["react-native-nitro-modules", "nitro"],
+  ["react-native-webgpu", "webgpu"],
+]);
+
 type AutolinkingVerdict =
   | (Omit<typeof documentScanner, "message"> & VerdictMessage)
   | ({ readonly kind: "linked"; readonly rule: "cxx-fallback" | "explicit" } & LinkedLibrary & VerdictMessage)
@@ -56,7 +64,7 @@ type AutolinkingVerdict =
       readonly moduleHeaderName: null;
       readonly moduleName: null;
       readonly root: string;
-      readonly rule: "nitro" | "op-sqlite";
+      readonly rule: CoreLibraryRule;
     } & VerdictMessage)
   | ({
       readonly hybrids: readonly [NitroHybrid, ...NitroHybrid[]];
@@ -99,4 +107,4 @@ export type {
   NitroHybrid,
 };
 
-export { documentScanner, isRecord };
+export { coreLibraryRules, documentScanner, isRecord };

@@ -217,6 +217,7 @@ add_executable(rnl_core_tests
     VulkanResultPolicyTest.cpp
     WaylandDispatchDiagnosticsTest.cpp
     WaylandSerialLedgerTest.cpp
+    WebGPUReadbackTest.cpp
     WebPropAliasTest.cpp
     WindowControlSequenceTest.cpp
     WindowDecorationsTest.cpp

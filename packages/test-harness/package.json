@@ -47,6 +47,7 @@
     "react-native-screens": "4.28.0",
     "react-native-share": "12.3.1",
     "react-native-unistyles": "3.8.1",
+    "react-native-webgpu": "0.23.0",
     "tinybench": "4.1.0"
   }
 }

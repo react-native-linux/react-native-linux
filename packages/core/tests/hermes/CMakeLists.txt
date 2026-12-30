@@ -190,6 +190,12 @@ if(TARGET NitroModules)
     target_link_libraries(rnl_core_hermes_tests PRIVATE NitroModules)
 endif()
 
+if(RNL_WEBGPU_CPP)
+    target_sources(rnl_core_hermes_tests PRIVATE WebGPUAsyncTest.cpp)
+    set_source_files_properties(WebGPUAsyncTest.cpp PROPERTIES COMPILE_DEFINITIONS RNL_ENABLE_WEBGPU
+        INCLUDE_DIRECTORIES "${RNL_WEBGPU_CPP}/rnwgpu;${RNL_WEBGPU_CPP}/jsi;${dawn_SOURCE_DIR}/include")
+endif()
+
 if(RNL_OP_SQLITE_ROOT)
     target_sources(rnl_core_hermes_tests PRIVATE OpSQLiteModuleTest.cpp)
 endif()

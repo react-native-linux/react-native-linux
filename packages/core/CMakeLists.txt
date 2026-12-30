@@ -1658,6 +1658,43 @@ if(RNL_OP_SQLITE_ROOT)
     target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_OP_SQLITE)
 endif()
 
+if(RNL_WEBGPU_ROOT)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" OR NOT TARGET rnl_skia)
+        message(FATAL_ERROR "react-native-webgpu requires Linux x86_64 with Skia")
+    endif()
+    if(NOT TARGET react_codegen_RNWgpuViewSpec)
+        message(FATAL_ERROR "react-native-webgpu needs codegen for RNWgpuViewSpec. Run scripts/autolink.ts again.")
+    endif()
+
+    set(RNL_WEBGPU_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/patches/react-native-webgpu.patch")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RNL_WEBGPU_ROOT}/package.json" "${RNL_WEBGPU_PATCH}")
+    file(READ "${RNL_WEBGPU_ROOT}/package.json" RNL_WEBGPU_PACKAGE_JSON)
+    string(JSON RNL_WEBGPU_VERSION GET "${RNL_WEBGPU_PACKAGE_JSON}" version)
+    if(NOT RNL_WEBGPU_VERSION STREQUAL "0.23.0")
+        message(FATAL_ERROR "Linux requires react-native-webgpu 0.23.0, found ${RNL_WEBGPU_VERSION}")
+    endif()
+
+    set(RNL_WEBGPU_CPP "${CMAKE_CURRENT_BINARY_DIR}/react-native-webgpu/cpp")
+    file(REMOVE_RECURSE "${RNL_WEBGPU_CPP}")
+    file(COPY "${RNL_WEBGPU_ROOT}/cpp/" DESTINATION "${RNL_WEBGPU_CPP}")
+    execute_process(COMMAND patch --batch --forward --fuzz=0 -p1 -i "${RNL_WEBGPU_PATCH}"
+        WORKING_DIRECTORY "${RNL_WEBGPU_CPP}" COMMAND_ERROR_IS_FATAL ANY)
+
+    FetchContent_Declare(dawn
+        URL https://github.com/google/dawn/releases/download/v20261023.194543/Dawn-1716e88cc9e58398fab5d4473f7f2e858667b677-ubuntu-latest-Release.tar.gz
+        URL_HASH SHA256=bef250fdfbd078ffc22ffc9a756b66b190e2b04121c0f6df216e7905395bc45b)
+    FetchContent_MakeAvailable(dawn)
+
+    file(GLOB_RECURSE RNL_WEBGPU_SOURCES "${RNL_WEBGPU_CPP}/jsi/*.cpp" "${RNL_WEBGPU_CPP}/rnwgpu/*.cpp")
+    target_sources(rnl_react_core PRIVATE ${RNL_WEBGPU_SOURCES} src/WebGPUReadback.cpp src/WebGPUModule.cpp)
+    target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_WEBGPU)
+    target_include_directories(rnl_react_core SYSTEM PRIVATE
+        "${RNL_WEBGPU_CPP}" "${RNL_WEBGPU_CPP}/jsi" "${RNL_WEBGPU_CPP}/rnwgpu"
+        "${RNL_WEBGPU_CPP}/rnwgpu/api" "${RNL_WEBGPU_CPP}/rnwgpu/api/descriptors" "${dawn_SOURCE_DIR}/include")
+    target_link_libraries(rnl_react_core PRIVATE rnl_skia react_codegen_RNWgpuViewSpec
+        "${dawn_SOURCE_DIR}/lib64/libwebgpu_dawn.a" ${CMAKE_DL_LIBS} Threads::Threads rt)
+endif()
+
 # The upstream suites that construct a real Hermes runtime live in their own binary in this configure, because
 # they cannot live in the Hermes-free one. See packages/core/tests/hermes/CMakeLists.txt and
 # docs/cpp-toolchain.md.

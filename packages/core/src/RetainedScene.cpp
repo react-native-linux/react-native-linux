@@ -13,6 +13,9 @@
 #include <react/renderer/attributedstring/AttributedString.h>
 #include <react/renderer/attributedstring/TextAttributes.h>
 #include <react/renderer/components/FBReactNativeSpec/Props.h>
+#ifdef RNL_ENABLE_WEBGPU
+#include <react/renderer/components/RNWgpuViewSpec/Props.h>
+#endif
 #include <react/renderer/components/image/ImageEventEmitter.h>
 #include <react/renderer/components/image/ImageProps.h>
 #include <react/renderer/components/image/ImageState.h>
@@ -57,6 +60,17 @@
 #include <react/utils/ContextContainer.h>
 
 namespace react_native_linux {
+
+#ifdef RNL_ENABLE_WEBGPU
+std::optional<int> webGPUContextId(const facebook::react::ShadowView& shadowView) {
+    if (const auto props = std::dynamic_pointer_cast<const facebook::react::WebGPUViewProps>(shadowView.props)) {
+        return props->contextId;
+    }
+    return std::nullopt;
+}
+
+std::string webGPUCanvasUri(int contextId) { return "rnl-webgpu://" + std::to_string(contextId); }
+#endif
 
 /**
  * What a parent contributes to its children during the snapshot walk: the absolute origin their frames are
@@ -749,6 +763,16 @@ void readImageContent(SceneNode& node, const facebook::react::ShadowView& shadow
                       const RetainedScene::DecodedImageProvider& decodedImages,
                       const RetainedScene::ImageDecodeRequester& requestPlaceholderDecode,
                       std::unordered_set<std::string>& pendingPlaceholderDecodeRequests) {
+#ifdef RNL_ENABLE_WEBGPU
+    if (const std::optional<int> contextId = webGPUContextId(shadowView)) {
+        std::string uri = webGPUCanvasUri(*contextId);
+        if (!node.image || node.image->uri != uri) {
+            node.image = SceneImageContent{.uri = std::move(uri)};
+        }
+        return;
+    }
+#endif
+
     const std::optional<SceneImageContent> previousImage = node.image;
 
     node.image = std::nullopt;

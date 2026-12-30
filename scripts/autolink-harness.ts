@@ -28,6 +28,7 @@ const HARNESS_LIBRARIES = [
   "react-native-safe-area-context",
   "react-native-share",
   "react-native-svg",
+  "react-native-webgpu",
 ];
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
@@ -35,7 +36,8 @@ const harnessRoot = path.join(repositoryRoot, "packages", "test-harness");
 
 const dependencyConfigOf = async (libraryRoot: string): Promise<DependencyConfig> => {
   const configPath = path.join(libraryRoot, "react-native.config.js");
-  if (path.basename(libraryRoot) === "react-native-nitro-modules" || !existsSync(configPath)) {
+  const name = path.basename(libraryRoot);
+  if (name === "react-native-nitro-modules" || name === "react-native-webgpu" || !existsSync(configPath)) {
     return { platforms: {}, root: libraryRoot };
   }
   const module: unknown = await import(pathToFileURL(configPath).href);

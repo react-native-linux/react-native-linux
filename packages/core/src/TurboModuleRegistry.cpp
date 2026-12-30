@@ -39,6 +39,10 @@
 #include "OpSQLiteModule.h"
 #endif
 
+#ifdef RNL_ENABLE_WEBGPU
+#include "WebGPUModule.h"
+#endif
+
 #include <FBReactNativeSpec/FBReactNativeSpecJSI.h>
 #include <ReactCommon/CallInvoker.h>
 #include <ReactCommon/CxxTurboModuleUtils.h>
@@ -1470,6 +1474,11 @@ TurboModuleRegistry::TurboModuleRegistry(
     moduleFactories_.emplace("OPSQLite", [module = opSQLiteModule_]() { return module; });
 #endif
 
+#ifdef RNL_ENABLE_WEBGPU
+    webGPUModule_ = std::make_shared<WebGPUModule>(jsInvoker);
+    moduleFactories_.emplace("WebGPUModule", [module = webGPUModule_]() { return module; });
+#endif
+
     // An autolinked library's C++ TurboModules, registered by the generated rnl_autolinking.cpp (#147), last so that
     // a name this platform already serves keeps ours. The map's keys live for the whole process, so viewing is safe.
     for (const auto& [name, moduleProvider] : facebook::react::globalExportedCxxTurboModuleMap()) {
@@ -1484,6 +1493,9 @@ TurboModuleRegistry::~TurboModuleRegistry() noexcept {
 #endif
 #ifdef RNL_ENABLE_OP_SQLITE
     opSQLiteModule_->invalidate();
+#endif
+#ifdef RNL_ENABLE_WEBGPU
+    webGPUModule_->invalidate();
 #endif
 }
 

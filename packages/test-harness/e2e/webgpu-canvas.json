@@ -1,0 +1,23 @@
+{
+  "name": "webgpu-canvas",
+  "bundle": "webgpu-canvas.tsx",
+  "ready": "webgpu-canvas: drawn",
+  "frames": 300,
+  "harnessAutolinking": true,
+  "devServer": true,
+  "steps": ["click 300 300", "await webgpu-canvas: drawn"],
+  "expect": [
+    "webgpu-canvas: effect 2",
+    "webgpu-canvas: drawn",
+    "webgpu-canvas: reload with device.lost and submitted work pending",
+    "[rnl-reload] reloaded",
+    "webgpu-canvas: effect 2",
+    "webgpu-canvas: drawn"
+  ],
+  "reject": ["webgpu-canvas: FAILED"],
+  "screenshot": {
+    "golden": "webgpu-canvas.png",
+    "crop": { "left": 0, "top": 0, "width": 400, "height": 160 },
+    "maxDifferentPixels": 1
+  }
+}

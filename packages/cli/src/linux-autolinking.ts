@@ -5,7 +5,7 @@ import type {
   NativeBuildDescriptor,
 } from "./linux-autolinking-types.ts";
 import { classifyNitro, validateNitro } from "./nitro-autolinking.ts";
-import { documentScanner, isRecord } from "./linux-autolinking-types.ts";
+import { coreLibraryRules, documentScanner, isRecord } from "./linux-autolinking-types.ts";
 import path from "node:path";
 
 const linuxPlatformName = "linux";
@@ -144,20 +144,19 @@ const classifyBuiltIn = (dependency: AutolinkingDependency): AutolinkingVerdict 
     return documentScanner;
   }
 
-  const nitroRuntime = dependency.name === nitroRuntimeName;
-  if (dependency.name === "@op-engineering/op-sqlite" || nitroRuntime) {
-    return {
-      kind: "linked",
-      message: `${dependency.name}: Linux C++ core root set to ${dependency.root}`,
-      moduleHeaderName: null,
-      moduleName: null,
-      packageName: dependency.name,
-      root: dependency.root,
-      rule: nitroRuntime ? "nitro" : "op-sqlite",
-    };
-  }
+  const rule = coreLibraryRules.get(dependency.name) ?? null;
 
-  return null;
+  return rule === null
+    ? null
+    : {
+        kind: "linked",
+        message: `${dependency.name}: Linux C++ core root set to ${dependency.root}`,
+        moduleHeaderName: null,
+        moduleName: null,
+        packageName: dependency.name,
+        root: dependency.root,
+        rule,
+      };
 };
 
 const classifyByManifest = (request: AutolinkingRequest, dependency: AutolinkingDependency): AutolinkingVerdict => {

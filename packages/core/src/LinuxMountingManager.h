@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <folly/dynamic.h>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -105,9 +106,8 @@ struct MountDiagnostics {
  *
  * Threading contract: executeMount runs on the JS thread, inside the rendering update the `RuntimeScheduler`
  * drains at the end of an event loop tick. takeFrame runs on the platform frame thread, once per frame, and
- * snapshotScene and dumpScene on the thread that owns the process run loop. damageImageSource runs on the image
- * decode thread. The mutex is what makes those pairs safe, and copying the scene out under it is why the frame
- * thread never reads a half-applied transaction.
+ * snapshotScene and dumpScene on the thread that owns the process run loop. Copying the scene under sceneMutex_
+ * keeps the frame thread from reading a half-applied transaction.
  *
  * takeFrame exists because the pair has to be atomic: a transaction landing between a snapshot and a damage take
  * would leave the frame thread with damage it cannot satisfy from the scene it holds, and the region would be
@@ -122,14 +122,14 @@ struct MountDiagnostics {
  * it is for resize. It is also the one write to the scene that no Fabric commit follows. See *Sync props fast
  * path* in docs/cpp-toolchain.md.
  */
-class LinuxMountingManager final : public facebook::react::IMountingManager {
+class LinuxMountingManager final : public facebook::react::IMountingManager,
+                                   public std::enable_shared_from_this<LinuxMountingManager> {
 public:
     void startSurface(facebook::react::SurfaceId surfaceId, facebook::react::Size size);
 
     /**
-     * Damages every node drawing `uri` and hands them its decoded pixels. Called from a decode thread when an
-     * image finishes decoding, which is the one thing that changes the picture without a Fabric mutation behind
-     * it.
+     * Publishes pixels to every node drawing `uri` without a Fabric mutation. The image decoder, Dawn waiter
+     * or presenting runtime calls this without holding sceneMutex_ because this method acquires it.
      */
     void damageImageSource(const std::string& uri, const std::shared_ptr<const DecodedImageFrames>& decoded);
 

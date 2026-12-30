@@ -15,9 +15,13 @@
 
 #include <react/renderer/components/view/ViewProps.h>
 #include <react/renderer/mounting/ShadowViewMutation.h>
+#ifdef RNL_ENABLE_WEBGPU
+#include "WebGPUReadback.h"
+
+#include <iostream>
+#endif
 
 namespace react_native_linux {
-
 namespace {
 
 constexpr std::string_view kSafeAreaProviderComponentName = "RNCSafeAreaProvider";
@@ -41,6 +45,15 @@ std::string supportedAnimatedPropNames() {
 
     return names;
 }
+
+#ifdef RNL_ENABLE_WEBGPU
+void resizeCanvas(const facebook::react::ShadowView& view) {
+    const auto size = view.layoutMetrics.frame.size;
+    if (const auto contextId = webGPUContextId(view); contextId && size.width >= 1 && size.height >= 1) {
+        resizeWebGPUCanvas(*contextId, static_cast<int>(size.width), static_cast<int>(size.height));
+    }
+}
+#endif
 
 } // namespace
 
@@ -305,9 +318,28 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
                                 .emitter = std::static_pointer_cast<const facebook::react::ModalHostViewEventEmitter>(
                                     mutation.newChildShadowView.eventEmitter)});
             }
+#ifdef RNL_ENABLE_WEBGPU
+            if (const auto contextId = webGPUContextId(mutation.newChildShadowView)) {
+                const auto size = mutation.newChildShadowView.layoutMetrics.frame.size;
+                attachWebGPUCanvas(*contextId, static_cast<int>(size.width), static_cast<int>(size.height),
+                                   [weak = weak_from_this(), uri = webGPUCanvasUri(*contextId)](const auto& frames) {
+                                       if (const auto self = weak.lock()) {
+                                           self->damageImageSource(uri, frames);
+                                       }
+                                   });
+            } else if (const auto* name = mutation.newChildShadowView.componentName;
+                       name != nullptr && std::string_view{name} == "WebGPUNativeBufferView") {
+                std::cerr << "[webgpu] NativeBufferView is unsupported on react-native-linux" << std::endl;
+            }
+#endif
             break;
         case facebook::react::ShadowViewMutation::Delete:
             verifyTagIsKnown("Delete", mutation.oldChildShadowView.tag);
+#ifdef RNL_ENABLE_WEBGPU
+            if (const auto contextId = webGPUContextId(mutation.oldChildShadowView)) {
+                detachWebGPUCanvas(*contextId);
+            }
+#endif
             safeAreaProviders_.erase(mutation.oldChildShadowView.tag);
             scene_.deleteNode(mutation.oldChildShadowView.tag);
             std::erase_if(unpaintedOverlays_, [&mutation](const PendingShow& pending) {
@@ -333,6 +365,9 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
             verifyTagIsKnown("Update", mutation.newChildShadowView.tag);
             recordAccessibilityChangeIfAny(mutation.newChildShadowView, accessibilityChangesThisTransaction);
             scene_.updateNode(mutation.newChildShadowView);
+#ifdef RNL_ENABLE_WEBGPU
+            resizeCanvas(mutation.newChildShadowView);
+#endif
             break;
         }
     }

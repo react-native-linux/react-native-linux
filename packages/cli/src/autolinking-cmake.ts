@@ -125,7 +125,7 @@ const libraryLines = (library: AutolinkedLibrary): readonly string[] => {
     return nitroTargetLines(library);
   }
   if ("root" in library) {
-    const variable = library.rule === "nitro" ? "RNL_NITRO_ROOT" : "RNL_OP_SQLITE_ROOT";
+    const variable = `RNL_${library.rule.replaceAll("-", "_").toUpperCase()}_ROOT`;
 
     return ["", `# ${library.packageName}: ${library.rule}`, `set(${variable} "${library.root}")`];
   }
