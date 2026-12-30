@@ -1,0 +1,21 @@
+{
+  "name": "window-touch-close",
+  "bundle": "fabric-view.js",
+  "ready": "fabric-view: committed surface 1",
+  "frames": 600,
+  "windowFlags": [
+    "--force-client-decorations",
+    "--app-id",
+    "org.reactnative.linux.e2e",
+    "--inject-key-sequence",
+    "{TouchDown:17 1250 16}{TouchUp:17}"
+  ],
+  "allowErrors": true,
+  "expectsExitAfter": "the window closed before frame",
+  "steps": ["sleep 1000"],
+  "expect": [
+    "[rnl-decorations] mode=client app-id=org.reactnative.linux.e2e",
+    "[rnl-decorations] close",
+    "the window closed before frame 600 could be captured"
+  ]
+}

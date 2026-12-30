@@ -11,6 +11,8 @@ import { useEffect } from "react";
 const activeOffsetX = 10;
 let presses = 0;
 let panBegins = 0;
+let panEnds = 0;
+let panStarts = 0;
 
 const styles = StyleSheet.create({
   button: { backgroundColor: "#3b82f6", height: 80, width: 200 },
@@ -30,10 +32,13 @@ const pan = Gesture.Pan()
     log(`pan begin ${panBegins}`);
   })
   .onStart((event) => {
+    panStarts += 1;
+    log(`pan source touch=${String(event.pointerType === PointerType.TOUCH)} start=${panStarts}`);
     log(`pan start mouse=${String(event.pointerType === PointerType.MOUSE)}`);
   })
   .onEnd((_event, success) => {
-    log(`pan end success=${String(success)}`);
+    panEnds += 1;
+    log(`pan end success=${String(success)} count=${panEnds}`);
   });
 
 const App = (): React.JSX.Element => {
@@ -44,7 +49,12 @@ const App = (): React.JSX.Element => {
   return (
     <GestureHandlerRootView style={styles.root}>
       <GestureDetector gesture={pan}>
-        <View style={styles.rail}>
+        <View
+          onPointerCancel={(event) => log(`cancel ${event.nativeEvent.pointerType}`)}
+          onPointerDown={(event) => log(`down ${event.nativeEvent.pointerType}`)}
+          onPointerUp={(event) => log(`up ${event.nativeEvent.pointerType} x=${event.nativeEvent.clientX}`)}
+          style={styles.rail}
+        >
           <Pressable
             onPress={() => {
               presses += 1;

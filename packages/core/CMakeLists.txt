@@ -812,6 +812,21 @@ function(rnl_stage_nitro_headers cpp)
     endforeach()
 endfunction()
 
+function(rnl_add_text_input_protocol)
+    set(RNL_PROTOCOL_DIR ${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols)
+    file(MAKE_DIRECTORY ${RNL_PROTOCOL_DIR})
+    set(protocol ${RNL_PROTOCOL_DIR}/text-input-unstable-v3)
+    add_custom_command(
+        OUTPUT ${protocol}-client-protocol.h ${protocol}-protocol.c
+        COMMAND ${RNL_WAYLAND_SCANNER} client-header ${RNL_TEXT_INPUT_XML} ${protocol}-client-protocol.h
+        COMMAND ${RNL_WAYLAND_SCANNER} private-code ${RNL_TEXT_INPUT_XML} ${protocol}-protocol.c
+        DEPENDS ${RNL_TEXT_INPUT_XML}
+        VERBATIM)
+    add_library(rnl_text_input STATIC ${protocol}-protocol.c ${protocol}-client-protocol.h)
+    target_include_directories(rnl_text_input PUBLIC ${RNL_PROTOCOL_DIR})
+    target_link_libraries(rnl_text_input PUBLIC PkgConfig::RNL_WAYLAND_CLIENT)
+endfunction()
+
 # The test configure stops here: everything below links hermesvm, and the reason this build
 # exists at all is that Hermes cannot share a configure with googletest.
 if(RNL_BUILD_TESTS)
@@ -1176,27 +1191,7 @@ elseif(RNL_ENABLE_WINDOW)
     target_include_directories(rnl_xdg_shell PUBLIC ${RNL_PROTOCOL_DIR})
     target_link_libraries(rnl_xdg_shell PUBLIC PkgConfig::RNL_WAYLAND_CLIENT)
 
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/text-input-unstable-v3-client-protocol.h
-        COMMAND ${RNL_WAYLAND_SCANNER} client-header ${RNL_TEXT_INPUT_XML}
-                ${RNL_PROTOCOL_DIR}/text-input-unstable-v3-client-protocol.h
-        DEPENDS ${RNL_TEXT_INPUT_XML}
-        COMMENT "wayland-scanner client-header text-input-unstable-v3"
-        VERBATIM)
-
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/text-input-unstable-v3-protocol.c
-        COMMAND ${RNL_WAYLAND_SCANNER} private-code ${RNL_TEXT_INPUT_XML}
-                ${RNL_PROTOCOL_DIR}/text-input-unstable-v3-protocol.c
-        DEPENDS ${RNL_TEXT_INPUT_XML}
-        COMMENT "wayland-scanner private-code text-input-unstable-v3"
-        VERBATIM)
-
-    add_library(rnl_text_input STATIC
-        ${RNL_PROTOCOL_DIR}/text-input-unstable-v3-protocol.c
-        ${RNL_PROTOCOL_DIR}/text-input-unstable-v3-client-protocol.h)
-    target_include_directories(rnl_text_input PUBLIC ${RNL_PROTOCOL_DIR})
-    target_link_libraries(rnl_text_input PUBLIC PkgConfig::RNL_WAYLAND_CLIENT)
+    rnl_add_text_input_protocol()
 
     add_custom_command(
         OUTPUT ${RNL_PROTOCOL_DIR}/presentation-time-client-protocol.h
