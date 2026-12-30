@@ -85,7 +85,11 @@ const describeLastNames = (names: readonly string[]): string =>
  * Why a run is not a pass, the errors startup reported leading as where it stopped; empty only when the socket came
  * up, the window presented its first frame, the app showed its main screen, and the compositor exited successfully.
  */
-const gradeWindowRun = (run: WindowRun, appName: string, buttonName: string): readonly string[] => {
+const gradeWindowRun = (
+  run: WindowRun,
+  appName = "T3 Code",
+  buttonName = MAIN_SCREEN_BUTTON_NAME,
+): readonly string[] => {
   const startupErrors = findStartupErrors(run.trace);
 
   return [
@@ -114,7 +118,7 @@ const gradeMainScreenRun = (
   goldensDirectory: string,
   screenshotPath: string,
 ): ReturnType<typeof gradeScreenshot> => {
-  const failures = gradeWindowRun(run, "T3 Code", MAIN_SCREEN_BUTTON_NAME);
+  const failures = gradeWindowRun(run);
 
   return failures.length === EMPTY_LENGTH
     ? gradeScreenshot(MAIN_SCREEN_SCREENSHOT, goldensDirectory, screenshotPath)

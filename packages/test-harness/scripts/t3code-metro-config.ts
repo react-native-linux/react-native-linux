@@ -68,8 +68,9 @@ const withLinuxLayer = (
   profile: typeof desktopProfile | null = desktopProfile,
 ): MetroConfig => ({
   ...appConfig,
-  // Off /tmp, as the harness app's own config keeps it.
-  cacheStores: [new FileStore({ root: path.join(repositoryRoot, "build", "metro-cache") })],
+  // Off /tmp, as the harness app's own config keeps it. None without the profile, for an app installed anew each run:
+  // Worklets Bundle Mode writes its files only while transforming, which a cached transform skips.
+  cacheStores: profile === null ? [] : [new FileStore({ root: path.join(repositoryRoot, "build", "metro-cache") })],
   resolver: {
     ...appConfig.resolver,
     nodeModulesPaths: [path.join(mobileRoot, "node_modules"), ...appConfig.resolver.nodeModulesPaths],

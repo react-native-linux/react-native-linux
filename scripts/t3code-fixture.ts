@@ -74,10 +74,10 @@ const fail = (message: string): void => {
 };
 
 const buildBundle = (): boolean => {
-  const bundler = path.join(repositoryRoot, "packages", "test-harness", "scripts", "t3code-bundle.ts");
+  const bundler = path.join(repositoryRoot, "packages", "test-harness", "scripts", "flagship-bundle.ts");
   mkdirSync(path.dirname(bundlePath), { recursive: true });
   const startedAt = Date.now();
-  const build = spawnSync(execPath, [bundler, checkout, bundlePath], {
+  const build = spawnSync(execPath, [bundler, mobileRoot, bundlePath, "t3code"], {
     cwd: mobileRoot,
     env: { ...env, NODE_ENV: "development" },
     stdio: "inherit",
