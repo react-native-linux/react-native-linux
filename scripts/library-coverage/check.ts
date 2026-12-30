@@ -80,16 +80,74 @@ const sqliteDirectCalls = (sourceDirectory: string): string[] =>
       return Array.from(calls, ([, member]) => `OPSQLite.method.${member}`);
     });
 
+const readTypes = (file: string): unknown => typeScriptParser.getAst(readFileSync(file, "utf8"), file);
+
+const expoExportNames = (statement: unknown): unknown[] => {
+  const declaration = field(statement, "declaration");
+  switch (field(declaration, "type")) {
+    case "TSTypeAliasDeclaration": {
+      return [];
+    }
+    case "TSDeclareFunction":
+    case "TSEnumDeclaration": {
+      return [field(field(declaration, "id"), "name")];
+    }
+    case "VariableDeclaration": {
+      return elements(field(declaration, "declarations")).map((item) => field(field(item, "id"), "name"));
+    }
+    case null: {
+      return field(statement, "exportKind") === "type"
+        ? []
+        : elements(field(statement, "specifiers"))
+            .filter((item) => field(item, "exportKind") !== "type")
+            .map((item) => field(field(item, "exported"), "name"));
+    }
+    default: {
+      throw new Error(`unsupported Expo declaration: ${String(field(declaration, "type"))}`);
+    }
+  }
+};
+
+const readExpoMembers = (packageRoot: string, packageName: string, types: unknown): string[] => {
+  assert.ok(nonemptyText(types), "expected an Expo declaration entry");
+  const file = path.join(packageRoot, types);
+  return elements(field(readTypes(file), "body")).flatMap((statement) => {
+    const form = field(statement, "type");
+    if (form === "ImportDeclaration") {
+      return [];
+    }
+    if (form === "ExportAllDeclaration") {
+      const source = field(field(statement, "source"), "value");
+      assert.ok(
+        source === "./Localization.types" && !file.endsWith("Localization.types.d.ts"),
+        `unsupported Expo export * from ${String(source)}`,
+      );
+      return readExpoMembers(path.dirname(file), packageName, "Localization.types.d.ts");
+    }
+    assert.equal(form, "ExportNamedDeclaration", `unsupported Expo declaration: ${String(form)}`);
+    return expoExportNames(statement).map((name) => {
+      assert.ok(nonemptyText(name), "expected a named Expo export");
+      return `${packageName}.export.${name}`;
+    });
+  });
+};
+
 const declaredNames = (repositoryRoot: string, packageName: string, version: string): Set<string> => {
-  const packageRoot = path.join(repositoryRoot, "packages/test-harness/node_modules", packageName);
+  const expo = packageName.startsWith("expo-");
+  const packageRoot = path.join(
+    repositoryRoot,
+    expo ? "packages/expo/node_modules" : "packages/test-harness/node_modules",
+    packageName,
+  );
   const manifest = readFileSync(path.join(packageRoot, "package.json"), "utf8");
-  const installedVersion = field(JSON.parse(manifest), "version");
-  assert.equal(installedVersion, version, `installed version differs from contract version ${version}`);
-  const members = readCodegenMembers(packageRoot, manifest);
+  const metadata: unknown = JSON.parse(manifest);
+  assert.equal(field(metadata, "version"), version, `installed version differs from contract version ${version}`);
+  const members = expo
+    ? readExpoMembers(packageRoot, packageName, field(metadata, "types"))
+    : readCodegenMembers(packageRoot, manifest);
   if (packageName === "@op-engineering/op-sqlite") {
     const file = path.join(packageRoot, "src/types.ts");
-    const types = typeScriptParser.getAst(readFileSync(file, "utf8"), file);
-    members.push(...sqliteTypeMembers(types), ...sqliteDirectCalls(path.join(packageRoot, "src")));
+    members.push(...sqliteTypeMembers(readTypes(file)), ...sqliteDirectCalls(path.join(packageRoot, "src")));
   }
   return new Set(members);
 };

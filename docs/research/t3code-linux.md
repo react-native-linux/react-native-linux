@@ -16,7 +16,7 @@
 1. **The whole app loads at startup.** `index.ts` statically reaches 46 packages with native code. Most Expo
    modules call `requireNativeModule` at import time, and that throws when the module is missing, so one absent
    module stops the bundle before the first frame. The ones built on `requireOptionalNativeModule`, such as
-   `expo-haptics`, import cleanly and throw `UnavailabilityError` at the first call instead. A package therefore
+   `expo-haptics`, can import cleanly and throw `UnavailabilityError` when called without a module. A package therefore
    needs a Linux implementation, or the Linux entry must cut the import or resolve it to a stub. Choosing which is
    the desktop feature profile's job (§2).
 2. **76 rows.** 56 direct packages with native code, 17 transitive ones, and 3 JavaScript packages over a native
@@ -110,7 +110,7 @@ These choices apply to T3 Code. See the [Expo table](../../packages/expo/README.
 
 | Left out | Why | What Linux does instead |
 | --- | --- | --- |
-| `expo-haptics` | no haptics on a desktop | the feedback calls are stubbed: without its native module each one throws `UnavailabilityError` (#156) |
+| `expo-haptics` | no haptics on a desktop | the Expo polyfill supplies `ExpoHaptics` so feedback resolves quietly (#156) |
 | `expo-splash-screen` | no launch screen | the platform's first-frame policy (#156) |
 | `expo-quick-actions` | home-screen shortcuts | nothing |
 | `expo-widgets`, `t3-widget-expiry`, `t3-subscription-widget` | home-screen widgets | nothing |
@@ -214,7 +214,7 @@ transitive package.
 | `expo-constants` | `~58.0.15` | tracked | #156 | 17 files: app config and relay URL; `expoConfig` is the app config the CLI's `embedExpoAppAssets` writes into the application's assets directory, for a bundle file and a bundle Metro serves alike (the `expo-constants` and `expo-constants-dev-server` e2e) |
 | `expo-font` | `~58.0.11` | works | `packages/expo/e2e/expo-font.json` | DM Sans and Material Symbols; `ExpoFontLoader` registers into the application fonts of #70, and the CLI's `embedExpoAppAssets` copies the DM Sans faces the config plugin declares into them (#696) |
 | `expo-linking` | `~58.0.16` | tracked | #156 | deep links at the root; imports over `ExpoLinking`, and `createURL`, which `App.tsx` calls, answers from the embedded app config's `scheme` (the `expo-constants` e2e, from a file and from Metro) |
-| `expo-haptics` | `~58.0.7` | tracked | #156 | 21 files; reports itself unavailable |
+| `expo-haptics` | `~58.0.7` | shimmed | `packages/expo/e2e/expo-desktop-services.json` | 21 files. Feedback resolves without vibration. |
 | `expo-glass-effect` | `58.0.5` | tracked | #156 | chips, toolbar and the floating working control |
 | `expo-splash-screen` | `~58.0.13` | tracked | #156 | root; the platform's first-frame policy |
 | `expo-sharing` | `58.0.22` | works | `packages/expo/e2e/expo-sharing.json` | attachment download over the OpenURI portal's chooser (#744); the e2e runs without a session bus, so it proves the module is wired into the window and rejects, and the hand-off to a portal is proved by `OpenUriPortalTest` against a fake one; incoming shares are read on Android and iOS only, and answer `[]` |

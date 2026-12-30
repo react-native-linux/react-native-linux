@@ -59,12 +59,15 @@
         "expo-file-system",
         "expo-image",
         "expo-font",
+        "expo-haptics",
         "expo-linking",
         "expo-modules-core",
         "expo-network",
         "expo-notifications",
+        "expo-screen-capture",
         "expo-secure-store",
         "expo-sharing",
+        "expo-store-review",
         "whatwg-url-minimum"
       ]
     },

@@ -5,6 +5,8 @@
  */
 declare global {
   var expo: {
+    NativeModule: new () => object;
+    modules: Record<string, unknown>;
     getViewConfig: (moduleName: string, viewName?: string) => null;
   };
 }
