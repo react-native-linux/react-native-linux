@@ -21,10 +21,24 @@ const readDependencyVersions = (filePath: string): Readonly<Record<string, unkno
   };
 };
 
+const readBabelPresets = (directory: string): unknown => {
+  const config = readJson(path.join(directory, ".babelrc"));
+
+  if (typeof config !== "object" || config === null || !("presets" in config)) {
+    throw new TypeError(`${directory}/.babelrc has no presets`);
+  }
+
+  return config.presets;
+};
+
 const templateConfig: unknown = createRequire(import.meta.url)(path.join(templateRoot, "template.config.js"));
 const appDirectory = path.join(templateRoot, "template");
 const harnessRoot = path.join(repositoryRoot, "packages", "test-harness");
 const appVersions = readDependencyVersions(path.join(appDirectory, "package.json"));
+
+it("shares the harness's Babel presets", () => {
+  expect(readBabelPresets(appDirectory)).toStrictEqual(readBabelPresets(harnessRoot));
+});
 
 describe("the init template", () => {
   it("names its placeholder and template directory the way the community CLI reads them", () => {
