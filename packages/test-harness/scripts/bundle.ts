@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { expoRouterTransformOptions } from "@react-native-linux/cli/expo-app-assets.ts";
 import { linuxResolverConfig } from "@react-native-linux/cli/linux-resolver-config.ts";
 import path from "node:path";
+import { withLinuxWorklets } from "@react-native-linux/cli/metro-config.ts";
 import { writeBundleAssets } from "@react-native-linux/cli/bundle-assets.ts";
 
 const COMMAND_ARGUMENTS_START = 2;
@@ -27,6 +28,9 @@ if (path.basename(cwd) === "worklets-bundle-mode") {
   config.projectRoot = cwd;
   config.cacheStores = [];
   createRequire(import.meta.url)("react-native-worklets/bundleMode").getBundleModeMetroConfig(config);
+  if (typeof config.resolver.resolveRequest === "function") {
+    config.resolver.resolveRequest = withLinuxWorklets(config.resolver.resolveRequest);
+  }
 }
 
 const { assets = [] } = await Metro.runBuild(config, {
