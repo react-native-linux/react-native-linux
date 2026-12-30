@@ -117,6 +117,11 @@ std::ptrdiff_t countEntries(const char* directory) {
     return std::distance(std::filesystem::directory_iterator{directory}, std::filesystem::directory_iterator{});
 }
 
+/** Counted beside a second thread, because the first one makes ThreadSanitizer start its own, which never ends. */
+std::ptrdiff_t countThreads() {
+    return std::async(std::launch::async, []() { return countEntries(kThreads) - 1; }).get();
+}
+
 /** Whether the process gets back to `count` threads or descriptors, which a finished connection gives back. */
 bool returnsTo(const char* directory, std::ptrdiff_t count, std::chrono::milliseconds budget = 2s) {
     const auto deadline = std::chrono::steady_clock::now() + budget;
@@ -298,7 +303,7 @@ TEST(BeastWebSocketClientTest, AnInvalidUrlsCallbackMayDestroyTheClient) {
 
 /** Neither `close` nor the join of finished threads in the next `connect` may wait for a lookup in flight. */
 TEST(BeastWebSocketClientTest, ASlowLookupDelaysNeitherCloseNorTheNextConnect) {
-    const auto threads = countEntries(kThreads);
+    const auto threads = countThreads();
     const auto refusedUrl = refusedWebSocketUrl();
     SlowLookup lookup;
     EventLog slowLog;
@@ -391,7 +396,7 @@ void connectToPeer(BeastWebSocketClient& client, EventLog& log, tcp::socket& pee
 }
 
 TEST(BeastWebSocketClientTest, PingsFromTheOpenCallbackDoNotBlockCloseAfterATcpDrop) {
-    const auto threads = countEntries(kThreads);
+    const auto threads = countThreads();
     boost::asio::io_context ioContext;
     tcp::acceptor acceptor{ioContext, {boost::asio::ip::address_v4::loopback(), 0}};
     EventLog log;
@@ -424,7 +429,7 @@ TEST(BeastWebSocketClientTest, PingsFromTheOpenCallbackDoNotBlockCloseAfterATcpD
 
 /** Runs `close` once the client's write has filled the socket buffers, then expects the connection to end. */
 void closeDuringStalledWrite(std::chrono::milliseconds timeout, auto close) {
-    const auto threads = countEntries(kThreads);
+    const auto threads = countThreads();
     boost::asio::io_context ioContext;
     EventLog log;
     BeastWebSocketClient client{timeout};
@@ -499,7 +504,7 @@ void closeDuringText(BeastWebSocketClient& client, EventLog& log, auto& transpor
 }
 
 void closeDuringPlainText(unsigned char payload) {
-    const auto threads = countEntries(kThreads);
+    const auto threads = countThreads();
     boost::asio::io_context ioContext;
     EventLog log;
     BeastWebSocketClient client{200ms};
@@ -521,7 +526,7 @@ protected:
         ASSERT_EQ(log_.waitFor(1), Events{"open"});
     }
 
-    std::ptrdiff_t threads_{countEntries(kThreads)};
+    std::ptrdiff_t threads_{countThreads()};
     boost::asio::io_context ioContext_;
     EventLog log_;
     BeastWebSocketClient client_;
@@ -829,7 +834,7 @@ TEST_F(SecureWebSocketTest, RejectsATrustedCertificateForAnotherHost) {
 
 TEST_F(SecureWebSocketTest, InvalidTextDuringCloseCannotDeadlockTheReadAndClose) {
     const ScopedEnvironment trust{"SSL_CERT_FILE", certificate_.c_str()};
-    const auto threads = countEntries(kThreads);
+    const auto threads = countThreads();
     BeastWebSocketClient client{1s};
     ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log_, boost::beast::get_lowest_layer(*peer_), "wss://localhost"));
     peer_->next_layer().handshake(ssl::stream_base::server);
