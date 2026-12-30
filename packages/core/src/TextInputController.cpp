@@ -37,6 +37,8 @@ constexpr char kCutKey[] = "x";
 constexpr char kPasteKey[] = "v";
 constexpr char kLeftKey[] = "ArrowLeft";
 constexpr char kRightKey[] = "ArrowRight";
+constexpr char kUpKey[] = "ArrowUp";
+constexpr char kDownKey[] = "ArrowDown";
 constexpr char kHomeKey[] = "Home";
 constexpr char kEndKey[] = "End";
 constexpr char kBackspaceKey[] = "Backspace";
@@ -176,6 +178,11 @@ TextInputKeyResult TextInputController::handleKey(const InputEvent& event) {
 
     isCaretVisible_ = true;
     blinkMilliseconds_ = 0.0;
+
+    if (isEditable && (event.key == kLeftKey || event.key == kRightKey || event.key == kUpKey ||
+                       event.key == kDownKey || event.key == kEscapeKey)) {
+        emitKeyPress(*field, event.key);
+    }
 
     // Ctrl and an arrow key is word motion rather than a shortcut, so it goes to the motion rules below.
     if (event.modifiers.control && !props.disableKeyboardShortcuts && event.key != kLeftKey && event.key != kRightKey) {

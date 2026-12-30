@@ -104,7 +104,7 @@ fabric.registerEventHandler((handle, type, payload) => {
   } else if (type === 'topKeyPress') {
     globalThis.events += 'press:' + payload.key;
   } else if (type === 'topSelectionChange' && payload.selection.start === 2) {
-    globalThis.events += 'selection 2..' + payload.selection.end + ' ';
+    globalThis.events += ' selection 2..' + payload.selection.end + ' ';
   } else if (type === 'topContentSizeChange') {
     const {width, height} = payload.contentSize;
     globalThis.events += width > 0 && height > 0 ? ' measured' : ' empty';
@@ -125,9 +125,9 @@ fabric.registerEventHandler((handle, type, payload) => {
     fabricHost->dispatchInput({InputEvent{.kind = InputEventKind::KeyPress, .key = "Tab"},
                                InputEvent{.kind = InputEventKind::KeyPress, .key = "ArrowLeft"},
                                InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter"}});
-    EXPECT_EQ(events(), "ArrowLeft selection 2..2 Enter press:Enter");
+    EXPECT_EQ(events(), "ArrowLeft press:ArrowLeft selection 2..2 Enter press:Enter");
     fabricHost->advanceScroll(kFrameMilliseconds);
-    EXPECT_EQ(events(), "ArrowLeft selection 2..2 Enter press:Enter measured");
+    EXPECT_EQ(events(), "ArrowLeft press:ArrowLeft selection 2..2 Enter press:Enter measured");
 
     fabricHost->stopSurface();
     reactHost.drainJavaScriptThread();
