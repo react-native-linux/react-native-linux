@@ -1355,7 +1355,7 @@ and `WORKLETS_FEATURE_FLAGS` from its `src/featureFlags/staticFlags.json`, the t
 both come from the installed files at configure time, a bump cannot leave a stale define; `WorkletsVersionTest`
 reads `package.json` again at test time, so a bump without a reconfigure fails there instead of in worklets' own
 runtime version check. `0.13` compiles its networking (`Networking/`) unconditionally and installs it only on a
-worklet runtime in Bundle Mode, with a platform `NetworkingBackend`. Linux supplies no worker networking backend.
+worklet runtime in Bundle Mode, with a platform `NetworkingBackend`. Linux supplies no worker networking backend (#921).
 A worker starts with the default settings, but calling `fetch` throws `ReferenceError: Property 'fetch' doesn't exist`.
 
 **Frame scheduling.** `patches/react-native-worklets@0.13.1.patch`, applied by Bun's
@@ -1416,7 +1416,8 @@ that thread, and it is compiled into `rnl_worklets`, which `rnl_react_core` now 
   if Worklets is never imported. Ordinary mode releases it at installation.
   In Bundle Mode upstream's `ScriptBuffer` keeps the bytes alive through the last runtime load, even after host
   teardown. `ScriptLoader` skips the application entry and calls Metro module `-2` on each runtime. Reload creates
-  a fresh host and bundle.
+  a fresh host and bundle. Create workers from the React Native runtime. Creating a worker inside a UI worklet
+  can invert the runtime and registry lock order in Worklets 0.13.1 (#920).
 - Drop the Metro 0.87.4 patch when cold builds can hash generated `.worklets` files after the initial crawl.
   Drop the Worklets import forwarding hunk when the pin includes
   [upstream #11995](https://github.com/software-mansion/react-native-reanimated/pull/11995) for `@babel/traverse` 7.29.16+.

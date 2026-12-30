@@ -33,6 +33,11 @@ globalThis.workletsTrace.slowAnimations = attempt(() => worklets.toggleSlowAnima
 )JAVASCRIPT";
 
 constexpr char kBundle[] = R"JAVASCRIPT(
+globalThis.createWorker = (name, locking) => {
+  const proxy = globalThis.__workletsModuleProxy;
+  const init = proxy.createSerializableWorklet({__workletHash: proxy.createSerializableNumber(1)}, false);
+  return proxy.createWorkletRuntime(name, init, true, undefined, false, locking, false);
+};
 globalThis.__r = id => {
   if (id === -2) {
     globalThis.__customSerializationRegistry = [];
@@ -106,12 +111,13 @@ void startWorklets(ReactHost& reactHost) {
     reactHost.drainJavaScriptThread();
 }
 
-std::string evaluateOnUIRuntime(worklets::WorkletRuntime& uiRuntime, const char* source) {
-    return uiRuntime.runSync([source](facebook::jsi::Runtime& runtime) {
+std::string evaluateOnWorkletRuntime(worklets::WorkletRuntime& workletRuntime, const char* source) {
+    return workletRuntime.runSync([source](facebook::jsi::Runtime& runtime) {
         return runtime.global()
             .getPropertyAsObject(runtime, "JSON")
             .getPropertyAsFunction(runtime, "stringify")
-            .call(runtime, runtime.evaluateJavaScript(std::make_shared<facebook::jsi::StringBuffer>(source), "ui.js"))
+            .call(runtime,
+                  runtime.evaluateJavaScript(std::make_shared<facebook::jsi::StringBuffer>(source), "worklet.js"))
             .getString(runtime)
             .utf8(runtime);
     });
@@ -153,17 +159,19 @@ TEST(WorkletsModuleTest, WorkerLoadingBundleOutlivesReactHost) {
     host->loadScript(std::make_unique<BlockingBundle>(loading), "bundle.js");
     host->drainJavaScriptThread();
     ASSERT_EQ(javaScriptTrace(*host), "true");
-    const auto ui = host->worklets().uiWorkletRuntime();
-    ASSERT_NE(ui, nullptr);
-    EXPECT_EQ(evaluateOnUIRuntime(*ui, "globalThis.workletsTrace"), "[-2,2]");
+    ASSERT_NE(host->worklets().uiWorkletRuntime(), nullptr);
+    EXPECT_EQ(evaluateOnWorkletRuntime(*host->worklets().uiWorkletRuntime(), "globalThis.workletsTrace"), "[-2,2]");
 
+    // A single-threaded loader avoids nesting worker creation inside the UI runtime lock.
+    std::promise<std::shared_ptr<worklets::WorkletRuntime>> loader;
+    host->reactInstance().getBufferedRuntimeExecutor()([&loader](facebook::jsi::Runtime& runtime) {
+        const auto create = runtime.global().getPropertyAsFunction(runtime, "createWorker");
+        loader.set_value(worklets::extractWorkletRuntime(runtime, create.call(runtime, "loader", false)));
+    });
+    auto source = loader.get_future().get();
     loading.blockNextRead = true;
-    auto worker = std::async(std::launch::async, [ui] {
-        return evaluateOnUIRuntime(*ui, R"JAVASCRIPT(
-const proxy = globalThis.__workletsModuleProxy;
-const init = proxy.createSerializableWorklet({__workletHash: proxy.createSerializableNumber(1)}, false);
-proxy.createWorkletRuntime("worker", init, true, undefined, false, true, false).name;
-)JAVASCRIPT");
+    auto worker = std::async(std::launch::async, [source] {
+        return evaluateOnWorkletRuntime(*source, "createWorker('worker', true).name");
     });
     const auto status = loading.reading.get_future().wait_for(std::chrono::seconds(5));
     host.reset();
@@ -184,15 +192,15 @@ TEST(WorkletsModuleTest, UIRuntimeAnimationFramesFireOnTheNextTickWithItsTimesta
     ASSERT_NE(uiRuntime, nullptr);
 
     EXPECT_FALSE(reactHost.worklets().hasPendingWork());
-    evaluateOnUIRuntime(*uiRuntime, kRequestTwoFrames);
+    evaluateOnWorkletRuntime(*uiRuntime, kRequestTwoFrames);
     EXPECT_TRUE(reactHost.hasPendingFrameRequests());
 
     reactHost.dispatchAnimationFrames(kFirstTick);
-    EXPECT_EQ(evaluateOnUIRuntime(*uiRuntime, "globalThis.frames"), "[1000]");
+    EXPECT_EQ(evaluateOnWorkletRuntime(*uiRuntime, "globalThis.frames"), "[1000]");
     EXPECT_TRUE(reactHost.worklets().hasPendingWork());
 
     reactHost.dispatchAnimationFrames(kSecondTick);
-    EXPECT_EQ(evaluateOnUIRuntime(*uiRuntime, "globalThis.frames"), "[1000,1016]");
+    EXPECT_EQ(evaluateOnWorkletRuntime(*uiRuntime, "globalThis.frames"), "[1000,1016]");
     EXPECT_FALSE(reactHost.worklets().hasPendingWork());
 }
 
@@ -201,7 +209,7 @@ TEST(WorkletsModuleTest, TeardownWithAFramePendingIsClean) {
     auto reactHost = std::make_unique<ReactHost>();
 
     startWorklets(*reactHost);
-    evaluateOnUIRuntime(*reactHost->worklets().uiWorkletRuntime(), kRequestTwoFrames);
+    evaluateOnWorkletRuntime(*reactHost->worklets().uiWorkletRuntime(), kRequestTwoFrames);
     ASSERT_TRUE(reactHost->worklets().hasPendingWork());
 
     reactHost.reset();
