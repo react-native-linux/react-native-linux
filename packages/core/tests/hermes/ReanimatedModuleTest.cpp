@@ -381,6 +381,10 @@ TEST_F(ReanimatedModuleTest, AnUnmountedViewLeavesNothingInTheRegistries) {
     tick();
     fabricHost_->takeFrame();
 
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!family.expired() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     EXPECT_TRUE(family.expired());
 }
 

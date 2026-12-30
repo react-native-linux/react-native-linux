@@ -5,8 +5,10 @@
 
 #include <ReactCommon/TurboModule.h>
 #include <chrono>
+#include <cxxreact/JSBigString.h>
 #include <jsi/jsi.h>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <worklets/Tools/RNRuntimeStatus.h>
 
@@ -23,10 +25,9 @@ namespace react_native_linux {
  * react-native-worklets' `WorkletsModule` (#136): the host `apple/worklets/apple/WorkletsModule.mm` and
  * `android/src/main/cpp/worklets/android/WorkletsModule.cpp` are on their platforms, as a C++ TurboModule.
  * `installTurboModule` constructs the one `WorkletsModuleProxy` and attaches it to the runtime, which installs
- * `globalThis.__workletsModuleProxy`, and `start` initializes the UI worklet runtime. Bundle Mode is off; see
- * *react-native-worklets* in docs/cpp-toolchain.md.
+ * `globalThis.__workletsModuleProxy`, and `start` initializes the UI worklet runtime.
  *
- * The spec has three synchronous methods, so they are registered here by hand rather than through a generated
+ * The three synchronous methods are registered here by hand rather than through a generated
  * `NativeWorkletsModuleCxxSpec`: generating library specs is the autolinking driver's job (#137).
  *
  * Worklets' UI thread is the frame thread (ADR-0003), so `TurboModuleRegistry` constructs this module there,
@@ -35,11 +36,12 @@ namespace react_native_linux {
  * fire waits for the next `tick`.
  *
  * Threading contract: construction, `tick`, `hasPendingWork` and `uiWorkletRuntime` run on the frame thread, and
- * the three JavaScript methods and `invalidate` on the JavaScript thread. Reanimated's `installTurboModule` also
+ * `setBundle`, the JavaScript methods and `invalidate` on the JavaScript thread. Reanimated's `installTurboModule` also
  * reads `uiWorkletRuntime`, `uiScheduler` and `animationFrames` on the JavaScript thread, after worklets' own
- * `installTurboModule` set them there; the scheduler and the queue are safe from any thread. `ReactHost` calls
- * `invalidate` on the JavaScript thread before it quits it, while the frame thread waits, so the proxy and the UI
- * worklet runtime are destroyed while the React Native runtime is still alive and no frame is running.
+ * `installTurboModule` set them there; the scheduler, frame queue and native logging hook are safe on any thread.
+ * `ReactHost` calls `invalidate` on the JavaScript thread before it quits it, while the frame thread waits.
+ * The proxy and the UI worklet runtime are destroyed while the React Native runtime is still alive and no frame is
+ * running.
  */
 class LinuxWorkletsModule final : public facebook::react::TurboModule {
 public:
@@ -47,6 +49,7 @@ public:
 
     explicit LinuxWorkletsModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker);
 
+    void setBundle(std::shared_ptr<const facebook::react::JSBigString> script, std::string sourceUrl);
     void tick(std::chrono::steady_clock::time_point now);
     bool hasPendingWork() const;
 
@@ -63,6 +66,8 @@ private:
     void installProxy(facebook::jsi::Runtime& runtime, bool bundleModeEnabled);
     void start();
 
+    std::shared_ptr<const facebook::react::JSBigString> script_;
+    std::string sourceUrl_;
     std::shared_ptr<LinuxUIScheduler> uiScheduler_{std::make_shared<LinuxUIScheduler>()};
     AnimationFrameQueue animationFrames_;
     std::shared_ptr<worklets::RNRuntimeStatus> rnRuntimeStatus_{std::make_shared<worklets::RNRuntimeStatus>()};

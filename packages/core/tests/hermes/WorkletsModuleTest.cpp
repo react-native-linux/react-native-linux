@@ -2,6 +2,7 @@
 
 #include "ReactHost.h"
 
+#include <atomic>
 #include <chrono>
 #include <cxxreact/JSBigString.h>
 #include <future>
@@ -23,7 +24,6 @@ const stub = ['(function () {})', 'stub.js', ''];
 const registry = ['(function () { globalThis.__customSerializationRegistry = []; })', 'registry.js', ''];
 
 globalThis.workletsTrace = {
-  bundleMode: attempt(() => worklets.installTurboModule(true)),
   install: attempt(() => worklets.installTurboModule(false)),
   proxy: typeof globalThis.__workletsModuleProxy,
 };
@@ -31,6 +31,53 @@ globalThis.__workletsModuleProxy.loadUnpackersWithCode(...registry, ...stub, ...
 globalThis.workletsTrace.start = attempt(() => worklets.start());
 globalThis.workletsTrace.slowAnimations = attempt(() => worklets.toggleSlowAnimationsOnUIRuntime());
 )JAVASCRIPT";
+
+constexpr char kBundle[] = R"JAVASCRIPT(
+globalThis.createWorker = (name, locking) => {
+  const proxy = globalThis.__workletsModuleProxy;
+  const init = proxy.createSerializableWorklet({__workletHash: proxy.createSerializableNumber(1)}, false);
+  return proxy.createWorkletRuntime(name, init, true, undefined, false, locking, false);
+};
+globalThis.__r = id => {
+  if (id === -2) {
+    globalThis.__customSerializationRegistry = [];
+    globalThis.__valueUnpacker = () => () => {};
+    globalThis.workletsTrace = [id, globalThis.__RUNTIME_KIND];
+    if (globalThis.__RUNTIME_KIND === 3) globalThis.nativeLoggingHook('worker loaded', 1);
+    return;
+  }
+  const worklets = globalThis.nativeModuleProxy.WorkletsModule;
+  worklets.installTurboModule(true);
+  try {
+    globalThis.workletsTrace = worklets.start();
+  } catch (error) {
+    globalThis.workletsTrace = error.message;
+  }
+};
+globalThis.__r(0);
+)JAVASCRIPT";
+
+struct LoadBarrier {
+    std::atomic<bool> blockNextRead{false};
+    std::promise<void> reading;
+    std::promise<void> resume;
+};
+
+class BlockingBundle final : public facebook::react::JSBigStdString {
+public:
+    explicit BlockingBundle(LoadBarrier& barrier) : JSBigStdString(kBundle), barrier_(barrier) {}
+
+    const char* c_str() const override {
+        if (barrier_.blockNextRead.exchange(false)) {
+            barrier_.reading.set_value();
+            barrier_.resume.get_future().wait();
+        }
+        return JSBigStdString::c_str();
+    }
+
+private:
+    LoadBarrier& barrier_;
+};
 
 constexpr char kRequestTwoFrames[] = R"JAVASCRIPT(
 globalThis.frames = [];
@@ -64,19 +111,20 @@ void startWorklets(ReactHost& reactHost) {
     reactHost.drainJavaScriptThread();
 }
 
-std::string evaluateOnUIRuntime(worklets::WorkletRuntime& uiRuntime, const char* source) {
-    return uiRuntime.runSync([source](facebook::jsi::Runtime& runtime) {
+std::string evaluateOnWorkletRuntime(worklets::WorkletRuntime& workletRuntime, const char* source) {
+    return workletRuntime.runSync([source](facebook::jsi::Runtime& runtime) {
         return runtime.global()
             .getPropertyAsObject(runtime, "JSON")
             .getPropertyAsFunction(runtime, "stringify")
-            .call(runtime, runtime.evaluateJavaScript(std::make_shared<facebook::jsi::StringBuffer>(source), "ui.js"))
+            .call(runtime,
+                  runtime.evaluateJavaScript(std::make_shared<facebook::jsi::StringBuffer>(source), "worklet.js"))
             .getString(runtime)
             .utf8(runtime);
     });
 }
 
 /**
- * #136: JavaScript installs the host as worklets' own `NativeWorklets` does. Bundle Mode is refused, the proxy
+ * #136: JavaScript installs the host as worklets' own `NativeWorklets` does. In ordinary mode the proxy
  * global appears, `start` initializes the UI runtime, and the iOS-only toggle throws as it does on iOS.
  */
 TEST(WorkletsModuleTest, JavaScriptInstallsAndStartsTheProxy) {
@@ -86,14 +134,66 @@ TEST(WorkletsModuleTest, JavaScriptInstallsAndStartsTheProxy) {
 
     startWorklets(reactHost);
 
-    EXPECT_EQ(
-        javaScriptTrace(reactHost),
-        R"({"bundleMode":"threw Exception in HostFunction: [Worklets] Bundle Mode is not supported on Linux yet.",)"
-        R"("install":"returned true","proxy":"object","start":"returned true",)"
-        R"("slowAnimations":"threw Exception in HostFunction: [Worklets] toggleSlowAnimationsOnUIRuntime is not )"
-        R"(supported on Linux."})");
+    EXPECT_EQ(javaScriptTrace(reactHost),
+              R"({"install":"returned true","proxy":"object","start":"returned true",)"
+              R"("slowAnimations":"threw Exception in HostFunction: [Worklets] toggleSlowAnimationsOnUIRuntime is not )"
+              R"(supported on Linux."})");
     EXPECT_NE(reactHost.worklets().uiWorkletRuntime(), nullptr);
     EXPECT_FALSE(reactHost.hasReportedFatalError());
+}
+
+TEST(WorkletsModuleTest, MissingWorkletsEntryPointThrowsInJavaScript) {
+    ReactHost host;
+    std::string bundle(kBundle);
+    bundle.insert(bundle.find("globalThis.__customSerializationRegistry"), "throw new Error('Missing module -2');");
+    host.loadScript(std::make_unique<facebook::react::JSBigStdString>(bundle), "missing.js");
+    host.drainJavaScriptThread();
+
+    EXPECT_NE(javaScriptTrace(host).find("Missing module -2"), std::string::npos);
+    EXPECT_FALSE(host.hasReportedFatalError());
+}
+
+TEST(WorkletsModuleTest, WorkerBundleErrorIsCatchableOnTheReactNativeRuntime) {
+    ReactHost host;
+    std::string bundle(kBundle);
+    bundle.insert(bundle.find("globalThis.__customSerializationRegistry"),
+                  "if (globalThis.__RUNTIME_KIND === 3) throw new Error('Worker bundle failed');");
+    bundle.insert(bundle.find("} catch (error)"), "createWorker('worker', true);");
+    host.loadScript(std::make_unique<facebook::react::JSBigStdString>(bundle), "worker-error.js");
+    host.drainJavaScriptThread();
+    ASSERT_FALSE(host.hasReportedFatalError());
+    EXPECT_NE(javaScriptTrace(host).find("Worker bundle failed"), std::string::npos);
+    host.loadScript(std::make_unique<facebook::react::JSBigStdString>("globalThis.workletsTrace = Math.max(1, 42);"),
+                    "after-error.js");
+    host.drainJavaScriptThread();
+    EXPECT_EQ(javaScriptTrace(host), "42");
+}
+
+TEST(WorkletsModuleTest, WorkerLoadingBundleOutlivesReactHost) {
+    LoadBarrier loading;
+    auto host = std::make_unique<ReactHost>();
+    host->loadScript(std::make_unique<BlockingBundle>(loading), "bundle.js");
+    host->drainJavaScriptThread();
+    ASSERT_EQ(javaScriptTrace(*host), "true");
+    ASSERT_NE(host->worklets().uiWorkletRuntime(), nullptr);
+    EXPECT_EQ(evaluateOnWorkletRuntime(*host->worklets().uiWorkletRuntime(), "globalThis.workletsTrace"), "[-2,2]");
+
+    // A single-threaded loader avoids nesting worker creation inside the UI runtime lock.
+    std::promise<std::shared_ptr<worklets::WorkletRuntime>> loader;
+    host->reactInstance().getBufferedRuntimeExecutor()([&loader](facebook::jsi::Runtime& runtime) {
+        const auto create = runtime.global().getPropertyAsFunction(runtime, "createWorker");
+        loader.set_value(worklets::extractWorkletRuntime(runtime, create.call(runtime, "loader", false)));
+    });
+    auto source = loader.get_future().get();
+    loading.blockNextRead = true;
+    auto worker = std::async(std::launch::async, [source] {
+        return evaluateOnWorkletRuntime(*source, "createWorker('worker', true).name");
+    });
+    const auto status = loading.reading.get_future().wait_for(std::chrono::seconds(5));
+    host.reset();
+    loading.resume.set_value();
+    EXPECT_EQ(status, std::future_status::ready);
+    EXPECT_EQ(worker.get(), R"("worker")");
 }
 
 /**
@@ -108,15 +208,15 @@ TEST(WorkletsModuleTest, UIRuntimeAnimationFramesFireOnTheNextTickWithItsTimesta
     ASSERT_NE(uiRuntime, nullptr);
 
     EXPECT_FALSE(reactHost.worklets().hasPendingWork());
-    evaluateOnUIRuntime(*uiRuntime, kRequestTwoFrames);
+    evaluateOnWorkletRuntime(*uiRuntime, kRequestTwoFrames);
     EXPECT_TRUE(reactHost.hasPendingFrameRequests());
 
     reactHost.dispatchAnimationFrames(kFirstTick);
-    EXPECT_EQ(evaluateOnUIRuntime(*uiRuntime, "globalThis.frames"), "[1000]");
+    EXPECT_EQ(evaluateOnWorkletRuntime(*uiRuntime, "globalThis.frames"), "[1000]");
     EXPECT_TRUE(reactHost.worklets().hasPendingWork());
 
     reactHost.dispatchAnimationFrames(kSecondTick);
-    EXPECT_EQ(evaluateOnUIRuntime(*uiRuntime, "globalThis.frames"), "[1000,1016]");
+    EXPECT_EQ(evaluateOnWorkletRuntime(*uiRuntime, "globalThis.frames"), "[1000,1016]");
     EXPECT_FALSE(reactHost.worklets().hasPendingWork());
 }
 
@@ -125,7 +225,7 @@ TEST(WorkletsModuleTest, TeardownWithAFramePendingIsClean) {
     auto reactHost = std::make_unique<ReactHost>();
 
     startWorklets(*reactHost);
-    evaluateOnUIRuntime(*reactHost->worklets().uiWorkletRuntime(), kRequestTwoFrames);
+    evaluateOnWorkletRuntime(*reactHost->worklets().uiWorkletRuntime(), kRequestTwoFrames);
     ASSERT_TRUE(reactHost->worklets().hasPendingWork());
 
     reactHost.reset();
