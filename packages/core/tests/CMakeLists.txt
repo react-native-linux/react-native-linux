@@ -432,12 +432,14 @@ target_sources(rnl_core_tests
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/ExpoFileSystem.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/SerialWorker.cpp)
 
-rnl_stage_nitro_headers("${CMAKE_SOURCE_DIR}/packages/test-harness/node_modules/react-native-nitro-modules/cpp")
+set(RNL_TEST_PACKAGES "${CMAKE_SOURCE_DIR}/packages/test-harness/node_modules")
+rnl_add_nitro("${RNL_TEST_PACKAGES}/react-native-nitro-modules/cpp")
+set(RNL_UNISTYLES_SHARED "${RNL_TEST_PACKAGES}/react-native-unistyles/nitrogen/generated/shared/c++")
 target_sources(rnl_core_tests PRIVATE NitroTest.cpp ../src/NitroPlatform.cpp ../src/LinuxUIScheduler.cpp
-    ${RNL_WORKLETS_DIR}/Common/cpp/worklets/Tools/UIScheduler.cpp)
-target_include_directories(rnl_core_tests PRIVATE ${RNL_WORKLETS_DIR}/Common/cpp "${RNL_NITRO_INCLUDE}")
-set_property(SOURCE NitroTest.cpp ../src/NitroPlatform.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-    $<$<CONFIG:Debug>:NITRO_DEBUG>)
+    ${RNL_WORKLETS_DIR}/Common/cpp/worklets/Tools/UIScheduler.cpp
+    UnistylesTest.cpp ../src/unistyles/NativePlatform.cpp "${RNL_UNISTYLES_SHARED}/HybridNativePlatformSpec.cpp")
+target_include_directories(rnl_core_tests PRIVATE ${RNL_WORKLETS_DIR}/Common/cpp "${RNL_UNISTYLES_SHARED}")
+target_link_libraries(rnl_core_tests PRIVATE NitroModules)
 
 target_compile_options(rnl_core_tests PRIVATE -Wall -Wextra -fexceptions -frtti)
 target_include_directories(rnl_core_tests

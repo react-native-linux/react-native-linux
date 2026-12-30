@@ -6,6 +6,7 @@
 #include "DimensionsSource.h"
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <jserrorhandler/JsErrorHandler.h>
 #include <jsi/jsi.h>
@@ -18,6 +19,8 @@
 #include <react/renderer/graphics/Float.h>
 #include <react/renderer/graphics/Point.h>
 #include <react/renderer/graphics/Size.h>
+
+struct HybridStyleSheet;
 
 namespace facebook::react {
 
@@ -41,6 +44,7 @@ class LinuxDeviceInfoModule;
 class LinuxLinkingModule;
 class LinuxReanimatedModule;
 class LinuxWorkletsModule;
+class NativePlatform;
 class NotificationCenter;
 class OpSQLiteModule;
 class SQLiteDatabases;
@@ -184,6 +188,12 @@ public:
 private:
     using ModuleFactory = std::function<std::shared_ptr<facebook::react::TurboModule>()>;
 
+    // The host keeps the stylesheet listeners alive until JS stops. Frame and JS changes enqueue JS work.
+    void installUnistyles();
+    void releaseUnistyles();
+    void notifyUnistylesDimensions();
+    void notifyUnistylesAppearance();
+
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker_;
     std::shared_ptr<DimensionsSource> dimensionsSource_;
     std::shared_ptr<LinuxDeviceInfoModule> deviceInfoModule_;
@@ -203,6 +213,9 @@ private:
     std::unique_ptr<ExpoNotifications> expoNotifications_;
     std::unique_ptr<FileSharing> fileSharing_;
     std::shared_ptr<I18nModel> i18nModel_;
+    std::uint64_t unistylesGeneration_{};
+    std::shared_ptr<NativePlatform> unistylesPlatform_;
+    std::shared_ptr<HybridStyleSheet> unistylesStyleSheet_;
     std::shared_ptr<std::string> bundleUrl_;
     std::shared_ptr<std::string> assetsDirectory_;
     std::shared_ptr<LinuxWorkletsModule> workletsModule_;

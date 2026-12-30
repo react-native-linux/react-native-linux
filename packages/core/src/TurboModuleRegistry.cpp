@@ -1329,8 +1329,14 @@ TurboModuleRegistry::TurboModuleRegistry(
       workletsModule_(std::make_shared<LinuxWorkletsModule>(jsInvoker)),
       reanimatedModule_(std::make_shared<LinuxReanimatedModule>(jsInvoker, workletsModule_)),
       reloadRequested_(std::make_shared<std::atomic<bool>>(false)) {
-    appearanceModel_->setChangeListener([appearanceModule = appearanceModule_.get()](ColorScheme colorScheme) {
-        appearanceModule->emitAppearanceChange(colorScheme);
+#ifdef RNL_ENABLE_UNISTYLES
+    installUnistyles();
+#endif
+    appearanceModel_->setChangeListener([this](ColorScheme colorScheme) {
+        appearanceModule_->emitAppearanceChange(colorScheme);
+#ifdef RNL_ENABLE_UNISTYLES
+        notifyUnistylesAppearance();
+#endif
     });
     activationModel_->setChangeListener(
         [linkingModule = linkingModule_.get()](const std::string& url) { linkingModule->emitActivationUrl(url); });
@@ -1487,6 +1493,9 @@ TurboModuleRegistry::TurboModuleRegistry(
 }
 
 TurboModuleRegistry::~TurboModuleRegistry() noexcept {
+#ifdef RNL_ENABLE_UNISTYLES
+    releaseUnistyles();
+#endif
 #ifdef RNL_ENABLE_NITRO
     bindNitroUIScheduler({});
     workletsModule_->uiScheduler()->discardPendingJobs();
@@ -1559,6 +1568,9 @@ void TurboModuleRegistry::publishPendingDimensions() {
 
     if (change.has_value()) {
         deviceInfoModule_->emitDimensionsChange(change.value());
+#ifdef RNL_ENABLE_UNISTYLES
+        notifyUnistylesDimensions();
+#endif
     }
 }
 
