@@ -27,6 +27,13 @@ const linuxOverlayIndex: Readonly<Record<string, string>> = {
   ...linuxOnlyOverlayIndex,
   "Libraries/Alert/Alert": path.join(coreLinuxUtilitiesDirectory, "..", "Alert", "Alert.linux.ts"),
   "Libraries/Alert/RCTAlertManager": path.join(coreLinuxUtilitiesDirectory, "..", "Alert", "RCTAlertManager.linux.ts"),
+  "Libraries/Components/AccessibilityInfo/NativeAccessibilityManager": path.join(
+    coreLinuxUtilitiesDirectory,
+    "..",
+    "Components",
+    "AccessibilityInfo",
+    "NativeAccessibilityManager.linux.ts",
+  ),
   "Libraries/NativeComponent/BaseViewConfig": path.join(coreLinuxNativeComponentDirectory, "BaseViewConfig.linux.ts"),
   "Libraries/ReactNative/AppContainer": path.join(
     coreLinuxUtilitiesDirectory,

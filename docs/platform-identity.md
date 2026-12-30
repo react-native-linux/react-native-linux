@@ -41,3 +41,14 @@ The [root workspace](../package.json) pins `react-native-platform-override`.
 `bun run override:check` runs during validation. It checks the manifest against the vendored version pin,
 the override budget, issue references and report freshness. It may need network access to fetch upstream files.
 After an intentional change, run `bun run override:report` and review the diff.
+
+## AccessibilityInfo
+
+Linux has no AT-SPI bridge yet. `isScreenReaderEnabled()` resolves to `false` until Linux can detect a screen reader.
+The desktop portal integration reads only `color-scheme`. The Linux manager also returns `false` for bold text,
+darker system colors, grayscale, inverted colors, reduced motion, reduced transparency and cross-fade preference.
+These are fallback values, independent of the user's desktop settings.
+
+React Native handles subscriptions and removal. Linux emits no change events, and the manager ignores announcements,
+focus requests and content size multipliers. React Native returns `false` for high text contrast and keeps the original
+timeout. Its Android-only `isAccessibilityServiceEnabled()` still rejects on Linux.

@@ -1,0 +1,9 @@
+{
+  "name": "accessibility-info",
+  "bundle": "accessibility-info.tsx",
+  "ready": "accessibility-info: verified",
+  "frames": 600,
+  "steps": ["sleep 100"],
+  "expect": ["accessibility-info: screen reader event true", "accessibility-info: verified"],
+  "reject": ["accessibility-info: screen reader event false", "Uncaught (in promise", "[console.error]"]
+}
