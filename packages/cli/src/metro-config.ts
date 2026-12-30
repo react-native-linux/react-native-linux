@@ -1,5 +1,7 @@
 import { coreDirectory, resolveLinuxPackageOverlayForResolvedFile } from "./package-overlays.ts";
 import { packageAliases, resolveLinuxPackageAlias } from "./package-aliases.ts";
+import { resolveTextInputModule, textInputPath } from "./metro-text-input.ts";
+import type { VirtualResolution } from "./metro-text-input.ts";
 import path from "node:path";
 
 const reactNativeModulePrefix = "react-native/";
@@ -10,16 +12,12 @@ const coreLinuxUtilitiesDirectory = path.join(coreDirectory, "src-linux", "Libra
 const coreLinuxNativeComponentDirectory = path.join(coreLinuxUtilitiesDirectory, "..", "NativeComponent");
 
 /**
- * The overlays with no upstream file to replace: React Native's patched modules require them by name, so they are
- * reached only by rewriting that specifier. Every other overlay replaces the upstream file a specifier resolves to.
+ * The Linux TextInput host has no upstream file to replace, so its virtual TextInput module requires it by name.
  */
 const linuxOnlyOverlayIndex: Readonly<Record<string, string>> = {
   "Libraries/Components/TextInput/LinuxTextInputNativeComponent": path.join(
     coreLinuxUtilitiesDirectory,
-    "..",
-    "Components",
-    "TextInput",
-    "LinuxTextInputNativeComponent.linux.ts",
+    "../Components/TextInput/LinuxTextInputNativeComponent.linux.ts",
   ),
 };
 
@@ -240,7 +238,7 @@ const createLinuxResolveRequest = (isPackageResolvable: (packageName: string) =>
     context: Context & LinuxResolutionContext<Context, Resolution>,
     moduleName: string,
     platform: string | null,
-  ): Resolution | SourceFileResolution => {
+  ): Resolution | SourceFileResolution | VirtualResolution => {
     const replacedFile = moduleName.startsWith(".")
       ? null
       : (replacedFileByOverlay.get(context.originModulePath ?? "") ?? null);
@@ -257,6 +255,9 @@ const createLinuxResolveRequest = (isPackageResolvable: (packageName: string) =>
       typeof resolution.filePath === "string"
         ? resolution.filePath
         : null;
+    if (platform === linuxPlatform && resolvedFile !== null && textInputPath.test(resolvedFile)) {
+      return resolveTextInputModule(resolvedFile, context);
+    }
     const overlayPath = resolvedFile === null ? null : takeOverlay(resolvedFile, platform);
 
     return overlayPath === null ? resolution : { filePath: overlayPath, type: "sourceFile" };

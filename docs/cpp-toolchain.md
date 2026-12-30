@@ -1507,7 +1507,9 @@ Run `ctest --preset dev -R 'clearQueuesAllowsTaskDestructorsToScheduleTasks|Runt
 building `rnl_core_hermes_tests`.
 
 Hermes, the prop ledger and the native bindings are unchanged. Only the tool version moved in the codegen lock.
-The TextInput patch still supplies the Linux component and focus commands.
+For Linux bundles, Metro 0.87.3 and later use virtual copies of `TextInput.js` and `TextInputState.js` from the
+app's React Native package. The Linux resolver applies guarded edits to select the Linux host and enable its render,
+focus, and blur branches before Metro inlines the platform. This works with the stock React Native package.
 
 ### 0.87.1 to 0.88.1 (#636)
 

@@ -68,6 +68,7 @@ const withLinuxLayer = (appConfig: MetroConfig, mobileRoot: string): MetroConfig
     nodeModulesPaths: [path.join(mobileRoot, "node_modules"), ...appConfig.resolver.nodeModulesPaths],
     platforms: [...new Set([...appConfig.resolver.platforms, linuxPlatform])],
     resolveRequest: createResolveRequest(mobileRoot, appConfig.resolver.resolveRequest ?? null),
+    unstable_allowVirtualModules: true,
     unstable_conditionsByPlatform: { ...appConfig.resolver.unstable_conditionsByPlatform, linux: ["react-native"] },
   },
   watchFolders: [

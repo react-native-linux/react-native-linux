@@ -29,6 +29,7 @@ const UPDATE_FLAG = "--update";
 const COMMAND_ARGUMENTS_START = 2;
 const ACTIVATION_URL = "fresh://open";
 const LAUNCH_SCRIPT = "launch:linux";
+const TEXT_INPUT_TRACE = "fresh TextInput: ";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const buildArgument = argv.slice(COMMAND_ARGUMENTS_START).find((argument) => argument !== UPDATE_FLAG);
@@ -88,14 +89,37 @@ const scaffold = (name: string): string => {
 
 const image = path.join(repositoryRoot, "packages", "core", "assets", "rnl-test-image.png");
 
+const textInputFixture = `import { useLayoutEffect, useRef, useState } from "react";
+import { TextInput } from "react-native";
+
+const TextInputFixture = () => {
+  const input = useRef<TextInput>(null);
+  const [text, setText] = useState("");
+  useLayoutEffect(() => {
+    if (text === "a") input.current?.clear();
+    if (text === "b") input.current?.blur();
+  }, [text]);
+  return (
+    <TextInput
+      style={{ position: "absolute", top: 24, left: 24, width: 180, height: 36, backgroundColor: "white" }}
+      ref={input} onLayout={() => input.current?.focus()}
+      onFocus={() => console.log("${TEXT_INPUT_TRACE}focus")}
+      onChangeText={(text) => { console.log("${TEXT_INPUT_TRACE}changed " + text); setText(text); }}
+      onBlur={() => console.log("${TEXT_INPUT_TRACE}blur")}
+    />
+  );
+};`;
+
 const prepareApplication = (name: string): void => {
   const directory = scaffold(name);
+  const hasTextInput = name === OTHER_APPLICATION_NAME;
   copyFileSync(image, path.join(directory, "logo.png"));
   renameSync(path.join(directory, "app.tsx"), path.join(directory, "welcome.tsx"));
   writeFileSync(
     path.join(directory, "app.tsx"),
     `import { Image, Linking, TurboModuleRegistry } from "react-native";
 import { App as Welcome } from "./welcome.tsx";
+${hasTextInput ? textInputFixture : ""}
 Linking.addEventListener("url", ({ url }) => console.log("forwarded " + url));
 const storage = TurboModuleRegistry.getEnforcing("RNAsyncStorage");
 storage.getValues("settings", ["owner"]).then(async ([entry]) => {
@@ -109,6 +133,7 @@ storage.getValues("settings", ["owner"]).then(async ([entry]) => {
 export const App = () => <>
   <Welcome />
   <Image source={require("./logo.png")} style={{ position: "absolute", top: 140, alignSelf: "center", width: 128, height: 96 }} />
+  ${hasTextInput ? "<TextInputFixture />" : ""}
 </>;`,
   );
   run("pnpm", ["bundle:linux"], directory);
@@ -161,6 +186,7 @@ const startWindow = (name: string, environment: ClientEnvironment): AppWindow =>
       FRAME_COUNT,
       "--no-decorations",
       "--hold-until-stdin-closes",
+      ...(name === OTHER_APPLICATION_NAME ? ["--inject-key-sequence", "ab"] : []),
     ],
     launchOptions(name, environment),
   );
@@ -212,16 +238,26 @@ const forwardUrl = async (environment: ClientEnvironment, first: AppWindow): Pro
   await waitForTrace(first, `forwarded ${ACTIVATION_URL}`);
 };
 
+const assertTextInputTrace = (trace: string): void => {
+  const inputEvents = trace.split("\n").filter((line) => line.includes(TEXT_INPUT_TRACE));
+  const expectedEvents = ["focus", "changed a", "changed b", "blur"].map((event) => TEXT_INPUT_TRACE + event);
+  if (inputEvents.map((line) => line.slice(line.indexOf(TEXT_INPUT_TRACE))).join("\n") !== expectedEvents.join("\n")) {
+    throw new Error(`${OTHER_APPLICATION_NAME} did not complete the TextInput interaction:\n${trace}`);
+  }
+};
+
 const runSecond = async (environment: ClientEnvironment, first: AppWindow, action: string): Promise<void> => {
   const second = startWindow(OTHER_APPLICATION_NAME, environment);
   try {
     await waitForTrace(second, `identity: ${action} ${OTHER_APPLICATION_NAME}`);
+    await waitForTrace(second, `${TEXT_INPUT_TRACE}blur`);
     if (action === "restored") {
       await forwardUrl(environment, first);
     }
   } finally {
     await finishWindow(second);
   }
+  assertTextInputTrace(second.trace());
   if (second.trace().includes(ACTIVATION_URL)) {
     throw new Error("the other app received FreshApp's URL");
   }

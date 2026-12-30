@@ -6,6 +6,7 @@ interface LinuxResolverConfig {
   readonly nodeModulesPaths: readonly string[];
   readonly platforms: readonly string[];
   readonly resolveRequest: ReturnType<typeof createLinuxResolveRequest>;
+  readonly unstable_allowVirtualModules: true;
 }
 
 /**
@@ -22,6 +23,7 @@ const linuxResolverConfig = (projectRoot: string): LinuxResolverConfig => {
     resolveRequest: createLinuxResolveRequest((packageName) =>
       existsSync(path.join(nodeModulesDirectory, packageName, "package.json")),
     ),
+    unstable_allowVirtualModules: true,
   };
 };
 

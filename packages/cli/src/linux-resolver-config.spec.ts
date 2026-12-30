@@ -26,6 +26,7 @@ describe("linuxResolverConfig", () => {
     expect(linuxResolverConfig(projectRoot)).toMatchObject({
       nodeModulesPaths: [path.join(projectRoot, "node_modules")],
       platforms: ["linux", "android", "ios"],
+      unstable_allowVirtualModules: true,
     });
     expect(requestedFor(projectRoot)).toBe("react-native-gesture-handler");
 
