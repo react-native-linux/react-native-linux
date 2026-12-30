@@ -16,6 +16,7 @@
     "./dependency-floor.ts": "./src/dependency-floor.ts",
     "./expo-app-assets.ts": "./src/expo-app-assets.ts",
     "./desktop-entry.ts": "./src/desktop-entry.ts",
+    "./ecosystem-matrix.ts": "./src/ecosystem-matrix.ts",
     "./fantom-expectations.ts": "./src/fantom-expectations.ts",
     "./hicolor-icon-tree.ts": "./src/hicolor-icon-tree.ts",
     "./linux-autolinking-types.ts": "./src/linux-autolinking-types.ts",

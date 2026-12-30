@@ -55,6 +55,8 @@
     "scripts/pack-local.ts",
     "scripts/perf/**/*.ts",
     "scripts/perf-*.ts",
+    "scripts/library-coverage/**/*.ts",
+    "scripts/library-coverage.ts",
     "scripts/prop-coverage/**/*.ts",
     "scripts/prop-coverage.ts",
     "scripts/upstream/**/*.ts",

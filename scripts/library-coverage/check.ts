@@ -1,20 +1,13 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { FlowParser } from "@react-native/codegen/lib/parsers/flow/parser.js";
 import { TypeScriptParser } from "@react-native/codegen/lib/parsers/typescript/parser.js";
-import { collectSpecFilePaths } from "#repo/scripts/codegen-core/generate-core-artifacts.js";
-import { ecosystemMatrix } from "#repo/packages/cli/src/ecosystem-matrix.js";
-import inventory from "#repo/docs/library-coverage.json" with { type: "json" };
+import { combineSchemasInFileList } from "@react-native/codegen/lib/cli/combine/combine-js-to-schema.js";
 import path from "node:path";
 import { readCodegenConfig } from "@react-native-linux/cli/autolinking-cmake.ts";
+import { readFileSync } from "node:fs";
 
 const EMPTY = 0;
-const flowParser = new FlowParser();
 const typeScriptParser = new TypeScriptParser();
 const sqlitePackage = "@op-engineering/op-sqlite";
 const sqliteOwners = new Set(["OPSQLiteProxy", "_InternalDB", "PreparedStatement"]);
-const javascriptWrapper = "@effect/sql-sqlite-react-native";
-const issueNumber = /^#[1-9]\d*$/u;
-
 // Existing native works rows are tracked in #913 until their contract lists land.
 const pendingContracts = new Set([
   "expo-crypto",
@@ -40,29 +33,20 @@ const readCodegenMembers = (packageRoot: string, manifest: string): string[] => 
   if (config === null) {
     return [];
   }
-  return collectSpecFilePaths(path.join(packageRoot, config.jsSourceDirectory), {
-    listDirectory: (directory) =>
-      readdirSync(directory, { withFileTypes: true }).map((entry) => ({
-        isDirectory: entry.isDirectory(),
-        name: entry.name,
-      })),
-    readFile: (file) => readFileSync(file, "utf8"),
-  }).flatMap((file) => {
-    const parser = file.endsWith(".js") ? flowParser : typeScriptParser;
-    return Object.values(parser.parseFile(file).modules).flatMap((module) => {
-      if (module.type === "NativeModule") {
-        return [
-          ...names(module.moduleName, "method", module.spec.methods),
-          ...names(module.moduleName, "event", module.spec.eventEmitters),
-        ];
-      }
-      return Object.entries(module.components).flatMap(([owner, component]) => [
-        `${owner}.component`,
-        ...names(owner, "prop", component.props),
-        ...names(owner, "event", component.events),
-        ...names(owner, "command", component.commands),
-      ]);
-    });
+  const { modules } = combineSchemasInFileList([path.join(packageRoot, config.jsSourceDirectory)], "linux");
+  return Object.values(modules).flatMap((module) => {
+    if (module.type === "NativeModule") {
+      return [
+        ...names(module.moduleName, "method", module.spec.methods),
+        ...names(module.moduleName, "event", module.spec.eventEmitters),
+      ];
+    }
+    return Object.entries(module.components).flatMap(([owner, component]) => [
+      `${owner}.component`,
+      ...names(owner, "prop", component.props),
+      ...names(owner, "event", component.events),
+      ...names(owner, "command", component.commands),
+    ]);
   });
 };
 
@@ -91,38 +75,33 @@ const sqliteTypeMembers = (ast: unknown): string[] =>
   });
 
 const sqliteDirectCalls = (node: unknown): string[] => {
-  if (Array.isArray(node)) {
-    return node.flatMap((child: unknown) => sqliteDirectCalls(child));
-  }
-  if (!isRecord(node)) {
+  if (typeof node !== "object" || node === null) {
     return [];
   }
-  const { callee } = node;
+  const callee = field(node, "callee");
   const module = field(callee, "object");
   const member = field(field(callee, "property"), "name");
   const isDirectCall =
-    node["type"] === "CallExpression" &&
+    field(node, "type") === "CallExpression" &&
     field(callee, "computed") === false &&
     field(field(module, "object"), "name") === "NativeModules" &&
     field(field(module, "property"), "name") === "OPSQLite";
   return [
     ...(isDirectCall && typeof member === "string" ? [`OPSQLite.method.${member}`] : []),
-    ...Object.values(node).flatMap((child) => sqliteDirectCalls(child)),
+    ...Object.values(node).flatMap((child: unknown) => sqliteDirectCalls(child)),
   ];
 };
 
-const isIssue = (value: unknown): boolean => typeof value === "string" && issueNumber.test(value);
-
+const isIssue = (value: unknown): boolean => typeof value === "string" && /^#[1-9]\d*$/u.test(value);
 type CoverageState = "implemented" | "deviating" | "not-implemented";
 
-const provenState = (repositoryRoot: string, entry: unknown): CoverageState | null => {
+const provenState = (entry: unknown): CoverageState | null => {
   if (!isRecord(entry)) {
     return null;
   }
   const { state, test, reason, issue } = entry;
   if (state === "implemented" && nonemptyText(test)) {
-    const proof = statSync(path.join(repositoryRoot, test), { throwIfNoEntry: false });
-    return proof?.isFile() === true ? state : null;
+    return state;
   }
   if (state === "deviating" && nonemptyText(reason) && (!/\buntested\b/iu.test(reason) || isIssue(issue))) {
     return state;
@@ -134,7 +113,7 @@ const declaredNames = (repositoryRoot: string, packageName: string, version: str
   const packageRoot = path.join(repositoryRoot, "packages/test-harness/node_modules", packageName);
   const manifest = readFileSync(path.join(packageRoot, "package.json"), "utf8");
   if (field(JSON.parse(manifest), "version") !== version) {
-    throw new Error(`${packageName}: installed version differs from contract version ${version}`);
+    throw new Error(`installed version differs from contract version ${version}`);
   }
   const codegenMembers = readCodegenMembers(packageRoot, manifest);
   if (packageName !== sqlitePackage) {
@@ -145,7 +124,7 @@ const declaredNames = (repositoryRoot: string, packageName: string, version: str
   return new Set([...codegenMembers, ...sqliteTypeMembers(types), ...sqliteDirectCalls(functions)]);
 };
 
-const checkNames = (packageName: string, declared: Set<string>, classified: readonly string[]): void => {
+const checkNames = (declared: Set<string>, classified: readonly string[]): void => {
   const seen = new Set<string>();
   const problems = classified.flatMap((name) => {
     if (seen.has(name)) {
@@ -158,28 +137,46 @@ const checkNames = (packageName: string, declared: Set<string>, classified: read
     problems.push(`missing classifications for ${[...declared].toSorted().join(", ")}`);
   }
   if (problems.length > EMPTY) {
-    throw new Error(`${packageName}: ${problems.join("\n")}`);
+    throw new Error(problems.join("\n"));
+  }
+};
+
+const checkProof = (root: string, proof: unknown, namesToProve: readonly string[]): void => {
+  if (typeof proof !== "string") {
+    return;
+  }
+  const tokens = new Set(readFileSync(path.join(root, proof), "utf8").match(/[$\w]+/gu));
+  const missing = namesToProve.filter(
+    (qualified) =>
+      !tokens.has(qualified.replace(/^.*\.(?:prop|method|event|command)\./u, "").replace(/\.component$/u, "")),
+  );
+  if (missing.length > EMPTY) {
+    throw new Error(`${proof} lacks proof identifiers for ${missing.join(", ")}`);
   }
 };
 
 const classify = (
   root: string,
-  packageName: string,
   entries: readonly unknown[],
 ): { readonly counts: Record<CoverageState, number>; readonly classified: readonly string[] } => {
   const counts = { deviating: 0, implemented: 0, "not-implemented": 0 };
   const classified = entries.flatMap((entry) => {
     const owners = elements(field(entry, "owners"));
     const members = elements(field(entry, "members"));
-    const state = provenState(root, entry);
-    if (owners.length === EMPTY || members.length === EMPTY || state === null) {
-      throw new TypeError(`${packageName}: invalid contract entry or missing proof (${JSON.stringify(entry)})`);
-    }
-    if (!owners.every((owner) => nonemptyText(owner)) || !members.every((member) => nonemptyText(member))) {
-      throw new TypeError(`${packageName}: expected nonempty owner and member names`);
+    const state = provenState(entry);
+    if (
+      state === null ||
+      owners.length === EMPTY ||
+      members.length === EMPTY ||
+      !owners.every((owner) => nonemptyText(owner)) ||
+      !members.every((member) => nonemptyText(member))
+    ) {
+      throw new TypeError(`invalid contract entry or missing proof (${JSON.stringify(entry)})`);
     }
     counts[state] += owners.length * members.length;
-    return owners.flatMap((owner) => members.map((member) => `${owner}.${member}`));
+    const qualified = owners.flatMap((owner) => members.map((member) => `${owner}.${member}`));
+    checkProof(root, state === "implemented" ? field(entry, "test") : null, qualified);
+    return qualified;
   });
   return { classified, counts };
 };
@@ -188,14 +185,14 @@ const checkPackage = (root: string, packageName: string, contract: unknown): str
   const version = field(contract, "version");
   const entries = field(contract, "entries");
   if (!nonemptyText(version) || !Array.isArray(entries)) {
-    throw new TypeError(`${packageName}: expected a version and contract entries`);
+    throw new TypeError("expected a version and contract entries");
   }
   const declared = declaredNames(root, packageName, version);
   if (declared.size === EMPTY) {
-    throw new Error(`${packageName}: no native contract members found`);
+    throw new Error("no native contract members found");
   }
-  const { classified, counts } = classify(root, packageName, entries);
-  checkNames(packageName, declared, classified);
+  const { classified, counts } = classify(root, entries);
+  checkNames(declared, classified);
   return `${packageName} ${version}: ${counts.implemented} implemented, ${counts.deviating} deviating, ${counts["not-implemented"]} not-implemented`;
 };
 
@@ -203,29 +200,28 @@ const checkLibraryCoverage = (
   repositoryRoot: string,
   contracts: unknown,
   matrix: readonly { readonly packageName: string; readonly state: string }[],
-): string[] => {
+): { readonly problems: readonly string[]; readonly summaries: readonly string[] } => {
   if (!isRecord(contracts)) {
-    throw new TypeError("Expected the library coverage inventory to be an object");
+    return { problems: ["Expected the library coverage inventory to be an object"], summaries: [] };
   }
-  for (const { packageName, state } of matrix) {
-    if (
-      state === "works" &&
-      packageName !== javascriptWrapper &&
-      !pendingContracts.has(packageName) &&
-      !Object.hasOwn(contracts, packageName)
-    ) {
-      throw new Error(`${packageName}: works requires a native contract list`);
+  const problems = matrix
+    .filter(
+      ({ packageName, state }) =>
+        state === "works" &&
+        packageName !== "@effect/sql-sqlite-react-native" &&
+        !pendingContracts.has(packageName) &&
+        !Object.hasOwn(contracts, packageName),
+    )
+    .map(({ packageName }) => `${packageName}: works requires a native contract list`);
+  const summaries = Object.entries(contracts).flatMap(([packageName, contract]) => {
+    try {
+      return [checkPackage(repositoryRoot, packageName, contract)];
+    } catch (error) {
+      problems.push(`${packageName}: ${String(error).replace(/^\w*Error: /u, "")}`);
+      return [];
     }
-  }
-  return Object.entries(contracts).map(([packageName, contract]) =>
-    checkPackage(repositoryRoot, packageName, contract),
-  );
+  });
+  return { problems, summaries };
 };
 
-const runLibraryCoverage = (): void => {
-  for (const summary of checkLibraryCoverage(path.resolve(import.meta.dirname, "../.."), inventory, ecosystemMatrix)) {
-    process.stdout.write(`${summary}\n`);
-  }
-};
-
-export { checkLibraryCoverage, runLibraryCoverage };
+export { checkLibraryCoverage };

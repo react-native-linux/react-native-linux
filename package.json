@@ -19,10 +19,6 @@
     }
   },
   "type": "module",
-  "imports": {
-    "#repo/*.js": "./*.ts",
-    "#repo/*.json": "./*.json"
-  },
   "scripts": {
     "commitlint": "commitlint --from origin/main",
     "codegen": "bun scripts/codegen-core.ts",
@@ -46,7 +42,7 @@
     "manifest-schema:generate": "bun scripts/linux-bundle-manifest-schema.ts generate",
     "focus-traversal:check": "bun scripts/focus-traversal.ts",
     "pack:local": "bun scripts/pack-local.ts",
-    "library-coverage:check": "bun -e \"import { runLibraryCoverage } from './scripts/prop-coverage/library-coverage.ts'; runLibraryCoverage()\"",
+    "library-coverage:check": "bun scripts/library-coverage.ts",
     "prop-coverage:check": "bun scripts/prop-coverage.ts check",
     "prop-coverage:report": "bun scripts/prop-coverage.ts report",
     "test": "vitest run --coverage",
