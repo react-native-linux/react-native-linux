@@ -1,5 +1,5 @@
-import Metro from "metro";
 import { embedExpoAppAssets, expoRouterTransformOptions } from "@react-native-linux/cli/expo-app-assets.ts";
+import Metro from "metro";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import { withLinuxLayer } from "./t3code-metro-config.ts";

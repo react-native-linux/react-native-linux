@@ -68,46 +68,45 @@ const componentError = "[console.error] TypeError: Cannot read property 'default
 
 describe("gradeWindowRun", () => {
   it("passes a run whose window presented, showed the main screen and exited cleanly with no startup error", () => {
-    expect(gradeWindowRun(cleanRun)).toStrictEqual([]);
+    expect(gradeWindowRun(cleanRun, "T3 Code", "New thread")).toStrictEqual([]);
   });
 
   it("reports both a JavaScript error and a failed sidebar interaction", () => {
     const driverFailure = "Settings did not open";
-    expect(gradeWindowRun({ ...cleanRun, driverFailure, trace: presented + componentError })).toStrictEqual([
-      `startup reported\n${componentError}`,
-      driverFailure,
-    ]);
+    expect(
+      gradeWindowRun({ ...cleanRun, driverFailure, trace: presented + componentError }, "T3 Code", "New thread"),
+    ).toStrictEqual([`startup reported\n${componentError}`, driverFailure]);
   });
 
   it("fails a run that showed LogBox's toast alone, and names what the last accessibility tree held", () => {
-    expect(
-      gradeWindowRun({ ...cleanRun, lastNames: ["8", "Failed to initialize devtools client"], mainScreenMs: null }),
-    ).toStrictEqual([
-      'T3 Code\'s main screen never showed its "New thread" button; the last accessibility tree named "8", "Failed to initialize devtools client"',
+    const lastNames = ["8", "Failed to initialize devtools client"];
+    expect(gradeWindowRun({ ...cleanRun, lastNames, mainScreenMs: null }, "Suuudokuuu", "Start puzzle")).toStrictEqual([
+      'Suuudokuuu\'s main screen never showed its "Start puzzle" button; the last accessibility tree named "8", "Failed to initialize devtools client"',
     ]);
   });
 
   it("fails a root render error React reported only through console.error, and leads with it", () => {
     const trace = `${presented}Running "main"\n${statusBarError}\n${componentError}\n  isComponentError: true }\n`;
 
-    expect(gradeWindowRun({ ...cleanRun, lastNames: [], mainScreenMs: null, trace })).toStrictEqual([
+    expect(
+      gradeWindowRun({ ...cleanRun, lastNames: [], mainScreenMs: null, trace }, "T3 Code", "New thread"),
+    ).toStrictEqual([
       `startup reported\n${statusBarError}\n${componentError}`,
       'T3 Code\'s main screen never showed its "New thread" button; the last accessibility tree named nothing',
     ]);
   });
 
   it("fails a run that never got a socket, a frame, a close or a clean exit", () => {
-    expect(
-      gradeWindowRun({
-        exitCode: null,
-        hasSocket: false,
-        isTraceClosed: false,
-        lastNames: [],
-        mainScreenMs: null,
-        signal: "SIGKILL",
-        trace: "",
-      }),
-    ).toStrictEqual([
+    const run = {
+      exitCode: null,
+      hasSocket: false,
+      isTraceClosed: false,
+      lastNames: [],
+      mainScreenMs: null,
+      signal: "SIGKILL",
+      trace: "",
+    };
+    expect(gradeWindowRun(run, "T3 Code", "New thread")).toStrictEqual([
       "the compositor never created a wayland socket",
       'the window never printed "[rnl-present] first frame presented"',
       'T3 Code\'s main screen never showed its "New thread" button; the last accessibility tree named nothing',
