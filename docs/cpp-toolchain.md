@@ -5557,11 +5557,11 @@ wl_pointer / wl_keyboard ─▶ WaylandSeat ─▶ InputQueue ─┐        fram
 React's responder system reads only touch events, and every `Pressable`, `Touchable*` and `Text onPress` presses
 through it; Pressability ignores the pointer `click` on purpose, so a press never ran twice on the platforms that
 send both. Android sends touch events beside every pointer gesture, and react-native-windows synthesizes them from
-the mouse, so `InputDispatcher::dispatchTouch` does too:
+the mouse. `InputDispatcher::dispatchContact` follows the same pattern.
 
 - A primary press sends `touchStart` to the node under it.
-- While the button is held, every motion sends `touchMove`, and the release sends `touchEnd`. Both go to that same
-  node, because a touch keeps its start node as its target where the pointer events retarget.
+- While the button is held, every motion sends `touchMove`, and the release sends `touchEnd`. Both go to the
+  start node or its nearest surviving ancestor if it unmounts.
 - A pointer leave, or a wheel that scrolls during the press, sends `touchCancel`.
 - Each step's touch event follows its pointer events, the order Android's `ReactRootView` sends them in. The move
   that activates a gesture is therefore the move whose touch the gesture's root view claims (#168, see
@@ -5753,8 +5753,8 @@ two are surface-space; upstream's own `asJSIValue` aliases `pageX/Y` to `clientX
 Native scrolls the whole surface the way a browser scrolls a page. `clientX/Y` and `screenX/Y` are
 `event.surfacePoint` verbatim: this platform has one window and no independent screen space to report. `offsetX/Y`
 is the one number that is not the press point itself — it is the press point expressed in the target's own local
-box, after every transform between it and the surface, which is this platform's `locationX/Y` since nothing here
-ever builds a legacy `Touch` payload (touch is deferred, above).
+box, after every transform between it and the surface. The same local coordinates supply the pointer event’s
+`offsetX/Y` and the responder touch’s `locationX/Y` for that target.
 
 Filling it used to be `event.surfacePoint - targetOrigin`, where `targetOrigin` was the target's forward-mapped
 absolute origin — the same origin `SceneHit` returns and the same one #97's hit-testing tests pin. That is exactly
