@@ -57,6 +57,8 @@ constexpr Tag kPanelTag = 30;
 constexpr Tag kChildTag = 31;
 constexpr int kPrimaryButton = 0;
 constexpr facebook::react::SurfaceId kSurfaceId = 1;
+const InputEvent kTouchDownOnChild{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2};
+const InputEvent kTouchUp{.kind = InputEventKind::TouchUp, .touchId = 2};
 
 using ChildList = std::vector<std::shared_ptr<const ShadowNode>>;
 
@@ -397,13 +399,11 @@ TEST_F(InputEventDispatchConformanceTest, RepeatedDownCancelsTheOldTargetBeforeR
 }
 
 TEST_F(InputEventDispatchConformanceTest, RemovingThePressedChildContinuesOnThePanelAndReleasesItsSlot) {
-    const InputEvent down{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2};
-    const InputEvent up{.kind = InputEventKind::TouchUp, .touchId = 2};
-    dispatcher_->dispatch({down});
+    dispatcher_->dispatch({kTouchDownOnChild});
     recordedEvents_->clear();
 
     removeChild();
-    dispatcher_->dispatch({{.kind = InputEventKind::TouchMove, .surfacePoint = {80, 80}, .touchId = 2}, up});
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchMove, .surfacePoint = {80, 80}, .touchId = 2}, kTouchUp});
     ASSERT_EQ(recordedTypes(),
               (std::vector<std::string>{"topPointerMove", "topTouchMove", "topPointerUp", "topTouchEnd"}));
     for (const auto& event : *recordedEvents_) {
@@ -416,7 +416,7 @@ TEST_F(InputEventDispatchConformanceTest, RemovingThePressedChildContinuesOnTheP
     EXPECT_EQ(release.pointer->offsetPoint.y, 80);
 
     recordedEvents_->clear();
-    dispatcher_->dispatch({down, up});
+    dispatcher_->dispatch({kTouchDownOnChild, kTouchUp});
     EXPECT_EQ(recordedTypes(),
               (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerUp", "topClick", "topTouchEnd"}));
     EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
@@ -451,20 +451,18 @@ TEST_F(InputEventDispatchConformanceTest, TwoRestingFingersKeepTheSurvivingButto
 
 TEST_F(InputEventDispatchConformanceTest, AContactWithoutAnySurvivingViewEndsOnceAndFreesItsSlot) {
     const auto panel = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
-    const InputEvent down{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2};
-    const InputEvent up{.kind = InputEventKind::TouchUp, .touchId = 2};
-    dispatcher_->dispatch({down});
+    dispatcher_->dispatch({kTouchDownOnChild});
     recordedEvents_->clear();
 
     react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>());
-    dispatcher_->dispatch({up, up});
+    dispatcher_->dispatch({kTouchUp, kTouchUp});
     ASSERT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerUp", "topTouchEnd"}));
     EXPECT_EQ(recordedEventOfType("topPointerUp").tag, kChildTag);
     EXPECT_EQ(recordedEventOfType("topTouchEnd").tag, kChildTag);
 
     react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{panel}));
     recordedEvents_->clear();
-    dispatcher_->dispatch({down, up});
+    dispatcher_->dispatch({kTouchDownOnChild, kTouchUp});
     EXPECT_EQ(recordedEventOfType("topClick").tag, kChildTag);
 }
 

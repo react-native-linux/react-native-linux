@@ -92,6 +92,11 @@ protected:
         mountingManager_->executeMount(kSurfaceId, std::move(transaction.value()));
     }
 
+    void presentModalOverInvoker() {
+        present({button(kInvokerTag), modal(kModalTag, {})});
+        dispatcher_->dispatch({});
+    }
+
     static InputEvent press(float x, float y) {
         return InputEvent{.kind = InputEventKind::PointerButtonPress, .surfacePoint = {.x = x, .y = y}};
     }
@@ -293,8 +298,7 @@ TEST_F(ModalFocusTest, PresentingCancelsATouchBeneathAndIgnoresItsRelease) {
     dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {10, 10}, .touchId = 2}});
     takeEvents();
 
-    present({button(kInvokerTag), modal(kModalTag, {})});
-    dispatcher_->dispatch({});
+    presentModalOverInvoker();
     EXPECT_EQ(takeEvents(), (std::vector<std::string>{"21:topPointerCancel", "21:topTouchCancel"}));
 
     dispatcher_->dispatch({{.kind = InputEventKind::TouchUp, .touchId = 2}});
@@ -306,8 +310,7 @@ TEST_F(ModalFocusTest, PresentingCancelsAPressBeneath) {
     dispatcher_->dispatch({InputEvent{.kind = InputEventKind::PointerButtonPress, .surfacePoint = {.x = 10, .y = 10}}});
     takeEvents();
 
-    present({button(kInvokerTag), modal(kModalTag, {})});
-    dispatcher_->dispatch({});
+    presentModalOverInvoker();
 
     EXPECT_EQ(takeEvents(), (std::vector<std::string>{"21:topTouchCancel", "21:topBlur"}));
 }
@@ -316,8 +319,7 @@ TEST_F(ModalFocusTest, PresentingCancelsAPressBeneath) {
 TEST_F(ModalFocusTest, APressHeldThroughAModalClicksNothingOnRelease) {
     present({button(kInvokerTag)});
     dispatcher_->dispatch({press(10, 10)});
-    present({button(kInvokerTag), modal(kModalTag, {})});
-    dispatcher_->dispatch({});
+    presentModalOverInvoker();
     present({button(kInvokerTag)});
     dispatcher_->dispatch({});
     takeEvents();
