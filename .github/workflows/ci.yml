@@ -1085,6 +1085,8 @@ jobs:
       - *autolink_cpp_libraries
       - *window_configure
       - *window_build
+      - name: Build rnl_inject
+        run: cmake --build build/dev --target rnl_inject
       - *window_install_cage
 
       - name: Prepare the pinned T3 Code checkout

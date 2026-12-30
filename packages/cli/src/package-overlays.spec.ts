@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
 import { linuxPackageOverlayIndex, resolveLinuxPackageOverlayForResolvedFile } from "./package-overlays.ts";
-import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 const expoPolyfill = (fileName: string): string =>
@@ -54,5 +55,35 @@ describe("resolveLinuxPackageOverlayForResolvedFile", () => {
     ["/app/src/polyfill/index.js", "linux"],
   ])("leaves %s alone on %s", (filePath, platform) => {
     expect(resolveLinuxPackageOverlayForResolvedFile(filePath, platform)).toBeNull();
+  });
+});
+
+describe("React Navigation native stack", () => {
+  const harness = createRequire(new URL("../../test-harness/package.json", import.meta.url));
+  const root = path.dirname(harness.resolve("@react-navigation/native-stack/package.json"));
+
+  it.each([
+    ["src", "tsx"],
+    ["lib/module", "js"],
+  ])("selects the installed %s navigator's JavaScript view", (directory, extension) => {
+    const navigator = path.join(root, directory, "navigators", `createNativeStackNavigator.${extension}`);
+    expect(readFileSync(navigator, "utf8")).toContain("../views/NativeStackView");
+    const view = path.join(root, directory, "views", "NativeStackView");
+    const native = `${view}.native.${extension}`;
+    const sibling = `${view}.${extension}`;
+    expect(resolveLinuxPackageOverlayForResolvedFile(native, "linux")).toBe(sibling);
+    expect(resolveLinuxPackageOverlayForResolvedFile(native, "ios")).toBeNull();
+    for (const file of [native, sibling]) {
+      expect(readFileSync(file, "utf8")).toContain("export function NativeStackView");
+    }
+  });
+
+  it.each([
+    "@react-navigation/native-stack-extra/views/NativeStackView.native.js",
+    "@react-navigation/native-stack/views/CustomNativeStackView.native.tsx",
+    "@react-navigation/native-stack/views/NativeStackView.js",
+    "expo-router/build/react-navigation/native-stack/views/NativeStackView.native.js",
+  ])("leaves %s alone", (file) => {
+    expect(resolveLinuxPackageOverlayForResolvedFile(`/app/node_modules/${file}`, "linux")).toBeNull();
   });
 });

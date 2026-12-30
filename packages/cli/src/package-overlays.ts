@@ -42,7 +42,18 @@ const packageSubpathOf = (filePath: string): string => packageSubpathPattern.exe
  * The file a linux bundle takes in place of a resolved package file that `linuxPackageOverlayIndex` names, the package
  * counterpart of `react-native`'s `linuxOverlayIndex`; null for every other file.
  */
-const resolveLinuxPackageOverlayForResolvedFile = (filePath: string, platform: string | null): string | null =>
-  platform === linuxPlatform ? (linuxPackageOverlayIndex[packageSubpathOf(filePath)] ?? null) : null;
+const resolveLinuxPackageOverlayForResolvedFile = (filePath: string, platform: string | null): string | null => {
+  if (platform !== linuxPlatform) {
+    return null;
+  }
+
+  const subpath = packageSubpathOf(filePath);
+
+  if (/^@react-navigation[/\\]native-stack[/\\].*[/\\]NativeStackView\.native$/u.test(subpath)) {
+    return filePath.replace(/\.native(?=\.[^.]+$)/u, "");
+  }
+
+  return linuxPackageOverlayIndex[subpath] ?? null;
+};
 
 export { coreDirectory, linuxPackageOverlayIndex, resolveLinuxPackageOverlayForResolvedFile };

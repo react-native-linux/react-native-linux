@@ -179,6 +179,11 @@ The original dependency order for epic #634, with the current fixture command be
    We require the `t3code` CI job before merging so a runtime or rendering regression in the real app cannot
    pass on the strength of the smaller test bundles alone (#821). The maintainer updating the pin changes
    `T3CODE_REVISION` in a dedicated PR, reruns the fixture, and reviews any golden changes.
+   The paired fixture captures the empty workspace before input. It checks the Filter and Settings actions
+   by pointer and keyboard while resizing the window from 1280 to 800 px and back (#906). The sidebar
+   shrinks from 380 to 280 px. Its header stays 64 px high with a 16 px title inset and 4 px list margins.
+   A separate `native-stack` scenario measures a representative first row. Mounting T3’s populated list
+   currently triggers a rejected screen reader query (#907).
 8. **The measurement**: against the Electron build (#642), with frame pacing (#20) and the trace surface (#90).
 
 Secondary screens come after the fixture: attachments (#650), webviews (#272), notifications (#274), the image
@@ -225,12 +230,12 @@ transitive package.
 | `react-native-reanimated` | `4.7.1` | tracked | #144 | 37 files |
 | `react-native-worklets` | `0.13.1` | tracked | #135 | from Reanimated and the behaviour probe |
 | `react-native-gesture-handler` | `~3.5.0` | tracked | #168 | imported by the entry |
-| `react-native-screens` | `file:deps/react-native-screens-5.0.0-t3.50.tgz` | tracked | #166 | T3 Code's fork, imported by the entry; under React Navigation native-stack. With the registry's 4.30.1 descriptors autolinked, the root stack's Home and the pairing form in its detail pane render (#814) |
+| `react-native-screens` | `file:deps/react-native-screens-5.0.0-t3.50.tgz` | tracked | #166 | The registry’s 4.30.1 descriptors support the fork’s root stack and pairing form (#814). Linux selects React Navigation’s JavaScript stack for the sidebar header and its Filter and Settings buttons (#891, #892). Expo Router ships a separate stack (#904). |
 | `react-native-safe-area-context` | `~5.11.1` | works | `packages/test-harness/e2e/screen-chrome-resized.json` | 71 files. `initialWindowMetrics` uses the logical content size before the first mount. Providers send zero insets and root-relative frames on mount, resize and ancestor movement (#806, #161). |
 | `react-native-svg` | `15.16.1` | tracked | #167 | The pinned T3 Code main-screen fixture draws the T3 wordmark beside “Code” from an SVG path (#881). The empty workspace does not exercise provider icons or charts. |
 | `react-native-nitro-modules` | `0.37.2` | tracked | #152 | the highlights module; 0.37.2 throws as it loads, so the desktop profile resolves it to a stand-in whose hybrid objects are TurboModules (below) |
 | `nitro-core` | `0.37.2` | tracked | #152 | from react-native-nitro-modules |
-| `@tabler/icons-react-native` | `^3.44.0` | tracked | #167 | The empty workspace does not exercise Tabler. The Linux bundle resolves the common `AppSymbol`, which sends `sidebar.left` to `expo-symbols`. Only the Android variant maps it to Tabler’s `IconLayoutSidebar`. |
+| `@tabler/icons-react-native` | `^3.44.0` | tracked | #167 | The Linux `AppSymbol` variant reuses T3’s Android mapping. The paired workspace draws the Filter and Settings icons and the empty detail’s `IconLayoutSidebar` with react-native-svg (#892, #898). |
 | `expo-file-system` | `~58.0.13` | tracked | #269 | 22 files: attachments and caches |
 | `expo-secure-store` | `~58.0.2` | works | `packages/expo/e2e/expo-secure-store.json` | tokens and DPoP keys; the desktop keyring over the Secret Service, or an encrypted file under the application directory when the session has none, which protects against copying only |
 | `expo-web-browser` | `~58.0.7` | tracked | #271 | cloud sign-in |
