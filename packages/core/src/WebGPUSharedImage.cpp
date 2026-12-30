@@ -184,9 +184,7 @@ struct WebGPUSharedImage {
         shared = producer.ImportSharedTextureMemory(&importInfo);
         close(descriptor);
         wgpu::SharedTextureMemoryProperties actual;
-        if (!shared || shared.GetProperties(&actual) != wgpu::Status::Success ||
-            actual.size.width != source.GetWidth() || actual.size.height != source.GetHeight() ||
-            actual.format != source.GetFormat()) {
+        if (!shared || shared.GetProperties(&actual) != wgpu::Status::Success) {
             return false;
         }
         wgpu::TextureDescriptor texture{
@@ -252,6 +250,9 @@ bool copyWebGPUImage(std::shared_ptr<WebGPUSharedImage>& slot, const WebGPUDevic
     wgpu::SharedFenceSyncFDExportInfo syncFile;
     wgpu::SharedFenceExportInfo fenceInfo{.nextInChain = &syncFile};
     end.fences[0].ExportInfo(&fenceInfo);
+    if (fenceInfo.type != wgpu::SharedFenceType::SyncFD) {
+        return false;
+    }
     if (syncFile.handle != -1) {
         image.syncDescriptor = fcntl(syncFile.handle, F_DUPFD_CLOEXEC, 0);
         if (image.syncDescriptor < 0) {
@@ -324,7 +325,9 @@ std::shared_ptr<void> acquireWebGPUImage(WebGPUSharedImage& image) {
         return {};
     }
     const auto submitted = vkQueueSubmit(queue, 1, &submit, image.acquireFence);
-    image.acquireSubmitted = webGPUAcquireSubmitted(submitted);
+    // A lost device can leave submitted work in use.
+    // https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device
+    image.acquireSubmitted = submitted == VK_SUCCESS || submitted == VK_ERROR_DEVICE_LOST;
     if (submitted != VK_SUCCESS) {
         return {};
     }

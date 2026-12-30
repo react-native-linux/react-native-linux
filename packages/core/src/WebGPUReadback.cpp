@@ -169,7 +169,7 @@ void WebGPUReadback::stage(wgpu::Texture& texture, const wgpu::SurfaceConfigurat
         {
             std::lock_guard lock(mutex_);
             if (generation == generation_) {
-                fallback("no-vulkan-device", Probe);
+                fallback("no-vulkan-device");
             }
         }
 #endif

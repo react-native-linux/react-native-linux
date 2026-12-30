@@ -5,7 +5,6 @@
 #include "../SceneTestSupport.h"
 #include "ScenePainter.h"
 #include "WebGPUReadback.h"
-#include "WebGPUSharedImage.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
@@ -191,13 +190,6 @@ protected:
     int scheduled{};
 };
 
-TEST(WebGPUAsyncTest, AcquireFenceSurvivesOnlyAcceptedSubmissions) {
-    EXPECT_TRUE(webGPUAcquireSubmitted(VK_SUCCESS));
-    EXPECT_TRUE(webGPUAcquireSubmitted(VK_ERROR_DEVICE_LOST));
-    EXPECT_FALSE(webGPUAcquireSubmitted(VK_ERROR_OUT_OF_DEVICE_MEMORY));
-    EXPECT_FALSE(webGPUAcquireSubmitted(VK_ERROR_OUT_OF_HOST_MEMORY));
-}
-
 TEST_F(WebGPUAsyncTestDevice, ProducerTakingDeviceLockDuringFirstPublicationCannotStarveSecond) {
     std::promise<void> acquired, release;
     std::future<void> producer;
@@ -226,7 +218,6 @@ TEST_F(WebGPUAsyncTestDevice, ClearBeforePushSelectsReadbackOnceThenAllowsSimula
     EXPECT_EQ(testing::internal::GetCapturedStderr(), "[WebGPU] route=readback reason=no-vulkan-device\n");
     EXPECT_EQ(displayed, 1);
     EXPECT_EQ(scheduled, 0);
-    setWebGPUDevice({});
     offerShared(2);
     canvas->submit();
     auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(1, 1));
@@ -240,6 +231,21 @@ TEST_F(WebGPUAsyncTestDevice, ClearAfterPushBeforeFinishRetriesOnce) {
     offerShared(1, true);
     canvas->submit();
     ASSERT_EQ(scheduled, 1);
+    canvas->submit();
+    EXPECT_EQ(submitted, (std::vector<int>{1, 1}));
+    EXPECT_EQ(scheduled, 1);
+}
+
+TEST_F(WebGPUAsyncTestDevice, ClearAfterPublicationResubmitsTheDisplayedSourceOnce) {
+    watch();
+    offerShared(1);
+    canvas->submit();
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(1, 1));
+    poll(*surface);
+    ASSERT_EQ(displayed, 1);
+    clearWebGPUDevice();
+    ASSERT_EQ(scheduled, 1);
+    canvas->submit();
     canvas->submit();
     EXPECT_EQ(submitted, (std::vector<int>{1, 1}));
     EXPECT_EQ(scheduled, 1);

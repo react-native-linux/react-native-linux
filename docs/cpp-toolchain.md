@@ -8276,7 +8276,8 @@ CI sanitizer jobs exercise state tests but omit the real WebGPU Vulkan path and 
 CMake applies [the patch](../packages/core/patches/react-native-webgpu.patch) to a build copy of the package's
 `cpp/`. Remove the `SurfaceRegistry.h` hook when upstream exposes offscreen frame presentation and attachment.
 Remove the `GPUCanvasContext.cpp` hook when upstream forwards alpha mode and colour settings.
-Remove the `GPUAdapter.cpp` hook once Dawn logging no longer calls JSI on arbitrary threads.
+Remove the `GPUAdapter.cpp` logging hook once Dawn logging no longer calls JSI on arbitrary threads, and its shared
+memory and fence feature request when upstream requests those features on Linux.
 Drop the `RuntimeContext` overload when upstream can await a future by Dawn instance alone.
 Remove the `AsyncTaskHandle`, `RuntimeContext` and `GPUDevice` teardown hooks when upstream releases pending
 promises and `device.lost` callbacks before runtime destruction and ignores late completions after reload.
@@ -8287,9 +8288,9 @@ Skia uses shared Vulkan images when supported and CPU readback otherwise. The ca
 `implicitDeviceSynchronization` (enabled by default). `createImageBitmap`, view snapshots, video playback and
 native frame import report unsupported errors. `NativeBufferView` logs a warning and mounts empty.
 A canvas restored after hiding or suspension can remain empty until the next draw.
-Renderer device loss retries the latest unpublished frame. A canvas already showing a shared frame stays blank
-until its next draw. A frame presented before
-Vulkan returns can use readback with `reason=no-vulkan-device`. The next frame probes sharing again.
+Renderer device loss copies each shared canvas's latest frame again, so each canvas keeps that frame's source
+texture (width × height × 4 bytes) until its next draw. A frame presented before Vulkan returns can use readback
+with `reason=no-vulkan-device`. The next frame probes sharing again.
 Worker presentation remains untested with real Dawn.
 
 Readback can stall JavaScript for the duration of GPU work. The thread waiting for the buffer map can hold

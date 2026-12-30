@@ -22,12 +22,6 @@ struct WebGPUDevice {
     GrDirectContext* context;
 };
 
-// A lost device can leave submitted work in use.
-// https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device
-constexpr bool webGPUAcquireSubmitted(VkResult result) {
-    return result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST;
-}
-
 bool webGPUDeviceExtensions(VkPhysicalDevice);
 const char* webGPUSharingFailure(const WebGPUDevice&, const wgpu::Device&);
 // Producer owns a free slot through submit. Only the frame thread acquires and retires it.

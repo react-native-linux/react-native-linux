@@ -198,9 +198,6 @@ private:
         std::unique_lock lock(mutex_);
         poll_ = {};
         submitting_ = {};
-        if (shared_.pending.empty()) {
-            shared_.latest = {};
-        }
         if (generation == generation_ && publish_ && frame) {
             sharedFrame_ = shared;
             auto publish = publish_;
