@@ -453,8 +453,8 @@ jobs:
       # packages/cli/test-fixtures/cpp-library) is autolinked into every host this configure builds. The JSON is
       # the shape `react-native config` prints, with the Android descriptor the template's react-native.config.js
       # declares; the library itself carries no Linux file. #150: react-native-safe-area-context,
-      # react-native-svg and react-native-screens too, from the registry tarballs as an app installs them, so the
-      # descriptors in their own `common/cpp` compile and register unmodified. Their `componentDescriptors` are the
+      # react-native-screens from the registry and react-native-svg from the harness install, so their shared
+      # C++ descriptors compile and register unmodified. Their `componentDescriptors` are the
       # ones each library's react-native.config.js declares for Android, as `react-native config` prints them.
       # #640: an application's own Expo module keeps its Linux code in linux/ and is named, with its root, by the
       # application's react-native.config.js; its entry is the one `react-native config` prints for that declaration.
@@ -479,9 +479,7 @@ jobs:
           }
           safe_area_context=$(registry_library react-native-safe-area-context 5.11.1 \
             ddf7446e0b7a6c2bc453ab8e87a258338c6126bd61a694fc0fc869ee4460d7a1)
-          svg_version=$(jq -er '."react-native-svg".version' docs/library-coverage.json)
-          svg=$(registry_library react-native-svg "$svg_version" \
-            6142083abdb5772be857ff2ad196488a032591aeb956750ff9bf0ea52bae77e1)
+          svg=$(node scripts/autolink-harness.ts --dependency "$GITHUB_WORKSPACE/packages/test-harness/node_modules/react-native-svg")
           screens=$(registry_library react-native-screens 4.30.1 \
             04593f281d706615907e8df114288daa5145c4f5360c4743356dd460e979d23a)
           t3_native_controls="$GITHUB_WORKSPACE/packages/test-harness/modules/t3-native-controls"
