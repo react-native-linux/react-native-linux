@@ -31,17 +31,15 @@ private:
         const std::shared_ptr<const facebook::react::MountingCoordinator>& mountingCoordinator) override {
         const facebook::react::SurfaceId surfaceId = mountingCoordinator->getSurfaceId();
 
-        {
-            const std::lock_guard<std::recursive_mutex> guard(mountMutex_);
-            std::optional<facebook::react::MountingTransaction> transaction = mountingCoordinator->pullTransaction();
+        std::unique_lock<std::recursive_mutex> lock(mountMutex_);
+        std::optional<facebook::react::MountingTransaction> transaction = mountingCoordinator->pullTransaction();
 
-            if (!transaction.has_value() || transaction->getMutations().empty()) {
-                return;
-            }
-
-            mountingManager_->executeMount(surfaceId, std::move(*transaction));
+        if (!transaction.has_value() || transaction->getMutations().empty()) {
+            return;
         }
 
+        mountingManager_->executeMount(surfaceId, std::move(*transaction));
+        lock.unlock();
         onAfterMount_(surfaceId);
     }
 
