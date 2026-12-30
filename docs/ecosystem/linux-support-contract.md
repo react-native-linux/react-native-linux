@@ -39,8 +39,9 @@ Compile new library-specific native code only when an application links the libr
   `*.cpp` files in `nitrogen/generated/shared/c++/` and `cpp/`. Both include paths are private to the library.
   Supply a separate target for `.c` files and vendored sources. For example, apps using `T3Highlights` need an
   explicit [lexer target](../../packages/test-harness/modules/t3-highlights/linux/CMakeLists.txt) alongside
-  the hybrid. Missing external headers (`react-native-mmkv` until #154) or a platform `#error`
-  (`react-native-fast-tflite`) can require a Linux descriptor or an app opt-out with `platforms.linux: null`.
+  the hybrid. Missing external headers (`react-native-mmkv` until #154), a platform `#error`
+  (`react-native-fast-tflite`), or an Android entry file in `cpp/` can require a Linux descriptor or an app
+  opt-out with `platforms.linux: null`.
 - **Fabric components.** Keep shared descriptors, shadow nodes and props in
   `common/cpp/react/renderer/components/<codegenConfig.name>/`. Component codegen runs independently of the
   native library verdict. A registered layout-only component with `ViewProps` can mount as a View, as in the

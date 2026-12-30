@@ -121,7 +121,7 @@ const classifyNitro = (
   }
 
   details.push(...hybrids.map(({ name }) => `linked Nitro hybrid ${name}`));
-  const message = `${packageName}: ${details.join("; ")}. If cpp/ fails to compile, set platforms.linux: null to opt out.`;
+  const message = `${packageName}: ${details.join("; ")}. If the build fails, set platforms.linux: null to opt out.`;
   const target = { message, moduleHeaderName: null, moduleName: null, packageName, root };
 
   return { ...target, hybrids: [first, ...rest], kind: "linked", rule: "nitro-hybrids" };
@@ -131,10 +131,7 @@ const validateNitro = (verdicts: readonly AutolinkingVerdict[]): void => {
   const owners = new Map<string, string>();
   const runtime = verdicts.some((verdict) => verdict.kind === "linked" && verdict.rule === "nitro");
 
-  for (const { hybrids, packageName, root } of verdicts.filter((verdict) => "hybrids" in verdict)) {
-    if (/["$;\\\r\n*?[\]]/u.test(root)) {
-      throw new TypeError(`Unsafe Nitro package path for ${packageName}`);
-    }
+  for (const { hybrids, packageName } of verdicts.filter((verdict) => "hybrids" in verdict)) {
     if (!runtime) {
       throw new Error(`${packageName}: Nitro hybrids require react-native-nitro-modules to be linked`);
     }

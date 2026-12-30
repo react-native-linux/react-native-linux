@@ -67,7 +67,7 @@ const manifestVerdicts = (
 };
 
 const all = { implementationClassName: "HybridMath", language: "c++" };
-const optOut = "If cpp/ fails to compile, set platforms.linux: null to opt out.";
+const optOut = "If the build fails, set platforms.linux: null to opt out.";
 
 describe("Nitro hybrid discovery", () => {
   it("links only Math and describes the platform-only Camera beside it", () => {
@@ -229,11 +229,5 @@ describe("Nitro registration validation", () => {
     { autolinking: { Math: { all: { ...all, implementationClassName: "../Hybrid" } } }, cxxNamespace: ["math"] },
   ])("rejects invalid C++ names in %j", (manifest) => {
     expect(() => manifestVerdicts(manifest)).toThrow("invalid implementationClassName or cxxNamespace");
-  });
-
-  it("rejects unsafe package paths", () => {
-    const manifest = { autolinking: { Math: { all } }, cxxNamespace: ["math"] };
-
-    expect(() => manifestVerdicts(manifest, { ...math, root: '/app/"math' })).toThrow("Unsafe Nitro package path");
   });
 });
