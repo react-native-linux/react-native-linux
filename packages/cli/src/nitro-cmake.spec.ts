@@ -37,7 +37,7 @@ it("builds the shared and implementation sources and registers only Math from th
       "}",
       "]=])",
       `add_library(rnl_nitro_Math OBJECT \${rnl_nitro_Math_SOURCES} "${binaryDirectory}/rnl_nitro_Math.cpp")`,
-      `target_include_directories(rnl_nitro_Math PRIVATE "${shared}" "${root}/cpp")`,
+      `target_include_directories(rnl_nitro_Math PRIVATE "${root}/cpp" "${shared}")`,
       "target_link_libraries(rnl_nitro_Math PRIVATE NitroModules)",
       "list(APPEND RNL_AUTOLINKED_TARGETS rnl_nitro_Math)",
     ].join("\n"),
@@ -93,7 +93,7 @@ it("isolates each package's HybridCounter.hpp and Configuration.hpp from the hos
     expect(cmake).toContain(`void register_${target}() {`);
     expect(cmake).toContain(`std::make_shared<::margelo::nitro::${name.toLowerCase()}::HybridCounter>()`);
     expect(cmake).toContain(
-      `target_include_directories(${target} PRIVATE "${directory}/nitrogen/generated/shared/c++" "${directory}/cpp")`,
+      `target_include_directories(${target} PRIVATE "${directory}/cpp" "${directory}/nitrogen/generated/shared/c++")`,
     );
     expect(cmake).toContain(`target_link_libraries(${target} PRIVATE NitroModules)`);
     expect(registration).toContain(`void register_${target}();`);

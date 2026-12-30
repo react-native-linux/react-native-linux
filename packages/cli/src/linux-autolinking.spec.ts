@@ -170,9 +170,12 @@ describe("discoverLinuxAutolinking, an explicit platforms.linux descriptor", () 
 });
 
 describe("discoverLinuxAutolinking, Nitro", () => {
+  const header = `${cppLibrary.root}/nitrogen/generated/shared/c++/HybridCameraSpec.hpp`;
+  const hybridFiles = { ...cppLibraryFiles, [header]: "virtual void capture() = 0;" };
+  const expoConfig = `${cppLibrary.root}/expo-module.config.json`;
+
   it("keeps the C++ TurboModule fallback when only Nitro headers are present", () => {
-    const header = `${cppLibrary.root}/nitrogen/generated/shared/c++/HybridCameraSpec.hpp`;
-    const verdict = discoverOne(cppLibrary, { ...cppLibraryFiles, [header]: "virtual void capture() = 0;" });
+    const verdict = discoverOne(cppLibrary, hybridFiles);
 
     expect(verdict).toMatchObject({
       cmakeListsPath: cppLibraryCMakeListsPath,
@@ -181,6 +184,33 @@ describe("discoverLinuxAutolinking, Nitro", () => {
     });
     expect(verdict?.message).toContain("missing nitro.json");
     expect(verdict?.message).toContain(`${header} (1 pure virtual method)`);
+  });
+
+  it("prefers Nitro with a manifest even when Expo and Android descriptors exist", () => {
+    const verdict = discoverOne(cppLibrary, {
+      ...hybridFiles,
+      [expoConfig]: "{}",
+      [`${cppLibrary.root}/nitro.json`]: "{}",
+    });
+
+    expect(verdict).toMatchObject({ kind: "nitro" });
+    expect(verdict?.message).toContain("no registrations in nitro.json");
+  });
+
+  it("preserves Expo precedence over Android and appends the Nitro diagnostic without a manifest", () => {
+    const verdict = discoverOne(cppLibrary, { ...hybridFiles, [expoConfig]: "{}" });
+
+    expect(verdict).toMatchObject({ kind: "expo-module" });
+    expect(verdict?.message).toContain("does not list linux");
+    expect(verdict?.message).toContain(`${header} (1 pure virtual method)`);
+  });
+
+  it("keeps the reason for rejecting Android alongside the missing manifest", () => {
+    const verdict = discoverOne(cppLibrary, { ...hybridFiles, [cppLibrarySourcePath]: "#include <jni.h>" });
+
+    expect(verdict).toMatchObject({ kind: "rejected" });
+    expect(verdict?.message).toContain("includes <jni.h>");
+    expect(verdict?.message).toContain("missing nitro.json");
   });
 
   it("fails loudly, naming the file, when a config is not a JSON object", () => {

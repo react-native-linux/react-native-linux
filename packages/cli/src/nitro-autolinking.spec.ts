@@ -45,17 +45,22 @@ describe("Nitro runtime discovery", () => {
   });
 });
 
-const manifestVerdicts = (manifest: unknown, dependency: AutolinkingDependency = math): readonly AutolinkingVerdict[] => {
+const manifestVerdicts = (
+  manifest: unknown,
+  dependency: AutolinkingDependency = math,
+  sources: Readonly<Record<string, string>> = {},
+): readonly AutolinkingVerdict[] => {
   const files = new Map([
     [path.join(dependency.root, "nitro.json"), JSON.stringify(manifest)],
     [path.join(dependency.root, "cpp/HybridMath.hpp"), ""],
     [path.join(dependency.root, "cpp/Adder.hpp"), ""],
+    ...Object.entries(sources),
   ]);
 
   return discoverLinuxAutolinking({
     applicationConfigPath: "/app/react-native.config.js",
     dependencies: [dependency, runtime],
-    listSourceFiles: () => [],
+    listSourceFiles: (directory) => [...files.keys()].filter((file) => path.dirname(file) === directory),
     optedOutDependencyNames: new Set(),
     readFile: (file) => files.get(file) ?? null,
   });
@@ -95,14 +100,40 @@ describe("Nitro hybrid discovery", () => {
     });
   });
 
-  it("links legacy cpp entries and skips only objects missing their implementation header", () => {
-    const autolinking = { Add: { cpp: "Adder" }, Multiply: { all: { ...all, implementationClassName: "Multiplier" } } };
+  it("links a legacy cpp entry alongside a platform-only object with cpp set to null", () => {
+    const autolinking = { Add: { cpp: "Adder" }, Camera: { cpp: null, ios: { language: "swift" } } };
     const [verdict] = manifestVerdicts({ autolinking, cxxNamespace: ["math"] });
 
     expect(verdict).toMatchObject({
       hybrids: [{ className: "margelo::nitro::math::Adder", header: "Adder.hpp", name: "Add" }],
-      message: `hybrid-math: linked Nitro hybrid Add; Multiply: missing ${math.root}/cpp/Multiplier.hpp; declare a custom build under platforms.linux`,
     });
+    expect(verdict?.message).toContain('no C++ "all" implementation for Camera');
+  });
+
+  it("skips the entire package when Multiply has a source file but no implementation header", () => {
+    const autolinking = { Add: { cpp: "Adder" }, Multiply: { all: { ...all, implementationClassName: "Multiplier" } } };
+    const spec = path.join(math.root, shared, "HybridMultiplySpec.hpp");
+    const [verdict] = manifestVerdicts({ autolinking, cxxNamespace: ["math"] }, math, {
+      [`${math.root}/cpp/Multiplier.cpp`]: '#include "Multiplier.hpp"',
+      [spec]: "virtual double multiply(double left, double right) = 0;",
+    });
+
+    assert(verdict?.kind === "nitro");
+    expect(verdict.message).toContain(`Multiply: missing ${math.root}/cpp/Multiplier.hpp`);
+    expect(verdict.message).toContain(`${spec} (1 pure virtual method)`);
+    expect(verdict.message).toContain("platforms.linux");
+    expect(verdict.message).not.toContain("linked");
+  });
+
+  it("skips the entire package when an extra implementation source includes JNI", () => {
+    const manifest = { autolinking: { Math: { all } }, cxxNamespace: ["math"] };
+    const source = `${math.root}/cpp/Android.cpp`;
+    const [verdict] = manifestVerdicts(manifest, math, { [source]: "#include <jni.h>" });
+
+    assert(verdict?.kind === "nitro");
+    expect(verdict.message).toContain(`${source} includes <jni.h>`);
+    expect(verdict.message).toContain("platforms.linux");
+    expect(verdict.message).not.toContain("linked");
   });
 
   it("leaves an unavailable implementation diagnostic-only", () => {
@@ -171,10 +202,10 @@ describe("Nitro hybrid discovery", () => {
 });
 
 describe("Nitro registration validation", () => {
-  it("accepts an explicitly linked Linux Nitro runtime", () => {
+  it("requires the built-in Nitro runtime rule when a hybrid is linked", () => {
     const explicit = { ...runtime, platforms: { linux: {} } };
 
-    expect(discover([math, explicit])).toMatchObject([{ rule: "nitro-hybrids" }, { rule: "explicit" }]);
+    expect(() => discover([math, explicit])).toThrow("built-in Nitro rule");
   });
 
   it("requires a linked Nitro runtime even when it was explicitly opted out", () => {
@@ -199,7 +230,7 @@ describe("Nitro registration validation", () => {
     { autolinking: { Math: { all } }, cxxNamespace: ["math::other"] },
     { autolinking: { Math: { all } }, cxxNamespace: [null] },
     { autolinking: { Math: { all: { language: "c++" } } }, cxxNamespace: ["math"] },
-    { autolinking: { Math: { all: { ...all, implementationClassName: "../Hybrid" } } }, cxxNamespace: [] },
+    { autolinking: { Math: { all: { ...all, implementationClassName: "../Hybrid" } } }, cxxNamespace: ["math"] },
   ])("rejects invalid C++ names in %j", (manifest) => {
     expect(() => manifestVerdicts(manifest)).toThrow("invalid implementationClassName or cxxNamespace");
   });
