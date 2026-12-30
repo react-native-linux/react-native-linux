@@ -1356,17 +1356,16 @@ runtime version check. `0.13` compiles its networking (`Networking/`) unconditio
 worklet runtime in Bundle Mode, with a platform `NetworkingBackend`. Linux supplies no worker networking backend (#921).
 A worker starts with the default settings, but calling `fetch` throws `ReferenceError: Property 'fetch' doesn't exist`.
 
-**Frame scheduling.** `patches/react-native-worklets@0.13.1.patch`, applied by Bun's
-`patchedDependencies`, makes the UI runtime's frame loop demand-driven (#671). Stock `nativeFlushQueue` requests the
-next native frame after every frame, so the frame clock never idles once the UI runtime starts. With the patch, a
-native frame is requested only by `requestAnimationFrame` (which worklets' `setTimeout`, `setImmediate` and
-`setInterval` polyfills are built on), `requestAnimationFrameFinalizer` or `queueMicrotask`. The upstream ask is
-software-mansion/react-native-reanimated#11237 (issue #10845), whose worklets half the patch is; it is deleted on
-the bump that contains it. The `worklets-round-trip` scenario's `maxJournalledFrames` is its proof: an idle window
-caps the run at 28 journalled frames (measured 20–22, against 388 unpatched), and a UI-runtime `setTimeout` started from idle still fires. Bun applies `patchedDependencies` only in the workspace that declares it, so an app outside this repository must carry the same patch (its package manager's `patchedDependencies` or patch-package) until the upstream ask ships; #681 owns delivering it to apps.
+**Frame scheduling.** For Worklets 0.13, the Linux resolver supplies a virtual `requestAnimationFrame.ts`
+based on [upstream #11237](https://github.com/software-mansion/react-native-reanimated/pull/11237).
+After startup, only callbacks, finalizers and microtasks request native frames. Worklets 0.14 and later use
+their own scheduler. `bun run test:fresh-project` checks that a packed app idles after a UI worklet returns.
+The `worklets-round-trip` scenario also checks that a UI timer wakes the idle runtime (#671).
 
-The `RuntimeManager.cpp` hunk copies a worker initialization error's message before the worker and its JSI
-values expire. Drop it when upstream propagates the error without sharing a JSI value across runtimes (#916).
+**Patch policy.** `patches/react-native-worklets@0.13.1.patch` retains two workspace fixes. The harness Babel
+plugin backports [import forwarding](https://github.com/software-mansion/react-native-reanimated/pull/11995).
+The native build's `RuntimeManager.cpp` copies a worker initialization error's message before the worker and its
+JSI values expire. Drop that hunk when upstream propagates errors safely across runtimes (#916).
 
 Where `Common/cpp` does not build on a third platform, `src/WorkletsLinuxPrefix.h` — the
 counterpart of the package's Android `WorkletsPCH.h`, compiled in as a precompiled prefix — makes up the
@@ -1419,9 +1418,17 @@ that thread, and it is compiled into `rnl_worklets`, which `rnl_react_core` now 
   teardown. `ScriptLoader` skips the application entry and calls Metro module `-2` on each runtime. Reload creates
   a fresh host and bundle. Create workers from the React Native runtime. Creating a worker inside a UI worklet
   can invert the runtime and registry lock order in Worklets 0.13.1 (#920).
-- Drop the Metro 0.87.4 patch when cold builds can hash generated `.worklets` files after the initial crawl.
-  Drop the Worklets import forwarding hunk when the pin includes
-  [upstream #11995](https://github.com/software-mansion/react-native-reanimated/pull/11995) for `@babel/traverse` 7.29.16+.
+- For Worklets 0.13 and 0.14, the Linux resolver serves generated `.worklets/<id>.js` files as virtual modules.
+  This preserves numeric IDs and lets Metro load files created after its initial crawl. Worklets 0.15 and later
+  bypass this adaptation. When Worklets wraps the Linux resolver, add one line after `getBundleModeMetroConfig(config)`.
+  The Suuudokuuu harness already runs the Linux resolver outside Worklets (#917), so it needs no extra line.
+
+  ```js
+  config.resolver.resolveRequest = require('@react-native-linux/cli/metro-config.ts').withLinuxWorklets(config.resolver.resolveRequest);
+  ```
+
+- For Bundle Mode import forwarding with stock Worklets 0.13, keep `@babel/traverse` below 7.29.16.
+  The coordinated native upgrade to Reanimated 4.9 and Worklets 0.15 supports React Native 0.87–0.89 (#954).
 - The spec's three methods are registered by hand instead of from a generated `NativeWorkletsModuleCxxSpec`.
   Generating library specs is the autolinking driver's job, which is #137. The worklets Babel plugin and Metro
   resolution are #137 as well, so the `runOnUI`/`runOnJS` end-to-end test lands there.
@@ -1472,7 +1479,7 @@ racing the frame thread under TSan, and an install that no UI-runtime frame sees
 e2e scenario runs a stock `useSharedValue` + `withTiming` while the JavaScript thread is held, and compares the
 final frame against a golden.
 
-Stock Reanimated re-queues its mapper run as a frame finalizer after every run, so with the worklets patch alone an
+Stock Reanimated re-queues its mapper run as a frame finalizer after every run, so with the Worklets scheduler alone an
 app that starts Reanimated still requests a UI-runtime frame every frame, and its backend callback never goes idle.
 Patch `0004-idle-mapper-runs` (`packages/reanimated/README.md`) queues a mapper run only when a mapper starts or
 stops, one of its inputs changes, or a finalizer is requested: the Reanimated half of the same upstream ask. With

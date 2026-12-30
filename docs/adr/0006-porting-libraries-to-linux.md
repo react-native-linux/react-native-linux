@@ -64,9 +64,9 @@ The [port guide](../ecosystem/linux-support-contract.md) explains the proof and 
 - [Reanimated](../../packages/reanimated/README.md) vendors the shared C++ and JavaScript. Its patches cover
   generic-platform synchronous props, teardown and idle behavior. Drop each patch at the upstream version
   that makes it unnecessary and retire the overlay when the release runs on Linux with the host adapter.
-  [Worklets](../../patches/react-native-worklets@0.13.1.patch) uses a separate patch against the installed peer
-  package to keep the UI runtime from requesting frames while idle. Remove it when an upstream release
-  requests frames only while work is queued.
+  For Worklets 0.13, the [Linux Metro resolver](../../packages/cli/src/metro-worklets.ts) supplies a virtual
+  scheduler that requests UI frames only while work is queued. Worklets 0.14 and later use the upstream
+  scheduler. Remove the virtual scheduler when support for 0.13 ends.
 - [Enriched Markdown](../../packages/enriched-markdown/README.md) is a replacement package. The mobile
   implementations use platform text views and the web implementation requires WebAssembly and a DOM.
   The Linux package renders through React Native Text and View. Remove its alias and replacement when the

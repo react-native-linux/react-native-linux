@@ -1,4 +1,11 @@
-import { argv, execPath, stdout } from "node:process";
+import {
+  RENDER_TIMEOUT_MS,
+  TEXT_INPUT_TRACE,
+  assertTextInputTrace,
+  assertWorkletFrames,
+  waitForTrace,
+} from "./fresh-project-checks.ts";
+import { argv, execPath } from "node:process";
 import {
   copyFileSync,
   existsSync,
@@ -12,24 +19,20 @@ import {
 import { execFileSync, spawn } from "node:child_process";
 import { findExecutable, findLavapipeIcd } from "./window-golden.ts";
 import { runUnderCompositor, withSessionBus } from "./headless-compositor.ts";
-import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { hasPresentedFirstFrame } from "./e2e/window-readiness.ts";
+import type { AppWindow } from "./fresh-project-checks.ts";
 import { once } from "node:events";
 import path from "node:path";
 import { tmpdir } from "node:os";
-import { waitUntil } from "./e2e/wait-until.ts";
 
 const COMMUNITY_CLI = "@react-native-community/cli@20.2.0";
 const APPLICATION_NAME = "FreshApp";
 const OTHER_APPLICATION_NAME = "OtherApp";
 const SUCCESSFUL_EXIT_STATUS = 0;
 const FRAME_COUNT = "120";
-const RENDER_TIMEOUT_MS = 120_000;
 const UPDATE_FLAG = "--update";
 const COMMAND_ARGUMENTS_START = 2;
 const ACTIVATION_URL = "fresh://open";
 const LAUNCH_SCRIPT = "launch:linux";
-const TEXT_INPUT_TRACE = "fresh TextInput: ";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const buildArgument = argv.slice(COMMAND_ARGUMENTS_START).find((argument) => argument !== UPDATE_FLAG);
@@ -57,6 +60,7 @@ const requireRig = (): { readonly compositorPath: string; readonly lavapipeIcdPa
 };
 
 const scratchDirectory = mkdtempSync(path.join(tmpdir(), "rnl-fresh-app-"));
+const frameLogPath = path.join(scratchDirectory, "frames.jsonl");
 
 const scaffold = (name: string): string => {
   const directory = path.join(scratchDirectory, name);
@@ -89,6 +93,13 @@ const scaffold = (name: string): string => {
 
 const image = path.join(repositoryRoot, "packages", "core", "assets", "rnl-test-image.png");
 
+const workletFixture = `import { runOnUIAsync } from "react-native-worklets";
+const capturedBase = 40;
+runOnUIAsync(() => {
+  "worklet";
+  return capturedBase + 2;
+}).then((result) => console.log("fresh worklet computed " + result));`;
+
 const textInputFixture = `import { useLayoutEffect, useRef, useState } from "react";
 import { TextInput } from "react-native";
 
@@ -119,7 +130,7 @@ const prepareApplication = (name: string): void => {
     path.join(directory, "app.tsx"),
     `import { Image, Linking, TurboModuleRegistry } from "react-native";
 import { App as Welcome } from "./welcome.tsx";
-${hasTextInput ? textInputFixture : ""}
+${hasTextInput ? textInputFixture : workletFixture}
 Linking.addEventListener("url", ({ url }) => console.log("forwarded " + url));
 const storage = TurboModuleRegistry.getEnforcing("RNAsyncStorage");
 storage.getValues("settings", ["owner"]).then(async ([entry]) => {
@@ -151,14 +162,6 @@ const unpackBundle = (name: string): void => {
 
 type ClientEnvironment = Record<string, string | undefined>;
 
-interface AppWindow {
-  readonly child: ChildProcessWithoutNullStreams;
-  readonly closed: Promise<unknown[]>;
-  readonly name: string;
-  readonly screenshot: string;
-  readonly trace: () => string;
-}
-
 const launchOptions = (
   name: string,
   environment: ClientEnvironment,
@@ -186,7 +189,7 @@ const startWindow = (name: string, environment: ClientEnvironment): AppWindow =>
       FRAME_COUNT,
       "--no-decorations",
       "--hold-until-stdin-closes",
-      ...(name === OTHER_APPLICATION_NAME ? ["--inject-key-sequence", "ab"] : []),
+      ...(name === OTHER_APPLICATION_NAME ? ["--inject-key-sequence", "ab"] : ["--frame-log", frameLogPath]),
     ],
     launchOptions(name, environment),
   );
@@ -199,16 +202,6 @@ const startWindow = (name: string, environment: ClientEnvironment): AppWindow =>
   const closed = once(child, "close");
 
   return { child, closed, name, screenshot, trace: (): string => trace };
-};
-
-const waitForTrace = async (application: AppWindow, line: string): Promise<void> => {
-  const ready = (): boolean => hasPresentedFirstFrame(application.trace()) && application.trace().includes(line);
-
-  await waitUntil(() => ready() || application.child.exitCode !== null, RENDER_TIMEOUT_MS);
-  if (!ready() || application.child.exitCode !== null) {
-    throw new Error(`${application.name} did not reach "${line}":\n${application.trace()}`);
-  }
-  stdout.write(`${application.name} presented a frame, ${line}\n`);
 };
 
 const finishWindow = async (application: AppWindow): Promise<void> => {
@@ -238,14 +231,6 @@ const forwardUrl = async (environment: ClientEnvironment, first: AppWindow): Pro
   await waitForTrace(first, `forwarded ${ACTIVATION_URL}`);
 };
 
-const assertTextInputTrace = (trace: string): void => {
-  const inputEvents = trace.split("\n").filter((line) => line.includes(TEXT_INPUT_TRACE));
-  const expectedEvents = ["focus", "changed a", "changed b", "blur"].map((event) => TEXT_INPUT_TRACE + event);
-  if (inputEvents.map((line) => line.slice(line.indexOf(TEXT_INPUT_TRACE))).join("\n") !== expectedEvents.join("\n")) {
-    throw new Error(`${OTHER_APPLICATION_NAME} did not complete the TextInput interaction:\n${trace}`);
-  }
-};
-
 const runSecond = async (environment: ClientEnvironment, first: AppWindow, action: string): Promise<void> => {
   const second = startWindow(OTHER_APPLICATION_NAME, environment);
   try {
@@ -257,7 +242,7 @@ const runSecond = async (environment: ClientEnvironment, first: AppWindow, actio
   } finally {
     await finishWindow(second);
   }
-  assertTextInputTrace(second.trace());
+  assertTextInputTrace(second);
   if (second.trace().includes(ACTIVATION_URL)) {
     throw new Error("the other app received FreshApp's URL");
   }
@@ -267,10 +252,13 @@ const runPair = async (environment: ClientEnvironment, action: "stored" | "resto
   const first = startWindow(APPLICATION_NAME, environment);
   try {
     await waitForTrace(first, `identity: ${action} ${APPLICATION_NAME}`);
+    await waitForTrace(first, "fresh worklet computed 42");
     await runSecond(environment, first, action);
   } finally {
     await finishWindow(first);
   }
+  assertWorkletFrames(first.name, frameLogPath);
+  rmSync(frameLogPath);
 };
 
 try {

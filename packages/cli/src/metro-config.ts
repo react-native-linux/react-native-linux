@@ -1,8 +1,10 @@
 import { coreDirectory, resolveLinuxPackageOverlayForResolvedFile } from "./package-overlays.ts";
 import { packageAliases, resolveLinuxPackageAlias } from "./package-aliases.ts";
 import { resolveTextInputModule, textInputPath } from "./metro-text-input.ts";
+import type { SourceFileResolution } from "./metro-worklets.ts";
 import type { VirtualResolution } from "./metro-text-input.ts";
 import path from "node:path";
+import { resolveWorkletsModule } from "./metro-worklets.ts";
 
 const reactNativeModulePrefix = "react-native/";
 const linuxPlatform = "linux";
@@ -142,11 +144,6 @@ const resolveLinuxOverlayForResolvedFile = (filePath: string, platform: string |
   );
 };
 
-interface SourceFileResolution {
-  readonly filePath: string;
-  readonly type: "sourceFile";
-}
-
 interface LinuxResolutionContext<Context, Resolution> {
   readonly originModulePath?: string;
   readonly resolveRequest: (
@@ -211,14 +208,8 @@ const resolveWithBaselessVariant = <Resolution>(
 };
 
 /**
- * The Metro `resolveRequest` of a linux bundle: the specifier rewrites of `resolveLinuxModuleName` first, Metro's
- * own resolution — whose `linux`, `native`, default extension chain is `resolvePlatformCandidates` — next, and the
- * overlay substitution of `resolveLinuxOverlayForResolvedFile`, or else the package overlay of
- * `resolveLinuxPackageOverlayForResolvedFile`, on whatever file that produced. React Navigation's JavaScript
- * header comes from a sibling of NativeStackView.native (filenames checked in package-overlays.spec.ts).
- * Other overlays live in `@react-native-linux/core`, sometimes outside the application's watch folders.
- * Resolve package imports from the replaced file so overlays share the application's dependencies.
- * Relative imports stay with the overlay.
+ * Overlays can live outside the application's watch folders. Resolve package imports from the replaced file
+ * so overlays share the application's dependencies. Relative imports stay with the overlay.
  */
 const createLinuxResolveRequest = (isPackageResolvable: (packageName: string) => boolean) => {
   const replacedFileByOverlay = new Map<string, string>();
@@ -255,8 +246,13 @@ const createLinuxResolveRequest = (isPackageResolvable: (packageName: string) =>
       typeof resolution.filePath === "string"
         ? resolution.filePath
         : null;
-    if (platform === linuxPlatform && resolvedFile !== null && textInputPath.test(resolvedFile)) {
-      return resolveTextInputModule(resolvedFile, context);
+    if (platform === linuxPlatform && resolvedFile !== null) {
+      const virtual = textInputPath.test(resolvedFile)
+        ? resolveTextInputModule(resolvedFile, context)
+        : resolveWorkletsModule(resolvedFile);
+      if (virtual !== null) {
+        return virtual;
+      }
     }
     const overlayPath = resolvedFile === null ? null : takeOverlay(resolvedFile, platform);
 
@@ -298,3 +294,4 @@ export {
   resolveLinuxOverlayForResolvedFile,
   resolvePlatformCandidates,
 };
+export { withLinuxWorklets } from "./metro-worklets.ts";
