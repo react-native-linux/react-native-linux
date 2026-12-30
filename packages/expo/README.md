@@ -3,7 +3,7 @@
 The [Linux resolver](../cli/src/package-overlays.ts) installs Expo's JavaScript polyfill and connects
 Expo packages to C++ TurboModules under their native module names, following
 [ADR-0004](../../docs/adr/0004-expo-javascript-runs-unmodified-over-the-native-module-seam.md).
-The [polyfill](../core/src-linux/expo-modules-core/polyfill/index.linux.ts) returns `null` for `getViewConfig`.
+The [polyfill](../core/src-linux/expo-modules-core/polyfill/index.linux.ts) returns `null` for unlinked views.
 An Expo package can import successfully even when its native view is missing.
 
 **Fetch requires `ReadableStream`.** Use `expo/metro-config` for Expo's stream polyfill.
@@ -16,6 +16,7 @@ Without it, FormData requests and response readers such as `response.json()` can
 | `expo` | 58.1.4 | seam | `ExpoFetchModule` | `registerRootComponent` and `Expo.fx` run unmodified; the global `fetch` and `expo/fetch` are upstream's, over `NativeRequest` and `NativeResponse` built by `makeSharedObjectClass` (#673): libcurl transfers off the JavaScript thread, a streamed body delivered chunk by chunk as it arrives, `cancel` on abort, the `follow`, `manual` and `error` redirect modes, and `file://` URLs answering 200, or 404 when unreadable, as upstream's Android module does; no timeout, `credentials` is not read, and `Response.blob()` rejects because React Native's `BlobModule` is absent |
 | `expo-application` | 58.1.2 | seam | `ExpoApplication` | `applicationId`, `applicationName`, `nativeApplicationVersion` and `nativeBuildVersion` are `null` until a `linux` build embeds them (#648); the installation-time, referrer, vendor-id and store queries are not answered, so upstream rejects them with `ERR_UNAVAILABLE` |
 | `expo-asset` | 58.0.21 | seam | `ExpoAsset` | `downloadAsync` resolves a `file://` URL unchanged, decodes a base64 `data:` URL, and downloads any other once, off the JavaScript thread and following redirects, into `$XDG_CACHE_HOME/<app-id>/expo-asset`, as upstream's iOS module does |
+| `expo-blur` | 58.0.5 | seam | `ExpoBlur` | [BlurView](#blurview) blurs earlier paint in the window and applies the requested tint and intensity. |
 | `expo-clipboard` | 58.0.4 | seam | `ExpoClipboard` | `setStringAsync`, `getStringAsync` and `hasStringAsync` share the text field's Wayland clipboard. The [Expo scenario](e2e/expo-clipboard.json) checks a round trip in the app. [TextInput](../core/e2e/text-input-system-clipboard.json) tests transfer with another client. The clipboard holds plain text only, so a `preferredFormat` of `html` reads that text and an `inputFormat` of `html` rejects; the URL and image methods are not answered, so upstream rejects them with `ERR_UNAVAILABLE`; `addClipboardListener` throws until the clipboard reports changes (#278); `ClipboardPasteButton` is iOS-only upstream |
 | `expo-constants` | 58.0.16 | seam | `ExponentConstants` | every required `NativeConstants` field for a bare desktop app; `deviceName` is the host name; `manifest`, and so `expoConfig`, is the `app.config` upstream's `scripts/getAppConfig.js` wrote into the application's assets directory, which the CLI's `embedExpoAppAssets` writes and `rnl_window` reads beside a bundle file or from `--assets` for a bundle Metro serves (#696); `systemFonts` is empty; `getWebViewUserAgentAsync` resolves `null` |
 | `expo-crypto` | 58.0.9 | seam | `ExpoCrypto`, `ExpoCryptoAES` | over the system libcrypto (#276): `digest` and `digestStringAsync` for MD5 and SHA-1, -256, -384 and -512 in hex or base64, `getRandomBytes`, `getRandomBytesAsync` and `getRandomValues` from `RAND_bytes`, and a version 4 `randomUUID`; MD2 and MD4 throw, because OpenSSL keeps them in its legacy provider; `ExpoCryptoAES` has only the `EncryptionKey` and `SealedData` classes the entry extends, which throw when constructed, so AES is not available |
@@ -38,3 +39,38 @@ Without it, FormData requests and response readers such as `response.json()` can
 | `expo-store-review` | 58.0.2 | shimmed | `ExpoStoreReview` | availability and `hasAction` are false. There is no store URL. A direct review request only warns upstream. |
 
 See [surface checks](src) and [Expo scenarios](e2e) for the tested APIs. The [SQLite scenario](e2e/expo-sqlite.json) uses the published `expo-sqlite` 58.0.15 `localStorage`, `kv-store` and database APIs, including an exclusive transaction; the [reload fixture](../core/e2e/expo-sqlite-reload.json) calls the native module directly.
+
+## BlurView
+
+Fabric registers the [native view](../core/src/ExpoBlur.h) for [expo-blur 58.0.5](e2e/expo-blur.json)
+in every Linux app. Unknown tints warn and use `default`.
+
+The backdrop includes earlier paint in the same window, including other blurs. The view clips the result
+to its rounded bounds and paints its children on top. Inside an opacity group below 1, the blur sees only
+paint in that group. This also applies to opacity on `BlurView` itself, where web retains the outside backdrop.
+Rotated or skewed blurs near a client-drawn title bar can sample the bar. Other blurs clamp at the content edge.
+Use React updates for `intensity`. The synchronous animation path (`applyAnimatedProps`) rejects it.
+
+Intensity defaults to 50 and clamps to 0–100. Zero leaves the backdrop unchanged. Positive values follow
+`expo-blur` 58.0.5 on web with 180% saturation and a Gaussian sigma of 0.2 × intensity in logical pixels.
+Android's `blurMethod`, deprecated `experimentalBlurMethod`, `blurTarget` and `blurReductionFactor` have no
+effect on Linux. `BlurTargetView` is a plain View.
+
+Tints use the package's web colours. Each channel equals the grey value below. Multiply alpha by
+intensity / 100. System materials use fixed colours without iOS vibrancy.
+
+| Tint | Grey | Alpha |
+| --- | ---: | ---: |
+| default, prominent, systemMaterial | 255 | 0.30 |
+| dark, systemMaterialDark | 25 | 0.78 |
+| light, extraLight, systemMaterialLight, systemUltraThinMaterialLight, systemThickMaterialLight | 249 | 0.78 |
+| regular | 179 | 0.82 |
+| systemThinMaterial | 199 | 0.97 |
+| systemThinMaterialLight | 199 | 0.78 |
+| systemChromeMaterial | 255 | 0.75 |
+| systemChromeMaterialLight | 255 | 0.97 |
+| systemChromeMaterialDark | 0 | 0.75 |
+| systemUltraThinMaterial, systemThickMaterial | 191 | 0.44 |
+| systemThickMaterialDark | 37 | 0.90 |
+| systemThinMaterialDark | 37 | 0.70 |
+| systemUltraThinMaterialDark | 37 | 0.55 |

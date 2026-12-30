@@ -102,15 +102,14 @@ its issue proved it.
    `requireNativeView` (`requireNativeViewManager`) calls `NativeComponentRegistry.get`, whose view-config provider
    calls `globalThis.expo.getViewConfig`, and the web polyfill threw, so every `requireNativeView` crashed on first
    render: T3 Code's `FrostedCutout`, `SegmentedControl`, `NativePresentation` and `T3ComposerEditor`, and upstream's
-   `expo-image` and `expo-blur`. The patched `getViewConfig` answers `null`, which is what upstream's native
-   `getViewConfig` answers for a view that is not linked. Upstream's adapter warns
+   `expo-image` and `expo-blur`. For an unregistered view, `getViewConfig` answers `null` like upstream.
+   Upstream's adapter warns
    `Unable to get the view config for <View> from module <Module>`, and the view mounts as an empty view that lays out
    and paints like a View with its children, after the `[component]` line `FabricHost` prints for any name with no
-   component. Every Expo view takes this path today, since none is registered.
-   - **Registered**: the registered answer, with real `validAttributes` and `directEventTypes` from a source that
-     knows the props, lands with #165's first registered Expo view. An empty config would compose only the base View
-     attributes and silently drop every prop of the view's own (`intensity`, `tint`, `source`), which this ADR exists
-     to prevent.
+   component.
+   - **Registered views** supply their own `validAttributes` and `directEventTypes`. For [Expo BlurView](../../packages/expo/e2e/expo-blur.json)
+     (#165), `FabricHost` registers the descriptor directly because Expo's React Native config can omit the
+     package. The polyfill declares `intensity` and `tint` so React Native forwards both props to Fabric.
    - Proved by `packages/core/src-linux/expo-modules-core/polyfill/index.linux.spec.ts` and the `expo-native-view`
      e2e, which renders T3 Code's `FrostedCutout` call through upstream's unmodified `requireNativeViewManager` and
      compares the frame, the child painted inside the fallback view, against a checked-in golden.

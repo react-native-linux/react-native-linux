@@ -226,7 +226,7 @@ transitive package.
 | `expo-glass-effect` | `58.0.5` | tracked | #156 | chips, toolbar and the floating working control |
 | `expo-splash-screen` | `~58.0.13` | tracked | #156 | root; the platform's first-frame policy |
 | `expo-sharing` | `58.0.22` | works | `packages/expo/e2e/expo-sharing.json` | attachment download over the OpenURI portal's chooser (#744); the e2e runs without a session bus, so it proves the module is wired into the window and rejects, and the hand-off to a portal is proved by `OpenUriPortalTest` against a fake one; incoming shares are read on Android and iOS only, and answer `[]` |
-| `expo-blur` | `58.0.5` | tracked | #165 | GlassBackdrop |
+| `expo-blur` | `58.0.5` | shimmed | `packages/expo/e2e/expo-blur.json` | Linux renders BlurView with web tints. T3 Code's GlassBackdrop enables it only on iOS and keeps its opaque fallback on Linux. |
 | `expo-sqlite` | `~58.0.15` | tracked | #163 | T3 Code opens a database. The [SQLite scenario](../../packages/expo/e2e/expo-sqlite.json) exercises exclusive transactions, kv-store and localStorage. |
 | `@expo/ui` | `58.0.27` | declined | #87 | eight shared views import `@expo/ui/swift-ui`; see the feature profile |
 | `@react-native-masked-view/masked-view` | `0.3.2` | tracked | #164 | from @react-navigation/elements |

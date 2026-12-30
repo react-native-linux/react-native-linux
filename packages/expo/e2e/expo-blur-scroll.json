@@ -1,0 +1,11 @@
+{
+  "name": "expo-blur-scroll",
+  "bundle": "expo-blur-scroll.tsx",
+  "outputRefreshHz": 120,
+  "ready": "blur: scrolling",
+  "frames": 720,
+  "frameBudget": { "minFrames": 240 },
+  "steps": ["sleep 1000"],
+  "expect": ["blur: scrolled 720 pixels"],
+  "reject": ["Unable to get the view config", "has no native component registered"]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "expo-blur",
+  "bundle": "expo-blur.tsx",
+  "ready": "blur: mounted",
+  "frames": 300,
+  "frameBudget": { "maxJournalledFrames": 8 },
+  "steps": ["click 60 40", "await blur: props updated", "sleep 1000"],
+  "expect": ["blur: props updated"],
+  "reject": ["Unable to get the view config", "has no native component registered", "Unsupported tint"],
+  "screenshot": {
+    "golden": "expo-blur.png",
+    "crop": { "left": 0, "top": 0, "width": 420, "height": 444 },
+    "maxDifferentPixels": 1
+  }
+}

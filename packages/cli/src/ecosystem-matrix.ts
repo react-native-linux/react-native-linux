@@ -42,7 +42,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
     test: "packages/test-harness/e2e/screen-chrome-resized.json",
   },
   { flagshipVersion: "~58.0.2", issue: 155, packageName: "expo", state: "blocked" },
-  { flagshipVersion: "~58.0.3", issue: 165, packageName: "expo-blur", state: "blocked" },
+  { flagshipVersion: "~58.0.3", packageName: "expo-blur", state: "shimmed", test: "packages/expo/e2e/expo-blur.json" },
   { flagshipVersion: "~58.0.9", issue: 156, packageName: "expo-constants", state: "in progress" },
   { flagshipVersion: "~58.0.10", issue: 155, packageName: "expo-dev-client", state: "blocked" },
   { flagshipVersion: "~58.0.5", packageName: "expo-font", state: "works", test: "packages/expo/e2e/expo-font.json" },

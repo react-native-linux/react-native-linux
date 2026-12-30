@@ -1,3 +1,4 @@
+#include "ExpoBlur.h"
 #include "ImageContent.h"
 #include "LinuxMountingManager.h"
 #include "RetainedScene.h"
@@ -7,6 +8,7 @@
 #include <cstdint>
 #include <folly/dynamic.h>
 #include <gtest/gtest.h>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -32,6 +34,7 @@
 #include <react/renderer/core/EventListener.h>
 #include <react/renderer/core/EventQueueProcessor.h>
 #include <react/renderer/core/RawEvent.h>
+#include <react/renderer/core/RawPropsParser.h>
 #include <react/renderer/core/ReactPrimitives.h>
 #include <react/renderer/core/ShadowNodeFamily.h>
 #include <react/renderer/graphics/BackgroundImage.h>
@@ -550,12 +553,20 @@ TEST(RetainedSceneTest, AZeroOpacitySubtreePaintsNothing) {
     RetainedScene scene;
     const std::shared_ptr<ViewProps> parentProps = propsWithBackground(blue());
 
-    parentProps->opacity = 0;
+    auto blur = std::make_shared<react_native_linux::BackdropProps>();
+    blur->backdropSigma = 8;
 
     scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
     addChild(scene, kSurfaceTag, makeStyledView(2, makeRect(0, 0, 100, 100), parentProps));
     addChild(scene, 2, makePaintedView(3, makeRect(0, 0, 50, 50), red()));
+    addChild(scene, 2, makeStyledView(4, makeRect(0, 0, 50, 50), blur));
+    ASSERT_EQ(scene.snapshot().size(), 3U);
+    scene.takeDamage();
 
+    auto invisible = propsWithBackground(blue());
+    invisible->opacity = 0;
+    scene.updateNode(makeStyledView(2, makeRect(0, 0, 100, 100), invisible));
+    EXPECT_FALSE(scene.takeDamage().empty());
     EXPECT_TRUE(scene.snapshot().empty());
 }
 
@@ -762,6 +773,111 @@ TEST(RetainedSceneTest, AClipCarriesTheTransformOfTheClippingAncestor) {
     ASSERT_EQ(snapshot[0].clips.size(), 1U);
     expectMatrix(snapshot[0].clips[0].matrix, 2, 2, -50, -50);
     expectMatrix(snapshot[0].matrix, 2, 2, -50, -50);
+}
+
+TEST(RetainedSceneDamageTest, ExpoBlurClampsIntensityAndFallsBackToDefaultTint) {
+    facebook::react::RawPropsParser parser;
+    parser.prepare<facebook::react::ExpoBlurProps>();
+    facebook::react::ContextContainer context;
+    const facebook::react::PropsParserContext propsContext{kSurfaceTag, context};
+    facebook::react::RawProps high{folly::dynamic::object("intensity", 150)("tint", "unknown")};
+    high.parse(parser);
+    testing::internal::CaptureStderr();
+    const facebook::react::ExpoBlurProps bright(propsContext, {}, high);
+    EXPECT_NE(testing::internal::GetCapturedStderr().find("Unsupported tint unknown"), std::string::npos);
+    EXPECT_EQ(bright.backdropSigma, 20);
+    EXPECT_EQ(bright.backgroundColor, facebook::react::colorFromRGBA(255, 255, 255, 77));
+
+    facebook::react::RawProps low{folly::dynamic::object("intensity", -1)("tint", "dark")};
+    low.parse(parser);
+    const facebook::react::ExpoBlurProps transparent(propsContext, bright, low);
+    EXPECT_EQ(transparent.backdropSigma, 0);
+    EXPECT_EQ(transparent.backgroundColor, facebook::react::colorFromRGBA(25, 25, 25, 0));
+
+    facebook::react::RawProps invalid{folly::dynamic::object("intensity", std::numeric_limits<double>::quiet_NaN())};
+    invalid.parse(parser);
+    const facebook::react::ExpoBlurProps fallback(propsContext, {}, invalid);
+    EXPECT_EQ(fallback.backdropSigma, 0);
+    EXPECT_EQ(fallback.backgroundColor, facebook::react::colorFromRGBA(255, 255, 255, 0));
+}
+
+TEST(RetainedSceneDamageTest, BackdropAlonePaintsAndDamagesItsFrameUntilRemoved) {
+    RetainedScene scene;
+    const Rect frame = makeRect(12, 14, 80, 40);
+    auto blur = std::make_shared<react_native_linux::BackdropProps>();
+    blur->backdropSigma = 8;
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 200, .height = 200});
+    addChild(scene, kSurfaceTag, makeStyledView(2, frame, blur));
+    const auto snapshot = scene.snapshot();
+    ASSERT_EQ(snapshot.size(), 1U);
+    EXPECT_EQ(snapshot.front().backdropSigma, 8);
+    scene.takeDamage();
+    scene.updateNode(makeStyledView(2, frame, std::make_shared<ViewProps>()));
+    EXPECT_TRUE(scene.snapshot().empty());
+    const auto damage = scene.takeDamage();
+    ASSERT_FALSE(damage.empty());
+    expectRect(boundsOf(damage), frame);
+}
+
+TEST(RetainedSceneDamageTest, BackdropIncludesTheWholeHaloWhenOnlyTheAntialiasOutsetTouchesIt) {
+    const SceneSnapshot scene{{.frame = makeRect(20.5F, 30.25F, 20, 10), .backdropSigma = 2}};
+    const Rect edge = makeRect(11, 30, 1.25F, 1);
+    const SceneDamage damage = expandBackdropDamage(scene, {edge});
+
+    ASSERT_EQ(damage.size(), 2U);
+    expectRect(damage.back(), makeRect(13, 23, 35, 25));
+    const SceneDamage disjoint{makeRect(11, 30, 1, 1)};
+    EXPECT_EQ(expandBackdropDamage(scene, disjoint), disjoint);
+    EXPECT_TRUE(expandBackdropDamage(scene, {}).empty());
+}
+
+TEST(RetainedSceneDamageTest, BackdropUsesTheLargestScaleAndTheClippedTransformedBounds) {
+    const SceneSnapshot scene{{.frame = makeRect(0, 0, 10, 10),
+                               .matrix = {.scaleX = 0, .skewX = -2, .translateX = 50, .skewY = 3, .scaleY = 0},
+                               .clips = {{.frame = makeRect(40, 0, 20, 40)}},
+                               .backdropSigma = 1.5F}};
+    const SceneDamage damage = expandBackdropDamage(scene, {makeRect(26, 10, 1, 1)});
+
+    ASSERT_EQ(damage.size(), 2U);
+    expectRect(damage.back(), makeRect(25, -15, 40, 60));
+}
+
+TEST(RetainedSceneDamageTest, ABackdropRotatedByFortyFiveDegreesIncludesTheKernelCorners) {
+    constexpr float diagonal = 0.70710678F;
+    const SceneSnapshot scene{{.frame = makeRect(0, 0, 10, 10),
+                               .matrix = {.scaleX = diagonal,
+                                          .skewX = -diagonal,
+                                          .translateX = 20,
+                                          .skewY = diagonal,
+                                          .scaleY = diagonal,
+                                          .translateY = 20},
+                               .backdropSigma = 2}};
+    const SceneDamage damage = expandBackdropDamage(scene, {makeRect(3, 20, 1, 1)});
+    ASSERT_EQ(damage.size(), 2U);
+    expectRect(damage.back(), makeRect(2, 10, 36, 35));
+}
+
+TEST(RetainedSceneDamageTest, ReachesEarlierBackdropsThroughTouchingHalosButSkipsZeroAndClippedOutBlurs) {
+    const SceneSnapshot scene{
+        {.frame = makeRect(40, 20, 10, 10), .backdropSigma = 2},
+        {.frame = makeRect(20, 20, 10, 10), .backdropSigma = 2},
+        {.frame = makeRect(0, 0, 200, 200)},
+        {.frame = makeRect(5, 5, 5, 5), .clips = {{.frame = makeRect(60, 60, 5, 5)}}, .backdropSigma = 20}};
+    const SceneDamage damage = expandBackdropDamage(scene, {makeRect(15, 20, 1, 1)});
+
+    ASSERT_EQ(damage.size(), 3U);
+    expectRect(boundsOf(damage), makeRect(13, 13, 44, 24));
+}
+
+TEST(RetainedSceneDamageTest, RechecksHalosAfterTheDamageListCollapsesAcrossAGap) {
+    const SceneSnapshot scene{{.frame = makeRect(50, 25, 10, 10), .backdropSigma = 2},
+                              {.frame = makeRect(10, 20, 10, 10), .backdropSigma = 2}};
+    SceneDamage pending(7, makeRect(10, 25, 1, 1));
+    pending.push_back(makeRect(90, 25, 1, 1));
+    const SceneDamage damage = expandBackdropDamage(scene, pending);
+
+    ASSERT_EQ(damage.size(), 2U);
+    expectRect(boundsOf(damage), makeRect(3, 13, 88, 29));
 }
 
 TEST(RetainedSceneDamageTest, ANewSurfaceRootDamagesTheWholeSurface) {

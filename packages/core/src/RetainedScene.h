@@ -342,6 +342,7 @@ struct ScenePrimitive {
     facebook::react::BorderStyles borderStyles;
     facebook::react::RectangleEdges<uint32_t> borderColorsArgb;
     std::vector<SceneShadow> shadows;
+    float backdropSigma{};
     uint32_t backgroundColorArgb{};
 
     /**
@@ -460,6 +461,9 @@ using SceneDamage = std::vector<facebook::react::Rect>;
  */
 void mergeDamage(SceneDamage& damage, const SceneDamage& additions);
 
+/** Rebuild the entire sampling area of each affected blur before reading the backbuffer. */
+SceneDamage expandBackdropDamage(const SceneSnapshot& scene, SceneDamage damage);
+
 /**
  * The accessibility props the automation channel's `DumpAccessibilityTree` projects (#216). They are kept next to
  * `accessibilityLabel` and for the same reason: nothing paints them, and the projection is the only reader of the
@@ -534,6 +538,7 @@ struct SceneNode {
     std::vector<facebook::react::Tag> childTags;
     facebook::react::LayoutMetrics layoutMetrics{};
     std::optional<facebook::react::SharedColor> backgroundColor;
+    float backdropSigma{};
     std::vector<facebook::react::BackgroundImage> backgroundImage;
     std::vector<SceneShadow> shadows;
     facebook::react::BorderMetrics borderMetrics{};

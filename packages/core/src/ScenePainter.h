@@ -17,6 +17,8 @@ constexpr SkColor kSceneBackgroundColor = SkColorSetRGB(0x14, 0x16, 0x1A);
 constexpr SkColor kFocusRingColor = SkColorSetRGB(0x59, 0x9E, 0xFF);
 constexpr float kFocusRingWidth = 2.0F;
 
+void clipToDamage(SkCanvas& canvas, const SceneDamage& damage);
+
 /**
  * Draws one scene snapshot onto a canvas: the background clear, then per painted node its `overflow: hidden`
  * ancestor clips, its absolute transform, its rounded background fill, its per-side borders, and — for a

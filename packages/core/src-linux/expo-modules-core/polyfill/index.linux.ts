@@ -1,7 +1,10 @@
 import { installExpoGlobalPolyfill } from "expo-modules-core/src/polyfill/dangerous-internal";
 
 installExpoGlobalPolyfill();
-globalThis.expo.getViewConfig = (): null => null;
+globalThis.expo.getViewConfig = (moduleName, viewName): ReturnType<typeof globalThis.expo.getViewConfig> =>
+  moduleName === "ExpoBlur" && viewName === "ExpoBlurView"
+    ? { directEventTypes: {}, validAttributes: { intensity: true, tint: true } }
+    : null;
 
 const ignoreFeedback = (): Promise<void> => Promise.resolve();
 const permission = { canAskAgain: false, expires: "never", granted: false, status: "denied" };

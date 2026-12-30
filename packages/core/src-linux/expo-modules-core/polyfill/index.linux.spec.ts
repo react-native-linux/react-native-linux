@@ -9,6 +9,15 @@ describe("the linux globalThis.expo", () => {
 
   it("answers null, upstream's answer for a view that is not linked", () => {
     expect(globalThis.expo.getViewConfig("T3NativeControls", "FrostedCutout")).toBeNull();
+    expect(globalThis.expo.getViewConfig("ExpoBlur")).toBeNull();
+    expect(globalThis.expo.getViewConfig("Other", "ExpoBlurView")).toBeNull();
+  });
+
+  it("forwards intensity and tint to the built-in Expo blur view", () => {
+    expect(globalThis.expo.getViewConfig("ExpoBlur", "ExpoBlurView")).toEqual({
+      directEventTypes: {},
+      validAttributes: { intensity: true, tint: true },
+    });
   });
 
   it("reports unavailable image imports without opening a device", async () => {

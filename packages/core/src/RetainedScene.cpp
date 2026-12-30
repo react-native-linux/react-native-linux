@@ -1,6 +1,7 @@
 #include "RetainedScene.h"
 
 #include "ActivityIndicatorContent.h"
+#include "BackdropProps.h"
 #include "EditorModel.h"
 #include "ImageContent.h"
 #include "ScrollIndicator.h"
@@ -474,9 +475,10 @@ bool isEdgeVisible(facebook::react::Float width, uint32_t colorArgb) {
 }
 
 bool isPrimitiveVisible(const ScenePrimitive& primitive) {
-    return primitive.focusRing || primitive.text.has_value() || primitive.image.has_value() ||
-           primitive.switchControl.has_value() || primitive.activityIndicator.has_value() ||
-           !primitive.backgroundImage.empty() || (primitive.backgroundColorArgb >> kAlphaShift) != 0U ||
+    return primitive.focusRing || primitive.backdropSigma > 0 || primitive.text.has_value() ||
+           primitive.image.has_value() || primitive.switchControl.has_value() ||
+           primitive.activityIndicator.has_value() || !primitive.backgroundImage.empty() ||
+           (primitive.backgroundColorArgb >> kAlphaShift) != 0U ||
            isEdgeVisible(primitive.borderWidths.left, primitive.borderColorsArgb.left) ||
            isEdgeVisible(primitive.borderWidths.top, primitive.borderColorsArgb.top) ||
            isEdgeVisible(primitive.borderWidths.right, primitive.borderColorsArgb.right) ||
@@ -543,6 +545,8 @@ void rejectNonFiniteValues(SceneNode& node, std::vector<RejectedNonFiniteProp>& 
 }
 
 void readPaintProps(SceneNode& node, const facebook::react::ShadowView& shadowView) {
+    const auto* backdrop = dynamic_cast<const BackdropProps*>(shadowView.props.get());
+    node.backdropSigma = backdrop ? backdrop->backdropSigma : 0;
     const std::shared_ptr<const facebook::react::ViewProps> viewProps =
         std::dynamic_pointer_cast<const facebook::react::ViewProps>(shadowView.props);
 
@@ -1125,6 +1129,7 @@ SceneVisit visitNode(const SceneNode& node, const ScenePaintState& state, bool i
                            .borderStyles = node.borderMetrics.borderStyles,
                            .borderColorsArgb = toArgbEdges(node.borderMetrics.borderColors, opacity),
                            .shadows = resolveShadowOpacity(node.shadows, opacity),
+                           .backdropSigma = opacity > 0 ? node.backdropSigma : 0,
                            .backgroundColorArgb =
                                node.backgroundColor.has_value() ? toArgb(node.backgroundColor.value(), opacity) : 0,
                            .backgroundImage = node.backgroundImage,
@@ -1370,6 +1375,44 @@ void mergeDamage(SceneDamage& damage, const SceneDamage& additions) {
     for (const facebook::react::Rect& rect : additions) {
         addDamageRect(damage, rect);
     }
+}
+
+SceneDamage expandBackdropDamage(const SceneSnapshot& scene, SceneDamage damage) {
+    using facebook::react::Rect;
+    const auto outset = [](const Rect& rect, float radius) {
+        const float left = std::floor(rect.getMinX()) - radius;
+        const float top = std::floor(rect.getMinY()) - radius;
+
+        return Rect{{left, top}, {std::ceil(rect.getMaxX()) + radius - left, std::ceil(rect.getMaxY()) + radius - top}};
+    };
+    SceneDamage pending;
+
+    for (const ScenePrimitive& primitive : scene) {
+        if (primitive.backdropSigma <= 0) {
+            continue;
+        }
+        const Rect bounds = primitiveDamageBounds(primitive);
+        if (hasArea(bounds)) {
+            const SceneMatrix& matrix = primitive.matrix;
+            const float scale = std::max(std::abs(matrix.scaleX) + std::abs(matrix.skewX),
+                                         std::abs(matrix.skewY) + std::abs(matrix.scaleY));
+            // At fractional output scales Skia rounds the kernel out again in device pixels.
+            pending.push_back(outset(bounds, std::ceil(3 * primitive.backdropSigma * scale) + 1));
+        }
+    }
+
+    // Both a new halo and a collapse at the rectangle cap can reach a previously disjoint backdrop.
+    const auto includeTouched = [&](const Rect& halo) {
+        if (std::ranges::any_of(damage,
+                                [&](const Rect& rect) { return hasArea(Rect::intersect(outset(rect, 1), halo)); })) {
+            addDamageRect(damage, halo);
+            return true;
+        }
+        return false;
+    };
+    while (std::erase_if(pending, includeTouched) != 0) {
+    }
+    return damage;
 }
 
 // A blurred shadow paints further than its blur radius. The painter's sigma is half the radius, and Skia's blur

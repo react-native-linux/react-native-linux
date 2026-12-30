@@ -25,12 +25,15 @@
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkRegion.h"
 #include "include/core/SkSamplingOptions.h"
+#include "include/core/SkScalar.h"
 #include "include/core/SkShader.h"
 #include "include/core/SkTileMode.h"
+#include "include/effects/SkColorMatrix.h"
 #include "include/effects/SkDashPathEffect.h"
 #include "include/effects/SkImageFilters.h"
 #include "modules/skparagraph/include/Paragraph.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -682,13 +685,31 @@ void paintBackgroundImages(SkCanvas& canvas, const ScenePrimitive& primitive, co
     }
 }
 
-void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, ParagraphCache& paragraphCache) {
+void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, ParagraphCache& paragraphCache,
+                    const SkIRect& content) {
     const SceneRoundedBox borderBox = roundedBorderBox(primitive.frame, primitive.borderRadii);
     const SkRRect outer = toSkRRect(borderBox);
 
     paintOutsetShadows(canvas, primitive, outer);
 
-    if (SkColorGetA(primitive.backgroundColorArgb) != 0) {
+    const float sigma = primitive.backdropSigma;
+    if (sigma > 0) {
+        const SkAutoCanvasRestore restore(&canvas, true);
+        SkColorMatrix saturation;
+        saturation.setSaturation(1.8F);
+        auto saturated = SkImageFilters::ColorFilter(SkColorFilters::Matrix(saturation), nullptr);
+        const auto inverse = canvas.getLocalToDeviceAs3x3().invert();
+        if (content.top() > 0 && inverse && inverse->isScaleTranslate()) {
+            saturated =
+                SkImageFilters::Crop(inverse->mapRect(SkRect::Make(content)), SkTileMode::kClamp, std::move(saturated));
+        }
+        const auto blur = SkImageFilters::Blur(sigma, sigma, SkTileMode::kClamp, std::move(saturated));
+        SkPaint replace;
+        replace.setBlendMode(SkBlendMode::kSrc);
+        canvas.clipRRect(outer, true);
+        canvas.saveLayer(SkCanvas::SaveLayerRec(nullptr, &replace, blur.get(), 0));
+        canvas.drawColor(primitive.backgroundColorArgb);
+    } else if (SkColorGetA(primitive.backgroundColorArgb) != 0) {
         SkPaint paint;
 
         paint.setAntiAlias(true);
@@ -730,6 +751,8 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, Paragraph
     }
 }
 
+} // namespace
+
 /**
  * Clips to the union of the damage rectangles, in the canvas' current coordinate space.
  *
@@ -745,21 +768,16 @@ void clipToDamage(SkCanvas& canvas, const SceneDamage& damage) {
         SkIRect pixels = toSkRect(rect).roundOut();
 
         pixels.outset(1, 1);
-        if (SkRect::Make(pixels).contains(localClipBounds)) {
-            return;
-        }
-
         region.op(pixels, SkRegion::kUnion_Op);
     }
 
+    region.op(localClipBounds.roundOut(), SkRegion::kIntersect_Op);
     if (region.isRect()) {
         canvas.clipRect(SkRect::Make(region.getBounds()), false);
     } else {
         canvas.clipPath(region.getBoundaryPath(), false);
     }
 }
-
-} // namespace
 
 void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage& damage, bool isBackgroundTransparent) {
     // Paragraph paint may mutate Skia's cached draw records, so reuse stays on the painting thread.
@@ -774,17 +792,18 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
         std::erase_if(paragraphCache, [](const auto& entry) { return entry.second.attributedString.expired(); });
     }
 
-    const SkAutoCanvasRestore damageRestore(&canvas, true);
-
-    if (!damage.empty()) {
-        clipToDamage(canvas, damage);
-    }
-
-    canvas.clear(isBackgroundTransparent ? SK_ColorTRANSPARENT : kSceneBackgroundColor);
-
     // Every matrix in a snapshot is absolute, so the canvas matrix is replaced rather than concatenated. The
     // surface's own matrix is preserved as the base so a scaled or translated canvas still composes correctly.
     const SkMatrix baseMatrix = canvas.getLocalToDeviceAs3x3();
+    SkIRect content = canvas.getDeviceClipBounds();
+    content.fTop = std::max(content.fTop, SkScalarCeilToInt(baseMatrix.getTranslateY()));
+    const SkAutoCanvasRestore damageRestore(&canvas, true);
+
+    if (!damage.empty()) {
+        clipToDamage(canvas, expandBackdropDamage(scene, damage));
+    }
+
+    canvas.clear(isBackgroundTransparent ? SK_ColorTRANSPARENT : kSceneBackgroundColor);
 
     for (const ScenePrimitive& primitive : scene) {
         // #105: a translucent subtree is one layer, composited once at its alpha, as React Native does.
@@ -801,7 +820,7 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
             }
 
             canvas.setMatrix(SkMatrix::Concat(baseMatrix, toSkMatrix(primitive.matrix)));
-            paintPrimitive(canvas, primitive, paragraphCache);
+            paintPrimitive(canvas, primitive, paragraphCache, content);
         }
 
         for (uint32_t closed = 0; closed < primitive.closesLayers; ++closed) {
