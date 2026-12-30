@@ -219,7 +219,9 @@ void WaylandSeat::updateCapabilities(uint32_t capabilities) {
             .cancel =
                 [](void* data, wl_touch*) {
                     static_cast<WaylandSeat*>(data)->pushTouch({.kind = InputEventKind::TouchCancel});
-                }};
+                },
+            .shape = nullptr,
+            .orientation = nullptr};
         touch_ = wl_seat_get_touch(seat_);
         wl_touch_add_listener(touch_, &listener, this);
     } else if (!hasTouch && touch_ != nullptr) {
