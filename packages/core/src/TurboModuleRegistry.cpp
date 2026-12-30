@@ -1412,6 +1412,7 @@ TurboModuleRegistry::TurboModuleRegistry(
 TurboModuleRegistry::~TurboModuleRegistry() noexcept {
 #ifdef RNL_ENABLE_NITRO
     bindNitroUIScheduler({});
+    workletsModule_->uiScheduler()->discardPendingJobs();
 #endif
 #ifdef RNL_ENABLE_OP_SQLITE
     opSQLiteModule_->invalidate();

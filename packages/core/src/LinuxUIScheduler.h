@@ -13,12 +13,14 @@ namespace react_native_linux {
  *
  * Threading contract: `scheduleOnUI` may be called from any thread. On the frame thread it runs the job inline, as
  * `IOSUIScheduler` does on the main thread; from any other thread it queues the job, and the frame thread runs
- * every queued job, once each, when it calls upstream's `triggerUI` at its one point in the frame. Jobs still
- * queued when the scheduler is destroyed are destroyed without running. `hasPendingJobs` may be read from any thread.
+ * every queued job once when it calls upstream's `triggerUI` during the frame. Only the frame thread may call
+ * `discardPendingJobs` during teardown after the JS thread quits. It destroys queued jobs without running them.
+ * `hasPendingJobs` may be read from any thread.
  */
 class LinuxUIScheduler final : public worklets::UIScheduler {
 public:
     void scheduleOnUI(std::function<void()> job) override;
+    void discardPendingJobs();
 
     /** Whether a job is queued for the next `triggerUI`, for the frame clock's pending-work signal. */
     bool hasPendingJobs() const;
