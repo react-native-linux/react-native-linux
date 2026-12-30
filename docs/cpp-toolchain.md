@@ -8488,7 +8488,18 @@ with `reason=no-vulkan-device`. A canvas that cannot share probes again after th
 also makes it probe again, but only while it still has shared images to release.
 The canvas destroys a presented texture once it needs it neither for copying nor for that replay. Work submitted with it
 later fails with a validation error, as in a browser. Copies still running on the GPU finish first.
-Worker presentation remains untested with real Dawn.
+
+A Worklets worker can own the device and present every frame; the `webgpu-worker` scenario covers drawing, resizing and
+a reload while its GPU work is pending. In [Bundle Mode](https://docs.swmansion.com/react-native-worklets/docs/0.13/bundleMode/setup/):
+
+- Modules that run on the worker must not import `react-native-webgpu`, because its entry loads React Native. Capture
+  `installWebGPU` and the canvas context in the worklet that starts the worker, as the scenario does.
+- TypeGPU Kit 0.1 also needs both packages in the Worklets Babel plugin's options, and
+  `@babel/plugin-transform-export-namespace-from` and `@babel/plugin-transform-class-static-block`:
+  `importForwarding: { moduleNames: ["typegpu", "@typegpu/kit"], relativePaths: ["@typegpu/kit"] }`.
+- `requestAnimationFrame` on a worker is a 16 ms timer. Kit draws at the display's rate because the UI runtime paces it.
+- On a worker, `uncapturederror` and `device.lost` arrive with the next awaited operation, as
+  [upstream documents](https://github.com/wcandillon/react-native-webgpu/blob/06599f992c76dcf3f7b07ee787fc5f3f6d81d7d2/packages/webgpu/src/install.ts).
 
 Readback can stall JavaScript for the duration of GPU work. The thread waiting for the buffer map can hold
 [Dawn's `mFencesInFlight` lock during `vkWaitForFences`](https://github.com/google/dawn/blob/1716e88cc9e58398fab5d4473f7f2e858667b677/src/dawn/native/vulkan/QueueVk.cpp#L451-L471).
