@@ -9,11 +9,12 @@ import path from "node:path";
 
 const NO_ENTRIES = 0;
 const ONE_METHOD = 1;
-const methodPattern = /(?<=^[ \t]*virtual[ \t]+.+?[ \t]+)[A-Za-z_]\w*(?=[ \t]*\(.*\)[ \t]*=[ \t]*0[ \t]*;[ \t]*$)/gmu;
+const methodPattern = /^[ \t]*virtual[ \t]+.+?[ \t]+([A-Za-z_]\w*)[ \t]*\(.*\)[ \t]*=[ \t]*0[ \t]*;[ \t]*$/gmu;
 
 const isIdentifier = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z_]\w*$/u.test(value);
 
-const readNitroMethods = (contents: string): string[] => contents.match(methodPattern) ?? [];
+const readNitroMethods = (contents: string): string[] =>
+  [...contents.matchAll(methodPattern)].flatMap(([, ...methods]) => methods);
 
 const describeSpec = (request: AutolinkingRequest, spec: string): string => {
   const contents = request.readFile(spec);
