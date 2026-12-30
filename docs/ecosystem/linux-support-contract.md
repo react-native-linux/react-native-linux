@@ -29,6 +29,12 @@ Compile new library-specific native code only when an application links the libr
   an explicit `platforms.linux` build and can fall back to Android's `cxxModuleCMakeListsPath` for portable
   C++. The fallback screens for obvious nonportable includes, such as JNI and Apple frameworks.
   [Discovery rules](../../packages/cli/src/linux-autolinking.ts)
+- **Nitro hybrids.** Link `react-native-nitro-modules` and declare each portable implementation in the library's
+  `nitro.json` under `autolinking.<name>.all` with `language: "c++"` and `implementationClassName`. Linux uses
+  `cxxNamespace` to qualify the class and expects a public default constructor in `cpp/<implementationClassName>.hpp`.
+  [The generator](../../packages/cli/src/nitro-cmake.ts) infers the Nitrogen layout and builds only direct
+  `*.cpp` files in `nitrogen/generated/shared/c++/` and `cpp/`. Supply an explicit Linux descriptor for a custom
+  build or set `platforms.linux: null` in the app's dependency config to opt out.
 - **Fabric components.** Keep shared descriptors, shadow nodes and props in
   `common/cpp/react/renderer/components/<codegenConfig.name>/`. Component codegen runs independently of the
   native library verdict. A registered layout-only component with `ViewProps` can mount as a View, as in the
@@ -82,8 +88,8 @@ List the complete native contract from the installed package at its pinned versi
 methods and events, and Fabric component props, events and commands. For modules without React Native
 codegen specs, use a source in the package that describes the surface or explain why the list is maintained
 by hand. Give every entry one classification. Today the [checker](../../scripts/library-coverage/check.ts) reads
-Codegen specs and op-sqlite's named JSI types and direct calls. For the first library of another kind, such as
-an Expo module or a Nitro library, extend the checker in the same PR.
+Codegen specs, op-sqlite's named JSI types and direct calls, and pure virtual methods in Nitro's shared
+`Hybrid*Spec.hpp` headers. Extend the checker for other contract types in the same PR.
 The [View coverage list](../prop-coverage.md) covers props inherited from `ViewProps`.
 
 | Classification | What to record |
@@ -122,8 +128,8 @@ The [matrix test](../../packages/cli/src/ecosystem-matrix.spec.ts) checks that t
 Order open work by the pinned app's dependency graph.
 
 1. Complete shared unblockers first. The [Nitro 0.37.2 runtime](https://github.com/react-native-linux/react-native-linux/issues/152)
-   works on Linux. T3 Code's highlights workaround still needs
-   [hybrid object registration](https://github.com/react-native-linux/react-native-linux/issues/153) before it can be removed.
+   and [hybrid object registration](https://github.com/react-native-linux/react-native-linux/issues/153)
+   now run T3 Code's [tokenization probe](../../packages/test-harness/test-bundles/t3-highlights.js).
 2. Finish the paired workspace's
    [navigation header](https://github.com/react-native-linux/react-native-linux/issues/891),
    [SVG icon coverage](https://github.com/react-native-linux/react-native-linux/issues/167) and

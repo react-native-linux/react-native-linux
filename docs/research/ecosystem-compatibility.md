@@ -147,10 +147,10 @@ empty key.
 
 ### Current Nitro verification (#152)
 
-The Nitro 0.37.2 runtime works on Linux. The [reload scenario](../../packages/test-harness/e2e/nitro-reload.json)
-allocates a native buffer before and after a host reload. Autolinking libraries that register hybrid objects is
-tracked in #153. Linux compiles the linked package's unmodified `cpp/core` and supplies thread names, logging and
-the UI dispatcher.
+Linux compiles Nitro 0.37.2's unmodified `cpp/core` and supplies thread names, logging and the UI dispatcher.
+The [reload scenario](../../packages/test-harness/e2e/nitro-reload.json) allocates a native buffer, calls the
+autolinked `Math` hybrid's `add(20, 22)` and checks that the platform-only `Camera` is absent before and after reload (#153).
+The [Linux port guide](../ecosystem/linux-support-contract.md#build) describes the supported Nitrogen layout.
 
 Core always builds Worklets, whose frame thread owns the UI queue. The dispatcher throws on `runSync`.
 Async jobs need a frame to run, and a job that keeps reposting itself prevents the drain from finishing.
@@ -353,7 +353,7 @@ And `nitro.json` is a machine-readable port ledger. From `react-native-mmkv` [V]
 }
 ```
 
-`"all"` means portable. Every non-`"all"` key is a Linux implementation we owe, and the generated
+Only the C++ `"all"` entry above qualifies for automatic registration. For a platform-specific object, the
 `Hybrid*Spec.hpp` in `nitrogen/generated/shared/c++` states its exact size: `react-native-unistyles`'
 `HybridNativePlatformSpec` has **18** pure-virtual methods — insets, colour scheme, font scale, pixel ratio,
 orientation, dimensions, RTL, four setters and three listener hooks [V]. That is a port we can scope from a
@@ -427,9 +427,9 @@ in order:
    include `<jni.h>`, `<fbjni/`, or an Objective-C header.
 3. **Opt-out** — `dependencies: { foo: { platforms: { linux: null } } }` already works upstream, unchanged
    [V, `generate-artifacts-executor/utils.js:466`].
-4. **Nitro** — a `nitro.json` at the package root. Every `autolinking` entry with an `"all"` key is
-   compiled; every entry with only `ios`/`android` keys is reported as an unimplemented hybrid object with
-   its spec header path, so the gap is a diagnostic rather than a link error.
+4. **Nitro** — discovery reads `autolinking.<name>.all` in the package's `nitro.json`. C++ entries require
+   `implementationClassName` and a package `cxxNamespace`. For platform-only entries, discovery reports the
+   shared spec header path and counts its pure virtual methods when the header exists.
 5. **Expo** — an `expo-module.config.json` whose `platforms` array lacks `linux` is reported as "not
    supported on Linux, see the Expo decision", never silently skipped.
 
@@ -450,12 +450,12 @@ Cache-keying follows the Gradle plugin's precedent: a SHA-256 over the lockfile,
 ### 4.3 Registration
 
 The one artifact no platform can inherit. Android uses `JNI_OnLoad`, Apple uses ObjC `+load`; we have
-neither. The layer generates a single `RegisterAutolinkedModules.cpp` containing, per discovered library:
+neither. The layer generates a single `rnl_autolinking.cpp` containing, per discovered library:
 
 - a `registerCxxModuleToGlobalModuleMap(name, factory)` call for each C++ TurboModule, and
 - a `providerRegistry->add(concreteComponentDescriptorProvider<T>())` call for each Fabric C++ component,
   invoked from `FabricHost::registerComponentDescriptors`, and
-- a `HybridObjectRegistry::registerHybridObjectConstructor(...)` call for each `"all"` Nitro hybrid object,
+- a `HybridObjectRegistry::registerHybridObjectConstructor(...)` call for each eligible C++ Nitro hybrid object,
   which is what `nitrogen`'s generated `<name>OnLoad.cpp` does on the other platforms [V].
 
 Generated, compiled into the app target, and covered by the 100% C++ gate like everything else.
@@ -691,7 +691,8 @@ neither native linking rule. `no-native-code` here means no native build discove
 package has no native implementation on other platforms.
 
 This is the native-config subset, not the complete Expo application graph: Expo resolves its other modules
-separately (#155). Packaged Nitro libraries without `nitro.json` still need the detection owned by #153.
+separately (#155). Discovery reports shared `Hybrid*Spec.hpp` headers even when a package omits `nitro.json`.
+Unistyles 3.8.1 omits that manifest, so its Linux integration remains separate (#162).
 The conformance-kit cross-check remains on #157; it must reuse this classifier rather than duplicate its rules.
 Issue #146 remains open for these outstanding integration criteria.
 
