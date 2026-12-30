@@ -102,9 +102,9 @@ List the complete native contract from the installed package at its pinned versi
 methods and events, and Fabric component props, events and commands. For modules without React Native
 codegen specs, use a source in the package that describes the surface or explain why the list is maintained
 by hand. Give every entry one classification. Today the [checker](../../scripts/library-coverage/check.ts) reads
-Codegen specs, op-sqlite's named JSI types and direct calls, the Nitro runtime's C++ registrations, and Unistyles'
-raw JSI registrations and pure virtual methods in shared Nitro `Hybrid*Spec.hpp` headers. Extend the checker for
-other contract types in the same PR.
+Codegen specs, op-sqlite's named JSI types and direct calls, the Nitro runtime's C++ registrations and
+HostObject getter, and Unistyles' raw JSI registrations and pure virtual methods in shared Nitro
+`Hybrid*Spec.hpp` headers. Extend the checker for other contract types in the same PR.
 The [View coverage list](../prop-coverage.md) covers props inherited from `ViewProps`.
 
 | Classification | What to record |

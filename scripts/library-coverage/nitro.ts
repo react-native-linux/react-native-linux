@@ -33,7 +33,7 @@ const readNitroRuntimeMembers = (directory: string): string[] =>
     .filter((file) => file.endsWith(".cpp"))
     .flatMap((file) => {
       const calls = readFileSync(path.join(directory, file), "utf8").matchAll(
-        /\.register(?:Raw)?Hybrid(?:Getter|Method|Setter)\s*\(\s*(?:"(?<member>\w+)"\s*,)?/gu,
+        /(?:\.register(?:Raw)?Hybrid(?:Getter|Method|Setter)\s*\(|\bPropNameID::compare\s*\(\s*runtime\s*,\s*propName\s*,\s*(?:PropNameIDCache::get\s*\(\s*runtime\s*,)?)\s*(?:"(?<member>\w+)"\s*[,)])?/gu,
       );
       return Array.from(calls, ([, member]) => {
         assert.ok(typeof member === "string", `${file}: unsupported Nitro registration`);

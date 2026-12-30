@@ -10,6 +10,10 @@ const UNISTYLES = "react-native-unistyles";
 const matrix = pendingContracts.map((packageName) => ({ packageName, state: "works" }));
 const declaration = "struct HybridDisplay: public HybridScreenSpec {";
 const entries = [{ issue: "#162", members: ["method.removed"], owners: ["Screen"], state: "not-implemented" }];
+const computedRegistrations = [
+  "prototype.registerHybridMethod(name, &a);",
+  "jsi::PropNameID::compare(runtime, propName, name)",
+];
 
 it("classifies every shared method and JSI registration in the pinned Unistyles and Nitro packages", () => {
   const root = path.resolve(import.meta.dirname, "../..");
@@ -21,7 +25,7 @@ it("classifies every shared method and JSI registration in the pinned Unistyles 
   ).toStrictEqual({
     problems: [],
     summaries: [
-      "react-native-nitro-modules 0.37.2: 16 implemented, 0 deviating, 0 not-implemented",
+      "react-native-nitro-modules 0.37.2: 17 implemented, 0 deviating, 0 not-implemented",
       "react-native-unistyles 3.8.1: 50 implemented, 2 deviating, 9 not-implemented",
     ],
   });
@@ -40,11 +44,16 @@ it("reports a new Nitro runtime member by name and rejects a computed one", () =
     mkdirSync(path.dirname(source), { recursive: true });
     writeFileSync(path.join(library, "package.json"), JSON.stringify({ version: "1" }));
     expect(
-      problems('prototype.registerHybridGetter("size", &a); prototype.registerRawHybridMethod("open", 1, &b);'),
-    ).toStrictEqual([`${NITRO}: missing classifications for HybridProxy.method.open, HybridProxy.method.size`]);
-    expect(problems("prototype.registerHybridMethod(name, &a);")).toStrictEqual([
-      `${NITRO}: entrypoint/HybridProxy.cpp: unsupported Nitro registration`,
+      problems(
+        `prototype.registerHybridGetter("size", &a); prototype.registerRawHybridMethod("open", 1, &b);
+         if (jsi::PropNameID::compare(runtime, propName, PropNameIDCache::get(runtime, "close"))) {}`,
+      ),
+    ).toStrictEqual([
+      `${NITRO}: missing classifications for HybridProxy.method.close, HybridProxy.method.open, HybridProxy.method.size`,
     ]);
+    expect(computedRegistrations.flatMap((registration) => problems(registration))).toStrictEqual(
+      computedRegistrations.map(() => `${NITRO}: entrypoint/HybridProxy.cpp: unsupported Nitro registration`),
+    );
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
