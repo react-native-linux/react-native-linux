@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <future>
 #include <gtest/gtest.h>
+#include <memory>
 #include <mutex>
 #include <openssl/ssl.h>
 #include <optional>
@@ -132,6 +133,28 @@ TEST(BeastWebSocketClientTest, ACloseThePeerNeverAnswersReturnsWithinTheHandshak
     EXPECT_LT(std::chrono::steady_clock::now() - closeStarted, 5s);
     EXPECT_FALSE(server.sessionEnd().closedByCloseFrame);
     EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
+}
+
+/** #739: `WebSocketModule` closes and then destroys a client on the JavaScript thread, whatever its peer does. */
+TEST(BeastWebSocketClientTest, ClosingAndDestroyingAnOpenClientDoesNotWaitForASilentPeer) {
+    LoopbackWebSocketServer server;
+    EventLog log;
+    std::chrono::steady_clock::time_point closeStarted;
+
+    {
+        BeastWebSocketClient client{1s};
+
+        connectRecording(client, log, server.url());
+        ASSERT_EQ(log.waitFor(1), Events{"open"});
+        client.send(std::string{LoopbackWebSocketServer::kStallRequest});
+        closeStarted = std::chrono::steady_clock::now();
+        client.close("done");
+    }
+
+    EXPECT_LT(std::chrono::steady_clock::now() - closeStarted, 100ms);
+    EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
+    EXPECT_FALSE(server.sessionEnd().closedByCloseFrame);
+    EXPECT_EQ(log.waitFor(2).size(), 2U) << "a callback ran after the client was destroyed";
 }
 
 TEST(BeastWebSocketClientTest, PingsBeforeOpenAreIgnoredAndSuccessivePingsReachThePeer) {
@@ -390,6 +413,106 @@ TEST(BeastWebSocketClientTest, DroppingTcpAfterTheCloseFrameDoesNotWaitForTheDea
     EXPECT_EQ(closing.wait_for(1s), std::future_status::ready);
     closing.get();
     EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
+}
+
+/** #739: Beast answers a malformed frame itself, then waits for the peer to drop TCP without telling its caller. */
+TEST(BeastWebSocketClientTest, AMalformedFrameFromAPeerThatThenGoesSilentClosesTheClient) {
+    boost::asio::io_context ioContext;
+    EventLog log;
+    BeastWebSocketClient client{200ms};
+    websocket::stream<tcp::socket> peer{ioContext};
+    auto& socket = peer.next_layer();
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(client, log, socket, "ws://127.0.0.1"));
+    peer.accept();
+    ASSERT_EQ(log.waitFor(1), Events{"open"});
+
+    // RFC 6455 §5.2 reserves opcode 3.
+    constexpr std::array<unsigned char, 2> malformedFrame{0x83, 0};
+    boost::asio::write(socket, boost::asio::buffer(malformedFrame));
+
+    EXPECT_EQ(log.waitFor(2, 2s), (Events{"open", "closed"}));
+    socket.close();
+}
+
+/** The first message fills the socket buffers, so the second and the close frame wait behind it with no owner left. */
+TEST(BeastWebSocketClientTest, MessagesQueuedBeforeTheClientIsDestroyedReachAResponsivePeer) {
+    boost::asio::io_context ioContext;
+    EventLog log;
+    auto client = std::make_unique<BeastWebSocketClient>();
+    websocket::stream<tcp::socket> peer{ioContext};
+    ASSERT_NO_FATAL_FAILURE(connectToPeer(*client, log, peer.next_layer(), "ws://127.0.0.1", 4096));
+    peer.accept();
+    ASSERT_EQ(log.waitFor(1), Events{"open"});
+
+    const std::string large(8 * 1024 * 1024, 'x');
+    client->send(large);
+    client->send("last");
+    client->close("done");
+    client.reset();
+
+    boost::beast::flat_buffer buffer;
+    peer.read(buffer);
+    EXPECT_EQ(buffer.size(), large.size());
+    buffer.clear();
+    peer.read(buffer);
+    EXPECT_EQ(boost::beast::buffers_to_string(buffer.data()), "last");
+    boost::system::error_code error;
+    peer.read(buffer, error);
+    EXPECT_EQ(error, websocket::error::closed);
+    EXPECT_EQ(peer.reason().code, websocket::close_code::normal);
+    EXPECT_EQ(log.waitFor(2), (Events{"open", "closed"}));
+}
+
+TEST(BeastWebSocketClientTest, AnIdleHealthyConnectionOutlivesTheHandshakeTimeout) {
+    LoopbackWebSocketServer server;
+    EventLog log;
+    BeastWebSocketClient client{50ms};
+
+    connectRecording(client, log, server.url());
+    ASSERT_EQ(log.waitFor(1), Events{"open"});
+    EXPECT_EQ(log.waitFor(2, 300ms), Events{"open"});
+    client.send("still here");
+    EXPECT_EQ(log.waitFor(2), (Events{"open", "message still here"}));
+}
+
+TEST(BeastWebSocketClientTest, ClosingEveryConnectionReportsEachCloseOnce) {
+    LoopbackWebSocketServer firstServer;
+    LoopbackWebSocketServer secondServer;
+    EventLog firstLog;
+    EventLog secondLog;
+    BeastWebSocketClient first;
+    BeastWebSocketClient second;
+    connectRecording(first, firstLog, firstServer.url());
+    connectRecording(second, secondLog, secondServer.url());
+    ASSERT_EQ(firstLog.waitFor(1), Events{"open"});
+    ASSERT_EQ(secondLog.waitFor(1), Events{"open"});
+
+    BeastWebSocketClient::closeAll("teardown");
+
+    EXPECT_TRUE(firstServer.sessionEnd().closedByCloseFrame);
+    EXPECT_TRUE(secondServer.sessionEnd().closedByCloseFrame);
+    EXPECT_EQ(firstLog.waitFor(2), (Events{"open", "closed"}));
+    EXPECT_EQ(secondLog.waitFor(2), (Events{"open", "closed"}));
+}
+
+/** The server is static so that exit joins its thread after the client's I/O thread has dropped the connection. */
+[[noreturn]] void exitWithACloseInFlight() {
+    static LoopbackWebSocketServer server;
+    EventLog log;
+    {
+        BeastWebSocketClient client{1min};
+        connectRecording(client, log, server.url());
+        log.waitFor(1);
+        client.send(std::string{LoopbackWebSocketServer::kStallRequest});
+    }
+    std::exit(EXIT_SUCCESS);
+}
+
+TEST(BeastWebSocketClientDeathTest, ProcessExitDoesNotWaitOutASilentPeer) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    const auto started = std::chrono::steady_clock::now();
+    EXPECT_EXIT(exitWithACloseInFlight(), testing::ExitedWithCode(EXIT_SUCCESS), "");
+    EXPECT_LT(std::chrono::steady_clock::now() - started, 30s);
 }
 
 /** #735: `WebSocketModule` closes and then destroys a client on the JavaScript thread, during a connect too. */

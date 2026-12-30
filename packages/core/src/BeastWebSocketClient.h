@@ -34,13 +34,30 @@ boost::asio::ssl::context makeWebSocketTlsContext();
  * defaults to 80 or 443, one `handshakeTimeout` covers the TCP connection, TLS and WebSocket upgrade, and
  * every ending reaches the closed callback exactly once.
  *
- * Threading contract: the owner sets callbacks before connecting and closes from outside the I/O thread.
- * The I/O thread owns the socket and serializes open and close notifications. If it has already stopped,
- * the caller reports the close after joining. The destructor closes, so no callback runs after it returns.
+ * Threading contract: the owner calls every member from outside the I/O thread and sets callbacks before connecting.
+ * This object is only a handle. One I/O thread per socket shares ownership of the connection, so `close` and
+ * the destructor, which closes, never wait for the peer or for a DNS lookup. `close` reports the close, and the failure
+ * of a connect still in progress, on the caller's thread. The I/O thread then sends what was queued and the close
+ * frame, and drops a peer that has not finished after `handshakeTimeout`.
+ *
+ * One recursive lock per connection is held while a callback runs, so once `close` returns no callback is running or
+ * will run. That makes two demands on callbacks. They may only post work, never wait for the thread that closes; those
+ * `WebSocketModule` installs lock a weak reference and post through `CallInvoker::invokeAsync`. And because such a
+ * callback briefly owns its module, the host calls `closeAll` before it releases its modules and runtime; otherwise
+ * the I/O thread could be the one to destroy the module, after its runtime.
+ *
+ * At process exit a static destructor calls `closeAll` and joins every I/O thread before OpenSSL cleans up.
+ * `kTeardownGrace` bounds that wait, except for a DNS lookup already in flight, which cannot be interrupted.
  */
 class BeastWebSocketClient final : public facebook::react::IWebSocketClient {
 public:
     static constexpr std::chrono::milliseconds kDefaultHandshakeTimeout{5000};
+
+    /** How long the peers `closeAll` closes get to receive queued messages and to answer the close frame. */
+    static constexpr std::chrono::milliseconds kTeardownGrace{1000};
+
+    /** Closes every connection in the process, which hosts one `ReactHost` at a time. Never waits for a peer. */
+    static void closeAll(const std::string& reason);
 
     explicit BeastWebSocketClient(std::chrono::milliseconds handshakeTimeout = kDefaultHandshakeTimeout);
     BeastWebSocketClient(const BeastWebSocketClient&) = delete;
@@ -59,7 +76,7 @@ public:
 private:
     class Connection;
 
-    std::unique_ptr<Connection> connection_;
+    std::shared_ptr<Connection> connection_;
 };
 
 } // namespace react_native_linux
