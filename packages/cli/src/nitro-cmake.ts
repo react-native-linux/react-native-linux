@@ -29,7 +29,7 @@ const nitroTargetLines = (library: NitroLibrary): readonly string[] => {
     "}",
     "]=])",
     `add_library(${target} OBJECT \${${target}_SOURCES} ${source})`,
-    `target_include_directories(${target} PRIVATE "${shared}" "${implementations}")`,
+    `target_include_directories(${target} PRIVATE "${implementations}" "${shared}")`,
     `target_link_libraries(${target} PRIVATE NitroModules)`,
     `list(APPEND RNL_AUTOLINKED_TARGETS ${target})`,
   ];

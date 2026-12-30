@@ -4,6 +4,7 @@ import type {
   AutolinkingVerdict,
   NitroHybrid,
 } from "./linux-autolinking-types.ts";
+import { findNonPortableInclude } from "./autolinking-portability.ts";
 import { isRecord } from "./linux-autolinking-types.ts";
 import path from "node:path";
 
@@ -39,10 +40,10 @@ const readHybrid = (
     return null;
   }
 
-  const { all, cpp } = entry;
+  const { all, cpp = null } = entry;
   const portable = isRecord(all) && all["language"] === "c++";
 
-  if (!portable && cpp === undefined) {
+  if (!portable && cpp === null) {
     return null;
   }
 
@@ -79,7 +80,9 @@ const classifyNitro = (
   const registrations = isRecord(autolinking) ? autolinking : {};
   const names = Object.keys(registrations);
   const directory = path.join(root, "nitrogen/generated/shared/c++");
+  const cppDirectory = path.join(root, "cpp");
   const details: string[] = [];
+  const blockers: string[] = [];
   const hybrids: NitroHybrid[] = [];
 
   if (names.length === NO_ENTRIES) {
@@ -92,27 +95,36 @@ const classifyNitro = (
 
   for (const name of names.toSorted()) {
     const hybrid = readHybrid([name, registrations[name]], config?.["cxxNamespace"], packageName);
+    const spec = path.join(directory, `Hybrid${name}Spec.hpp`);
 
     if (hybrid === null) {
-      const spec = path.join(directory, `Hybrid${name}Spec.hpp`);
-
       details.push(`no C++ "all" implementation for ${name}: ${describeSpec(request, spec)}`);
     } else {
-      const header = path.join(root, "cpp", hybrid.header);
+      const header = path.join(cppDirectory, hybrid.header);
 
       if (request.readFile(header) === null) {
-        details.push(`${name}: missing ${header}; declare a custom build under platforms.linux`);
-      } else {
-        hybrids.push(hybrid);
-        details.push(`linked Nitro hybrid ${name}`);
+        blockers.push(`${name}: missing ${header}; ${describeSpec(request, spec)}`);
       }
+      hybrids.push(hybrid);
     }
   }
 
-  const message = `${packageName}: ${details.join("; ")}`;
   const [first, ...rest] = hybrids;
+  const offending = first === undefined ? null : findNonPortableInclude(request, request.listSourceFiles(cppDirectory));
 
-  if (first === undefined) {
+  if (offending !== null) {
+    blockers.push(offending);
+  }
+  const blocked = blockers.length > NO_ENTRIES;
+
+  if (blocked) {
+    details.push(...blockers, "declare a custom build under platforms.linux");
+  } else {
+    details.push(...hybrids.map(({ name }) => `linked Nitro hybrid ${name}`));
+  }
+  const message = `${packageName}: ${details.join("; ")}`;
+
+  if (first === undefined || blocked) {
     return { kind: "nitro", message, packageName };
   }
   const target = { message, moduleHeaderName: null, moduleName: null, packageName, root };
@@ -122,16 +134,16 @@ const classifyNitro = (
 
 const validateNitro = (verdicts: readonly AutolinkingVerdict[]): void => {
   const owners = new Map<string, string>();
-  const runtime = verdicts.some(
-    ({ kind, packageName }) => kind === "linked" && packageName === "react-native-nitro-modules",
-  );
+  const runtime = verdicts.some((verdict) => verdict.kind === "linked" && verdict.rule === "nitro");
 
   for (const { hybrids, packageName, root } of verdicts.filter((verdict) => "hybrids" in verdict)) {
     if (/["$;\\\r\n*?[\]]/u.test(root)) {
       throw new TypeError(`Unsafe Nitro package path for ${packageName}`);
     }
     if (!runtime) {
-      throw new Error(`${packageName}: Nitro hybrids require react-native-nitro-modules to be linked`);
+      throw new Error(
+        `${packageName}: Nitro hybrids require react-native-nitro-modules via the built-in Nitro rule; remove its platforms.linux override or opt-out`,
+      );
     }
     for (const { name } of hybrids) {
       const owner = owners.get(name);

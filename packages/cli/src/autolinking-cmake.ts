@@ -1,5 +1,6 @@
 import type { AutolinkedLibrary, CodegenLibrary } from "./linux-autolinking-types.ts";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { isRecord } from "./linux-autolinking-types.ts";
 import { nitroTargetLines, nitroTargetName } from "./nitro-cmake.ts";
 import path from "node:path";
 
@@ -8,9 +9,6 @@ const NO_COMPONENTS = 0;
 const codegenTypes: ReadonlySet<unknown> = new Set(["all", "components", "modules"]);
 
 const cmakeVariable = (name: string): string => `\${${name}}`;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * A library's `codegenConfig`: its `name`, which is also the suffix of the `react_codegen_<name>` target the

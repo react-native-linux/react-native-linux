@@ -6,18 +6,12 @@ import type {
 } from "./linux-autolinking-types.ts";
 import { classifyNitro, validateNitro } from "./nitro-autolinking.ts";
 import { documentScanner, isRecord } from "./linux-autolinking-types.ts";
+import { findNonPortableInclude } from "./autolinking-portability.ts";
 import path from "node:path";
 
 const linuxPlatformName = "linux";
 const currentDirectoryVariablePattern = /\$\{CMAKE_CURRENT_(?:LIST|SOURCE)_DIR\}\//gu;
 const sourceReferencePattern = /[^\s"()]+\.(?:c|cc|cpp|cxx|h|hpp|m|mm)(?=[\s")]|$)/gu;
-
-const nonPortableIncludes = [
-  { include: "<jni.h>", pattern: /^\s*#\s*include\s*<jni\.h>/mu },
-  { include: "<fbjni/", pattern: /^\s*#\s*include\s*<fbjni\//mu },
-  { include: "#import", pattern: /^\s*#\s*import\b/mu },
-  { include: "an Apple framework header", pattern: /^\s*#\s*include\s*<(?:AppKit|Foundation|UIKit)\//mu },
-];
 
 const readJsonObject = (request: AutolinkingRequest, filePath: string): Record<string, unknown> | null => {
   const contents = request.readFile(filePath);
@@ -91,25 +85,11 @@ const referencedSourceDirectories = (request: AutolinkingRequest, cmakeListsPath
   return [...new Set(directories)].toSorted();
 };
 
-const findNonPortableInclude = (request: AutolinkingRequest, cmakeListsPath: string): string | null => {
-  const sourcePaths = referencedSourceDirectories(request, cmakeListsPath).flatMap((directoryPath) =>
-    request.listSourceFiles(directoryPath),
-  );
-
-  for (const sourcePath of sourcePaths) {
-    const contents = request.readFile(sourcePath) ?? "";
-    const offending = nonPortableIncludes.find(({ pattern }) => pattern.test(contents)) ?? null;
-
-    if (offending !== null) {
-      return `${sourcePath} includes ${offending.include}`;
-    }
-  }
-
-  return null;
-};
-
 const linkByCxxFallback = (request: AutolinkingRequest, target: LinkTarget): AutolinkingVerdict => {
-  const offending = findNonPortableInclude(request, target.cmakeListsPath);
+  const sourcePaths = referencedSourceDirectories(request, target.cmakeListsPath).flatMap((directory) =>
+    request.listSourceFiles(directory),
+  );
+  const offending = findNonPortableInclude(request, sourcePaths);
 
   if (offending === null) {
     return linked("cxx-fallback", target);
@@ -171,15 +151,18 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
   const config = readJsonObject(request, path.join(dependency.root, "nitro.json"));
   const nitro = classifyNitro(request, dependency, config);
 
-  if (config === null && nitro !== null) {
-    const fallback = classifyByPlatforms(request, dependency);
-
-    if ("cmakeListsPath" in fallback || fallback.kind === "rejected") {
-      return { ...fallback, message: `${fallback.message}; ${nitro.message}` };
-    }
+  if (nitro !== null && config !== null) {
+    return nitro;
   }
+  const fallback = classifyExpo(request, dependency) ?? classifyByPlatforms(request, dependency);
 
-  return nitro ?? classifyExpo(request, dependency) ?? classifyByPlatforms(request, dependency);
+  if (nitro === null) {
+    return fallback;
+  }
+  if ("cmakeListsPath" in fallback || fallback.kind === "rejected" || fallback.kind === "expo-module") {
+    return { ...fallback, message: `${fallback.message}; ${nitro.message}` };
+  }
+  return nitro;
 };
 
 const descriptorKeys = [
