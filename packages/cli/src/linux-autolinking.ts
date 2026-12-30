@@ -6,20 +6,11 @@ import type {
 } from "./linux-autolinking-types.ts";
 import path from "node:path";
 
-interface NonPortableInclude {
-  readonly include: string;
-  readonly pattern: RegExp;
-}
-
 const linuxPlatformName = "linux";
-const nitroConfigFileName = "nitro.json";
-const expoModuleConfigFileName = "expo-module.config.json";
-const defaultCMakeListsFileName = "CMakeLists.txt";
-const portableImplementationKey = "all";
 const currentDirectoryVariablePattern = /\$\{CMAKE_CURRENT_(?:LIST|SOURCE)_DIR\}\//gu;
 const sourceReferencePattern = /[^\s"()]+\.(?:c|cc|cpp|cxx|h|hpp|m|mm)(?=[\s")]|$)/gu;
 
-const nonPortableIncludes: readonly NonPortableInclude[] = [
+const nonPortableIncludes = [
   { include: "<jni.h>", pattern: /^\s*#\s*include\s*<jni\.h>/mu },
   { include: "<fbjni/", pattern: /^\s*#\s*include\s*<fbjni\//mu },
   { include: "#import", pattern: /^\s*#\s*import\b/mu },
@@ -67,7 +58,7 @@ const linked = (
 const linkExplicitly = (dependency: AutolinkingDependency, linux: NativeBuildDescriptor): AutolinkingVerdict => {
   const sourceDirectory = linux.sourceDir ?? path.join(dependency.root, linuxPlatformName);
   const cmakeListsPath =
-    linux.cxxModuleCMakeListsPath ?? linux.cmakeListsPath ?? path.join(sourceDirectory, defaultCMakeListsFileName);
+    linux.cxxModuleCMakeListsPath ?? linux.cmakeListsPath ?? path.join(sourceDirectory, "CMakeLists.txt");
 
   return linked("explicit", { cmakeListsPath, descriptor: linux, packageName: dependency.name });
 };
@@ -89,7 +80,7 @@ const classifyNitro = (
   const isPortable = (name: string): boolean => {
     const entry = autolinking[name];
 
-    return isRecord(entry) && portableImplementationKey in entry;
+    return isRecord(entry) && "all" in entry;
   };
   const compiled = hybridObjectNames.filter((name) => isPortable(name));
   const unimplemented = hybridObjectNames.filter((name) => !isPortable(name));
@@ -110,14 +101,14 @@ const classifyByConfigFile = (
   request: AutolinkingRequest,
   dependency: AutolinkingDependency,
 ): AutolinkingVerdict | null => {
-  const nitroConfigPath = path.join(dependency.root, nitroConfigFileName);
+  const nitroConfigPath = path.join(dependency.root, "nitro.json");
   const nitroConfig = readJsonObject(request, nitroConfigPath);
 
   if (nitroConfig !== null) {
     return classifyNitro(dependency.name, nitroConfigPath, nitroConfig);
   }
 
-  const expoConfigPath = path.join(dependency.root, expoModuleConfigFileName);
+  const expoConfigPath = path.join(dependency.root, "expo-module.config.json");
   const expoConfig = readJsonObject(request, expoConfigPath);
 
   if (expoConfig === null || !lacksLinuxPlatform(expoConfig)) {
@@ -201,6 +192,18 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
 
   if (linux !== null) {
     return linkExplicitly(dependency, linux);
+  }
+
+  if (dependency.name === "@op-engineering/op-sqlite") {
+    return {
+      kind: "linked",
+      message: `${dependency.name}: Linux C++ core root set to ${dependency.root}`,
+      moduleHeaderName: null,
+      moduleName: null,
+      packageName: dependency.name,
+      root: dependency.root,
+      rule: "op-sqlite",
+    };
   }
 
   return classifyByConfigFile(request, dependency) ?? classifyByPlatforms(request, dependency);

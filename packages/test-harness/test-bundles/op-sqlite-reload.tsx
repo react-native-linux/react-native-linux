@@ -1,0 +1,55 @@
+import * as SqliteClient from "@effect/sql-sqlite-react-native/SqliteClient";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Effect from "effect/Effect";
+import { AppRegistry, Text, TurboModuleRegistry } from "react-native";
+import type { TurboModule } from "react-native";
+
+interface DevSettingsSpec extends TurboModule {
+  readonly reload: () => void;
+}
+
+interface SavedInstanceRow {
+  readonly instance: number;
+}
+
+const database = "op-sqlite-reload.db";
+const report = (line: string): void => console.log(`op-sqlite: ${line}`);
+
+const provePersistence = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE TABLE IF NOT EXISTS instances (instance INTEGER PRIMARY KEY NOT NULL)`;
+  const savedRows = yield* sql<SavedInstanceRow>`SELECT instance FROM instances ORDER BY instance`;
+
+  if (savedRows.length === 0) {
+    yield* sql`INSERT INTO instances (instance) VALUES (1)`;
+  }
+
+  return savedRows.map(({ instance }) => instance);
+}).pipe(Effect.provide(SqliteClient.layer({ filename: database })));
+
+const runPersistenceProof = async (): Promise<void> => {
+  try {
+    const savedInstances = await Effect.runPromise(provePersistence);
+    report(`read ${JSON.stringify(savedInstances)}`);
+
+    if (savedInstances.length === 0) {
+      TurboModuleRegistry.getEnforcing<DevSettingsSpec>("DevSettings").reload();
+      return;
+    }
+
+    if (savedInstances.length !== 1 || savedInstances[0] !== 1) {
+      throw new Error(`unexpected persisted rows ${JSON.stringify(savedInstances)}`);
+    }
+
+    report("complete");
+  } catch (error: unknown) {
+    report(`FAILED ${error instanceof Error ? error.message : String(error)}`);
+    report("complete");
+  }
+};
+
+const OpSQLiteReloadApp = (): React.JSX.Element => <Text>op-sqlite persistence reload</Text>;
+
+AppRegistry.registerComponent("OpSQLiteReload", () => OpSQLiteReloadApp);
+AppRegistry.runApplication("OpSQLiteReload", { initialProps: {}, rootTag: 1 });
+void runPersistenceProof();

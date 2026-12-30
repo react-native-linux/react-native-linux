@@ -42,6 +42,7 @@ class LinuxLinkingModule;
 class LinuxReanimatedModule;
 class LinuxWorkletsModule;
 class NotificationCenter;
+class OpSQLiteModule;
 class SQLiteDatabases;
 struct FileSharing;
 class SecureStore;
@@ -195,6 +196,7 @@ private:
     std::unique_ptr<SQLiteDatabases> sqliteDatabases_;
     std::unique_ptr<ExpoAssetDownloads> expoAssetDownloads_;
     std::unique_ptr<FileSystemHost> fileSystemHost_;
+    std::shared_ptr<OpSQLiteModule> opSQLiteModule_;
     std::unique_ptr<SecureStore> secureStore_;
     std::unique_ptr<ExpoNotifications> expoNotifications_;
     std::unique_ptr<FileSharing> fileSharing_;

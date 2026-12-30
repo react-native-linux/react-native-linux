@@ -1605,6 +1605,29 @@ if(RNL_AUTOLINKING_CMAKE)
     endforeach()
 endif()
 
+if(RNL_OP_SQLITE_ROOT)
+    set(RNL_OP_SQLITE_CPP "${RNL_OP_SQLITE_ROOT}/cpp")
+    set(RNL_OP_SQLITE_SOURCES
+        src/OpSQLiteModule.cpp
+        "${RNL_OP_SQLITE_CPP}/OPBridge.cpp"
+        "${RNL_OP_SQLITE_CPP}/OPDatabase.cpp"
+        "${RNL_OP_SQLITE_CPP}/OPDumbHostObject.cpp"
+        "${RNL_OP_SQLITE_CPP}/OPPreparedStatementHostObject.cpp"
+        "${RNL_OP_SQLITE_CPP}/OPSmartHostObject.cpp"
+        "${RNL_OP_SQLITE_CPP}/OPSqlite.cpp"
+        "${RNL_OP_SQLITE_CPP}/OPThreadPool.cpp"
+        "${RNL_OP_SQLITE_CPP}/OPUtils.cpp")
+    # Keep upstream's amalgamation header out of angle-bracket SQLite includes.
+    set(RNL_OP_SQLITE_COMPILE_OPTIONS
+        "-iquote${RNL_OP_SQLITE_CPP}" -include "${CMAKE_CURRENT_SOURCE_DIR}/src/OpSQLiteCompat.h")
+    set_source_files_properties(${RNL_OP_SQLITE_SOURCES} PROPERTIES
+        COMPILE_OPTIONS "${RNL_OP_SQLITE_COMPILE_OPTIONS}")
+    target_sources(rnl_react_core PRIVATE ${RNL_OP_SQLITE_SOURCES})
+    set_source_files_properties("${RNL_OP_SQLITE_CPP}/OPBridge.cpp" PROPERTIES
+        COMPILE_DEFINITIONS OP_SQLITE_USE_PHONE_VERSION)
+    target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_OP_SQLITE)
+endif()
+
 # The upstream suites that construct a real Hermes runtime live in their own binary in this configure, because
 # they cannot live in the Hermes-free one. See packages/core/tests/hermes/CMakeLists.txt and
 # docs/cpp-toolchain.md.

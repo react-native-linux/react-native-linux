@@ -134,6 +134,17 @@ Pure-JS dependencies that need nothing: `@lingui/*`, `@reduxjs/toolkit`, `react-
 `react-native-web` (web only), `@expo/config-plugins`, `@expo/fingerprint`, `eas-build-cache-provider`
 (build-time only) [V].
 
+### Current op-sqlite verification (#582)
+
+The Metro scenario [`op-sqlite-reload`](../../packages/test-harness/e2e/op-sqlite-reload.json) writes through
+`@effect/sql-sqlite-react-native` and `@op-engineering/op-sqlite`, closes the Effect scope, reloads the JS host, and
+reads the committed row through a fresh Effect SQL scope. Linux stores the database unencrypted under
+`$XDG_DATA_HOME/<app-id>/op-sqlite/`, falling back to `$HOME/.local/share/<app-id>/op-sqlite/` when
+`XDG_DATA_HOME` is unset. `encryptionKey` (SQLCipher),
+bundled mobile asset databases, dylib paths, remote sync and extension engines are unsupported on Linux.
+Effect 4.2.1 omits an empty `encryptionKey` before it reaches op-sqlite, so callers cannot request encryption with an
+empty key.
+
 ### The shape of the flagship's problem
 
 - **30 direct dependencies ship native code. 19 of them are Expo modules**, 20 counting `expo-modules-core`,
@@ -385,6 +396,8 @@ Five parts. Nothing in it is speculative infrastructure: every piece exists beca
 report needs it.
 
 ### 4.1 Discovery
+
+Without an explicit Linux descriptor or opt-out, op-sqlite is compiled into core from its package root.
 
 The community CLI's `config` command is the single source of truth on both shipping platforms, and our
 `platforms.linux` registration already lands in the same JSON [V, `docs/research/codegen-and-oot-platform-tooling.md`
