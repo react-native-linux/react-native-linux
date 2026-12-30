@@ -1,0 +1,14 @@
+diff --git a/src/node-haste/DependencyGraph.js b/src/node-haste/DependencyGraph.js
+--- a/src/node-haste/DependencyGraph.js
++++ b/src/node-haste/DependencyGraph.js
+@@ -164,6 +164,10 @@ class DependencyGraph extends _nodeEvents.default {
+     return (0, _nullthrows.default)(this._fileSystem).getAllFiles();
+   }
+   async getOrComputeSha1(mixedPath) {
++    if (/[\\/]react-native-worklets[\\/]\.worklets[\\/]\d+\.js$/.test(mixedPath)) {
++      const content = await require("node:fs/promises").readFile(mixedPath);
++      return { content, sha1: require("node:crypto").hash("sha1", content) };
++    }
+     const result = await this._fileSystem.getOrComputeSha1(mixedPath);
+     if (!result || !result.sha1) {
+       throw new Error(`Failed to get the SHA-1 for: ${mixedPath}.

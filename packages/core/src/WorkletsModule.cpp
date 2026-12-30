@@ -36,15 +36,28 @@ LinuxWorkletsModule::LinuxWorkletsModule(std::shared_ptr<facebook::react::CallIn
         }};
 }
 
-void LinuxWorkletsModule::installProxy(facebook::jsi::Runtime& runtime, bool bundleModeEnabled) {
-    if (bundleModeEnabled) {
-        throw std::runtime_error("[Worklets] Bundle Mode is not supported on Linux yet.");
-    }
+void LinuxWorkletsModule::setBundle(std::shared_ptr<const facebook::react::JSBigString> script, std::string sourceUrl) {
+    script_ = std::move(script);
+    sourceUrl_ = std::move(sourceUrl);
+}
 
+void LinuxWorkletsModule::installProxy(facebook::jsi::Runtime& runtime, bool bundleModeEnabled) {
+    worklets::BundleModeConfig bundle{.enabled = bundleModeEnabled};
+    worklets::RuntimeBindings::NativeLoggingHook logger;
+    if (bundleModeEnabled) {
+        if (!script_) {
+            throw std::runtime_error("[Worklets] No application bundle available.");
+        }
+        bundle.script = std::make_shared<worklets::ScriptBuffer>(std::move(script_));
+        bundle.sourceURL = std::move(sourceUrl_);
+        logger = runtime.global().getPropertyAsFunction(runtime, "nativeLoggingHook").getHostFunction(runtime);
+    } else {
+        script_.reset();
+    }
     auto runtimeBindings = std::make_shared<worklets::RuntimeBindings>(worklets::RuntimeBindings{
         .requestAnimationFrame =
             [this](std::function<void(const double)>&& callback) { animationFrames_.request(std::move(callback)); },
-        .nativeLoggingHook = {},
+        .nativeLoggingHook = std::move(logger),
         .networkingBackend = nullptr});
     auto javaScriptScheduler =
         std::make_shared<worklets::JSScheduler>(runtime, jsInvoker_, [javaScriptThread = std::this_thread::get_id()]() {
@@ -52,10 +65,17 @@ void LinuxWorkletsModule::installProxy(facebook::jsi::Runtime& runtime, bool bun
         });
     proxy_ = std::make_shared<worklets::WorkletsModuleProxy>(std::move(javaScriptScheduler), uiScheduler_,
                                                              std::move(runtimeBindings), rnRuntimeStatus_);
-    proxy_->attachToRNRuntime(runtime, worklets::BundleModeConfig{.enabled = false});
+    proxy_->attachToRNRuntime(runtime, bundle);
 }
 
-void LinuxWorkletsModule::start() { proxy_->start(); }
+void LinuxWorkletsModule::start() {
+    try {
+        proxy_->start();
+    } catch (const facebook::jsi::JSError& error) {
+        // The exception's JSI value belongs to the UI runtime and cannot be thrown into the RN runtime.
+        throw std::runtime_error(error.getMessage());
+    }
+}
 
 void LinuxWorkletsModule::tick(std::chrono::steady_clock::time_point now) {
     uiScheduler_->triggerUI();

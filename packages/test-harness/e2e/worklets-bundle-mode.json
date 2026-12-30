@@ -1,0 +1,12 @@
+{
+  "name": "worklets-bundle-mode",
+  "bundle": "worklets-bundle-mode/index.tsx",
+  "ready": "bundle mode: UI 2 call 1, worker 3 call 1, RN 1",
+  "frames": 900,
+  "steps": ["click 200 140", "sleep 2000"],
+  "expect": [
+    "bundle mode: UI 2 call 1, worker 3 call 1, RN 1",
+    "[rnl-reload] reloaded",
+    "bundle mode: UI 2 call 1, worker 3 call 1, RN 1"
+  ]
+}

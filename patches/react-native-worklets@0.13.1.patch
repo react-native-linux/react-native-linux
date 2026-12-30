@@ -69,3 +69,11 @@ index f9a439aac90ac2935ff9db165eadd58443a524d4..5f828e8094c63b475020b4cb05f17522
  
    // TODO: Remove it after support for Reanimated 4.3 is dropped.
    globalThis.__flushAnimationFrame = (eventTimestamp: number) => {
+diff --git a/plugin/index.js b/plugin/index.js
+--- a/plugin/index.js
++++ b/plugin/index.js
+@@ -1282,3 +1282,3 @@
+     function isImport(binding) {
+-      return binding.kind === "module" && binding.constant && (binding.path.isImportSpecifier() || binding.path.isImportDefaultSpecifier()) && binding.path.parentPath.isImportDeclaration();
++      return binding.kind === "module" && binding.constantViolations.length === 0 && (binding.path.isImportSpecifier() || binding.path.isImportDefaultSpecifier()) && binding.path.parentPath.isImportDeclaration();
+     }

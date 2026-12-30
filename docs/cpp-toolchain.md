@@ -1355,10 +1355,9 @@ and `WORKLETS_FEATURE_FLAGS` from its `src/featureFlags/staticFlags.json`, the t
 both come from the installed files at configure time, a bump cannot leave a stale define; `WorkletsVersionTest`
 reads `package.json` again at test time, so a bump without a reconfigure fails there instead of in worklets' own
 runtime version check. `0.13` compiles its networking (`Networking/`) unconditionally and installs it only on a
-worklet runtime in Bundle Mode, with the platform's `NetworkingBackend`; Bundle Mode is off here, so the host passes
-none.
+worklet runtime in Bundle Mode, with a platform `NetworkingBackend`. Linux supplies no worker networking backend.
 
-**Patch policy: one JavaScript patch.** `patches/react-native-worklets@0.13.1.patch`, applied by Bun's
+**Frame scheduling.** `patches/react-native-worklets@0.13.1.patch`, applied by Bun's
 `patchedDependencies`, makes the UI runtime's frame loop demand-driven (#671). Stock `nativeFlushQueue` requests the
 next native frame after every frame, so the frame clock never idles once the UI runtime starts. With the patch, a
 native frame is requested only by `requestAnimationFrame` (which worklets' `setTimeout`, `setImmediate` and
@@ -1403,17 +1402,22 @@ that thread, and it is compiled into `rnl_worklets`, which `rnl_react_core` now 
 - `installTurboModule` constructs the one `WorkletsModuleProxy` over a `JSScheduler` and attaches it to the React
   Native runtime, which installs `globalThis.__workletsModuleProxy`, and `start` initializes the UI worklet runtime.
   The `JSScheduler`'s `isJavaScriptQueue` answers for the thread that called `installTurboModule`, which is the
-  JavaScript thread. iOS and Android construct the proxy on a background thread through
-  `WorkletsModuleProxyInitializer` before the bundle asks for it; with Bundle Mode off the host constructs it
-  in place, on the JavaScript thread, as `0.12` did.
+  JavaScript thread. Linux constructs the proxy there synchronously in both modes.
 - `requestAnimationFrame` is an `AnimationFrameQueue`. `ReactHost::dispatchAnimationFrames` ticks the module on the
   frame thread every frame: first upstream's `triggerUI` runs the UI jobs that other threads queued, then the queue
   fires with the frame's own timestamp. A callback registered while the queue fires waits for the next frame.
   Pending UI jobs and frames count as pending work for the frame clock.
 - At teardown `ReactHost` marks `RNRuntimeStatus` dead and destroys the proxy on the JavaScript thread before it
   quits that thread.
-- **Bundle Mode is off.** `installTurboModule(true)` throws. Bundle Mode changes how the bundle reaches the worklet
-  runtimes and is a separate decision. With it off, `nativeLoggingHook` is empty, as on iOS and Android.
+- For [Bundle Mode setup](https://docs.swmansion.com/react-native-worklets/docs/0.13/bundleMode/setup/), follow
+  the upstream Babel and Metro instructions including the Metro runtime patch for Fast Refresh.
+  `ReactHost` shares the application's `JSBigString` with Worklets until installation. Ordinary mode releases it.
+  In Bundle Mode upstream's `ScriptBuffer` keeps the bytes alive through the last runtime load, even after host
+  teardown. `ScriptLoader` skips the application entry and calls Metro module `-2` on each runtime. Reload creates
+  a fresh host and bundle.
+- Drop the Metro 0.87.4 patch when cold builds can hash generated `.worklets` files after the initial crawl.
+  Drop the Worklets import forwarding hunk when the pin includes
+  [upstream #11995](https://github.com/software-mansion/react-native-reanimated/pull/11995) for Babel 7.29.16+.
 - The spec's three methods are registered by hand instead of from a generated `NativeWorkletsModuleCxxSpec`.
   Generating library specs is the autolinking driver's job, which is #137. The worklets Babel plugin and Metro
   resolution are #137 as well, so the `runOnUI`/`runOnJS` end-to-end test lands there.

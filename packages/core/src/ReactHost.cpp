@@ -38,6 +38,21 @@ namespace react_native_linux {
 
 namespace {
 
+// ReactInstance takes unique ownership. Worklets' ScriptBuffer retains the same bytes across runtime loads.
+class SharedScript final : public facebook::react::JSBigString {
+public:
+    explicit SharedScript(std::shared_ptr<const JSBigString> script) : script_(std::move(script)) {}
+
+    bool isAscii() const override { return script_->isAscii(); }
+
+    const char* c_str() const override { return script_->c_str(); }
+
+    size_t size() const override { return script_->size(); }
+
+private:
+    std::shared_ptr<const JSBigString> script_;
+};
+
 std::chrono::milliseconds remainingBudget(std::chrono::steady_clock::time_point deadline) {
     return std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
 }
@@ -360,7 +375,11 @@ void ReactHost::loadScript(std::unique_ptr<const facebook::react::JSBigString> s
                                  : std::string());
 #endif
 
-    reactInstance_->loadScript(std::move(script), sourceUrl);
+    std::shared_ptr<const facebook::react::JSBigString> sharedScript(std::move(script));
+    reactInstance_->loadScript(std::make_unique<SharedScript>(sharedScript), sourceUrl,
+                               [&module = worklets(), sharedScript, sourceUrl](facebook::jsi::Runtime&) {
+                                   module.setBundle(sharedScript, sourceUrl);
+                               });
 }
 
 void ReactHost::drainJavaScriptThread() {

@@ -2,6 +2,7 @@
 
 #include "ReactHost.h"
 
+#include <atomic>
 #include <chrono>
 #include <cxxreact/JSBigString.h>
 #include <future>
@@ -23,7 +24,6 @@ const stub = ['(function () {})', 'stub.js', ''];
 const registry = ['(function () { globalThis.__customSerializationRegistry = []; })', 'registry.js', ''];
 
 globalThis.workletsTrace = {
-  bundleMode: attempt(() => worklets.installTurboModule(true)),
   install: attempt(() => worklets.installTurboModule(false)),
   proxy: typeof globalThis.__workletsModuleProxy,
 };
@@ -31,6 +31,47 @@ globalThis.__workletsModuleProxy.loadUnpackersWithCode(...registry, ...stub, ...
 globalThis.workletsTrace.start = attempt(() => worklets.start());
 globalThis.workletsTrace.slowAnimations = attempt(() => worklets.toggleSlowAnimationsOnUIRuntime());
 )JAVASCRIPT";
+
+constexpr char kBundle[] = R"JAVASCRIPT(
+globalThis.__r = id => {
+  if (id === -2) {
+    globalThis.__customSerializationRegistry = [];
+    globalThis.__valueUnpacker = () => () => {};
+    globalThis.workletsTrace = [id, globalThis.__RUNTIME_KIND];
+    return;
+  }
+  const worklets = globalThis.nativeModuleProxy.WorkletsModule;
+  worklets.installTurboModule(true);
+  try {
+    globalThis.workletsTrace = worklets.start();
+  } catch (error) {
+    globalThis.workletsTrace = error.message;
+  }
+};
+globalThis.__r(0);
+)JAVASCRIPT";
+
+struct LoadBarrier {
+    std::atomic<bool> blockNextRead{false};
+    std::promise<void> reading;
+    std::promise<void> resume;
+};
+
+class BlockingBundle final : public facebook::react::JSBigStdString {
+public:
+    explicit BlockingBundle(LoadBarrier& barrier) : JSBigStdString(kBundle), barrier_(barrier) {}
+
+    const char* c_str() const override {
+        if (barrier_.blockNextRead.exchange(false)) {
+            barrier_.reading.set_value();
+            barrier_.resume.get_future().wait();
+        }
+        return JSBigStdString::c_str();
+    }
+
+private:
+    LoadBarrier& barrier_;
+};
 
 constexpr char kRequestTwoFrames[] = R"JAVASCRIPT(
 globalThis.frames = [];
@@ -76,7 +117,7 @@ std::string evaluateOnUIRuntime(worklets::WorkletRuntime& uiRuntime, const char*
 }
 
 /**
- * #136: JavaScript installs the host as worklets' own `NativeWorklets` does. Bundle Mode is refused, the proxy
+ * #136: JavaScript installs the host as worklets' own `NativeWorklets` does. In ordinary mode the proxy
  * global appears, `start` initializes the UI runtime, and the iOS-only toggle throws as it does on iOS.
  */
 TEST(WorkletsModuleTest, JavaScriptInstallsAndStartsTheProxy) {
@@ -86,14 +127,48 @@ TEST(WorkletsModuleTest, JavaScriptInstallsAndStartsTheProxy) {
 
     startWorklets(reactHost);
 
-    EXPECT_EQ(
-        javaScriptTrace(reactHost),
-        R"({"bundleMode":"threw Exception in HostFunction: [Worklets] Bundle Mode is not supported on Linux yet.",)"
-        R"("install":"returned true","proxy":"object","start":"returned true",)"
-        R"("slowAnimations":"threw Exception in HostFunction: [Worklets] toggleSlowAnimationsOnUIRuntime is not )"
-        R"(supported on Linux."})");
+    EXPECT_EQ(javaScriptTrace(reactHost),
+              R"({"install":"returned true","proxy":"object","start":"returned true",)"
+              R"("slowAnimations":"threw Exception in HostFunction: [Worklets] toggleSlowAnimationsOnUIRuntime is not )"
+              R"(supported on Linux."})");
     EXPECT_NE(reactHost.worklets().uiWorkletRuntime(), nullptr);
     EXPECT_FALSE(reactHost.hasReportedFatalError());
+}
+
+TEST(WorkletsModuleTest, MissingWorkletsEntryPointThrowsInJavaScript) {
+    ReactHost host;
+    std::string bundle(kBundle);
+    bundle.insert(bundle.find("globalThis.__customSerializationRegistry"), "throw new Error('Missing module -2');");
+    host.loadScript(std::make_unique<facebook::react::JSBigStdString>(bundle), "missing.js");
+    host.drainJavaScriptThread();
+
+    EXPECT_NE(javaScriptTrace(host).find("Missing module -2"), std::string::npos);
+    EXPECT_FALSE(host.hasReportedFatalError());
+}
+
+TEST(WorkletsModuleTest, WorkerLoadingBundleOutlivesReactHost) {
+    LoadBarrier loading;
+    auto host = std::make_unique<ReactHost>();
+    host->loadScript(std::make_unique<BlockingBundle>(loading), "bundle.js");
+    host->drainJavaScriptThread();
+    ASSERT_EQ(javaScriptTrace(*host), "true");
+    const auto ui = host->worklets().uiWorkletRuntime();
+    ASSERT_NE(ui, nullptr);
+    EXPECT_EQ(evaluateOnUIRuntime(*ui, "globalThis.workletsTrace"), "[-2,2]");
+
+    loading.blockNextRead = true;
+    auto worker = std::async(std::launch::async, [ui] {
+        return evaluateOnUIRuntime(*ui, R"JAVASCRIPT(
+const proxy = globalThis.__workletsModuleProxy;
+const init = proxy.createSerializableWorklet({__workletHash: proxy.createSerializableNumber(1)}, false);
+proxy.createWorkletRuntime("worker", init, true, undefined, false, true, false).name;
+)JAVASCRIPT");
+    });
+    const auto status = loading.reading.get_future().wait_for(std::chrono::seconds(5));
+    host.reset();
+    loading.resume.set_value();
+    EXPECT_EQ(status, std::future_status::ready);
+    EXPECT_EQ(worker.get(), R"("worker")");
 }
 
 /**

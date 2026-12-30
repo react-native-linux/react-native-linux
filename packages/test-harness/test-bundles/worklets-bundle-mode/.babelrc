@@ -1,0 +1,9 @@
+{
+  "extends": "../../.babelrc",
+  "plugins": [
+    [
+      "react-native-worklets/plugin",
+      { "bundleMode": true, "strictGlobal": true, "importForwarding": { "relativePaths": ["test-bundles"] } }
+    ]
+  ]
+}

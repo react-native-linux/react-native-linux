@@ -106,6 +106,7 @@
     }
   },
   "patchedDependencies": {
+    "metro@0.87.4": "patches/metro@0.87.4.patch",
     "react-native-worklets@0.13.1": "patches/react-native-worklets@0.13.1.patch",
     "react-native@0.88.2": "patches/react-native@0.88.2.patch"
   },
