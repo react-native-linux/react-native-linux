@@ -254,7 +254,7 @@
         "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
         "members": ["prop.strokeDasharray"],
         "state": "deviating",
-        "reason": "The native adapter reads arrays and ignores scalar dash values.",
+        "reason": "The native adapter supports arrays normalized by the public SVG components and ignores scalar values accepted by the native spec.",
         "issue": "#167"
       },
       {
@@ -297,7 +297,7 @@
         "issue": "#167"
       },
       {
-        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGPath", "RNSVGRect"],
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGRect"],
         "members": ["prop.strokeDashoffset", "prop.strokeOpacity"],
         "state": "deviating",
         "reason": "untested",
@@ -311,15 +311,8 @@
         "issue": "#167"
       },
       {
-        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGPath", "RNSVGRect"],
-        "members": ["prop.strokeLinecap"],
-        "state": "deviating",
-        "reason": "untested",
-        "issue": "#167"
-      },
-      {
         "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGRect"],
-        "members": ["prop.strokeWidth"],
+        "members": ["prop.strokeLinecap", "prop.strokeWidth"],
         "state": "deviating",
         "reason": "untested",
         "issue": "#167"
@@ -458,11 +451,10 @@
         "issue": "#167"
       },
       {
-        "owners": ["RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
+        "owners": ["RNSVGEllipse"],
         "members": ["prop.fillOpacity"],
-        "state": "deviating",
-        "reason": "untested",
-        "issue": "#167"
+        "state": "implemented",
+        "test": "packages/test-harness/test-bundles/svg-shapes.tsx"
       },
       {
         "owners": ["RNSVGEllipse", "RNSVGRect"],
@@ -600,6 +592,13 @@
         "test": "packages/core/test-bundles/svg-shapes.js"
       },
       {
+        "owners": ["RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
+        "members": ["prop.fillOpacity"],
+        "state": "deviating",
+        "reason": "untested",
+        "issue": "#167"
+      },
+      {
         "owners": ["RNSVGGroup", "RNSVGPath"],
         "members": ["prop.strokeLinejoin"],
         "state": "implemented",
@@ -665,6 +664,12 @@
         "members": ["prop.d", "prop.fillRule"],
         "state": "implemented",
         "test": "packages/core/test-bundles/svg-shapes.js"
+      },
+      {
+        "owners": ["RNSVGPath"],
+        "members": ["prop.strokeDashoffset", "prop.strokeLinecap", "prop.strokeOpacity"],
+        "state": "implemented",
+        "test": "packages/test-harness/test-bundles/svg-shapes.tsx"
       },
       {
         "owners": ["RNSVGPattern"],
