@@ -1,6 +1,7 @@
 {
   "name": "expo-router",
-  "bundle": "expo-router.tsx",
+  "bundle": "expo-router/index.tsx",
+  "windowFlags": ["--no-decorations", "--module", "main"],
   "harnessAutolinking": true,
   "ready": "router: messages",
   "frames": 600,

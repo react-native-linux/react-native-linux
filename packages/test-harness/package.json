@@ -33,6 +33,7 @@
     "babel-plugin-transform-flow-enums": "0.0.2",
     "deep-equal": "1.1.2",
     "effect": "4.2.1",
+    "expo": "58.1.4",
     "expo-router": "58.0.12",
     "flow-enums-runtime": "0.0.6",
     "jest-diff": "29.7.0",

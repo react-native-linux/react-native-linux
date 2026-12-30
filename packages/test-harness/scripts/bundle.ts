@@ -1,5 +1,8 @@
 import { harnessMetroConfig, repositoryRoot } from "./metro-config.ts";
 import Metro from "metro";
+import { existsSync } from "node:fs";
+import { expoRouterTransformOptions } from "@react-native-linux/cli/expo-app-assets.ts";
+import { linuxResolverConfig } from "@react-native-linux/cli/linux-resolver-config.ts";
 import path from "node:path";
 import { writeBundleAssets } from "@react-native-linux/cli/bundle-assets.ts";
 
@@ -10,8 +13,16 @@ const commandArguments = process.argv.slice(COMMAND_ARGUMENTS_START);
 const [outputPath = path.join(repositoryRoot, "build", "test-harness", "index.linux.bundle.js"), entry = "index.ts"] =
   commandArguments.filter((argument) => argument !== RELEASE_FLAG);
 
-const { assets = [] } = await Metro.runBuild(await Metro.loadConfig({}, harnessMetroConfig), {
+const cwd = path.dirname(entry);
+const hasConfig = existsSync(path.join(cwd, "metro.config.cjs"));
+const config = hasConfig
+  ? Metro.mergeConfig(await Metro.loadConfig({ cwd }), {
+      resolver: linuxResolverConfig(harnessMetroConfig.projectRoot),
+    })
+  : await Metro.loadConfig({}, harnessMetroConfig);
+const { assets = [] } = await Metro.runBuild(config, {
   assets: true,
+  customTransformOptions: hasConfig ? expoRouterTransformOptions(config) : {},
   dev: false,
   entry,
   // #82: `--release` is the production bundle a shipped app runs, minified as `react-native bundle --dev false` is.

@@ -29,7 +29,7 @@
       "entry": [
         "index.ts",
         "scripts/*.ts",
-        "test-bundles/expo-router.tsx",
+        "test-bundles/expo-router/**/*.{cjs,tsx}",
         "test-bundles/native-stack.tsx",
         "test-bundles/op-sqlite-reload.tsx"
       ],
