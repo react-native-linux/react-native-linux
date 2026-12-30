@@ -39,7 +39,17 @@ const documentScanner = {
   rule: "document-scanner",
 } as const;
 
+const expoBlur = {
+  kind: "linked",
+  message: "expo-blur: linked the Linux BlurView descriptor",
+  moduleHeaderName: null,
+  moduleName: null,
+  packageName: "expo-blur",
+  rule: "expo-blur",
+} as const;
+
 type AutolinkingVerdict =
+  | typeof expoBlur
   | typeof documentScanner
   | ({ readonly kind: "linked"; readonly rule: "cxx-fallback" | "explicit" } & LinkedLibrary & VerdictMessage)
   | ({
@@ -86,4 +96,4 @@ export type {
   NativeBuildDescriptor,
 };
 
-export { documentScanner };
+export { documentScanner, expoBlur };

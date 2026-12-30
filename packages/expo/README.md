@@ -3,7 +3,7 @@
 The [Linux resolver](../cli/src/package-overlays.ts) installs Expo's JavaScript polyfill and connects
 Expo packages to C++ TurboModules under their native module names, following
 [ADR-0004](../../docs/adr/0004-expo-javascript-runs-unmodified-over-the-native-module-seam.md).
-The [polyfill](../core/src-linux/expo-modules-core/polyfill/index.linux.ts) returns `null` for `getViewConfig`.
+The [polyfill](../core/src-linux/expo-modules-core/polyfill/index.linux.ts) returns `null` for unlinked views.
 An Expo package can import successfully even when its native view is missing.
 
 **Fetch requires `ReadableStream`.** Use `expo/metro-config` for Expo's stream polyfill.
@@ -37,3 +37,37 @@ Without it, FormData requests and response readers such as `response.json()` can
 | `expo-store-review` | 58.0.2 | shimmed | `ExpoStoreReview` | availability and `hasAction` are false. There is no store URL. A direct review request only warns upstream. |
 
 See [surface checks](src) and [Expo scenarios](e2e) for the tested APIs. The [SQLite scenario](e2e/expo-sqlite.json) uses the published `expo-sqlite` 58.0.15 `localStorage`, `kv-store` and database APIs, including an exclusive transaction; the [reload fixture](../core/e2e/expo-sqlite-reload.json) calls the native module directly.
+
+## BlurView
+
+The [linked adapter](../core/src/ExpoBlur.h) supplies the native view for [expo-blur 58.0.5](e2e/expo-blur.json).
+Without it, Expo warns about the missing view and the children render without blur. Unknown tints warn and use `default`.
+
+The backdrop includes earlier paint in the same window, including other blurs. The view clips the result
+to its rounded bounds and paints its children on top. Inside an opacity group below 1, the blur sees only
+paint in that group. This also applies to opacity on `BlurView` itself, where web retains the outside backdrop.
+Use React updates for `intensity`. The synchronous animation path (`applyAnimatedProps`) rejects it.
+
+Intensity defaults to 50 and clamps to 0–100. Zero leaves the backdrop unchanged. Positive values follow
+`expo-blur` 58.0.5 on web with 180% saturation and a Gaussian sigma of 0.2 × intensity in logical pixels.
+Android's `blurMethod`, deprecated `experimentalBlurMethod`, `blurTarget` and `blurReductionFactor` have no
+effect on Linux. `BlurTargetView` is a plain View.
+
+Tints use the package's web colours. Each channel equals the grey value below. Multiply alpha by
+intensity / 100. System materials use fixed colours without iOS vibrancy.
+
+| Tint | Grey | Alpha |
+| --- | ---: | ---: |
+| default, prominent, systemMaterial | 255 | 0.30 |
+| dark, systemMaterialDark | 25 | 0.78 |
+| light, extraLight, systemMaterialLight, systemUltraThinMaterialLight, systemThickMaterialLight | 249 | 0.78 |
+| regular | 179 | 0.82 |
+| systemThinMaterial | 199 | 0.97 |
+| systemThinMaterialLight | 199 | 0.78 |
+| systemChromeMaterial | 255 | 0.75 |
+| systemChromeMaterialLight | 255 | 0.97 |
+| systemChromeMaterialDark | 0 | 0.75 |
+| systemUltraThinMaterial, systemThickMaterial | 191 | 0.44 |
+| systemThickMaterialDark | 37 | 0.90 |
+| systemThinMaterialDark | 37 | 0.70 |
+| systemUltraThinMaterialDark | 37 | 0.55 |

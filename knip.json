@@ -61,6 +61,7 @@
       "ignoreDependencies": [
         "expo-application",
         "expo-asset",
+        "expo-blur",
         "expo-clipboard",
         "expo-crypto",
         "expo-device",

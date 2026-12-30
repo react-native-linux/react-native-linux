@@ -1,6 +1,7 @@
 #include "RetainedScene.h"
 
 #include "ActivityIndicatorContent.h"
+#include "BackdropProps.h"
 #include "EditorModel.h"
 #include "ImageContent.h"
 #include "ScrollIndicator.h"
@@ -474,9 +475,10 @@ bool isEdgeVisible(facebook::react::Float width, uint32_t colorArgb) {
 }
 
 bool isPrimitiveVisible(const ScenePrimitive& primitive) {
-    return primitive.focusRing || primitive.text.has_value() || primitive.image.has_value() ||
-           primitive.switchControl.has_value() || primitive.activityIndicator.has_value() ||
-           !primitive.backgroundImage.empty() || (primitive.backgroundColorArgb >> kAlphaShift) != 0U ||
+    return primitive.focusRing || primitive.backdropSigma > 0 || primitive.text.has_value() ||
+           primitive.image.has_value() || primitive.switchControl.has_value() ||
+           primitive.activityIndicator.has_value() || !primitive.backgroundImage.empty() ||
+           (primitive.backgroundColorArgb >> kAlphaShift) != 0U ||
            isEdgeVisible(primitive.borderWidths.left, primitive.borderColorsArgb.left) ||
            isEdgeVisible(primitive.borderWidths.top, primitive.borderColorsArgb.top) ||
            isEdgeVisible(primitive.borderWidths.right, primitive.borderColorsArgb.right) ||
@@ -543,6 +545,8 @@ void rejectNonFiniteValues(SceneNode& node, std::vector<RejectedNonFiniteProp>& 
 }
 
 void readPaintProps(SceneNode& node, const facebook::react::ShadowView& shadowView) {
+    const auto* backdrop = dynamic_cast<const BackdropProps*>(shadowView.props.get());
+    node.backdropSigma = backdrop ? backdrop->backdropSigma : 0;
     const std::shared_ptr<const facebook::react::ViewProps> viewProps =
         std::dynamic_pointer_cast<const facebook::react::ViewProps>(shadowView.props);
 
@@ -1125,6 +1129,7 @@ SceneVisit visitNode(const SceneNode& node, const ScenePaintState& state, bool i
                            .borderStyles = node.borderMetrics.borderStyles,
                            .borderColorsArgb = toArgbEdges(node.borderMetrics.borderColors, opacity),
                            .shadows = resolveShadowOpacity(node.shadows, opacity),
+                           .backdropSigma = node.backdropSigma,
                            .backgroundColorArgb =
                                node.backgroundColor.has_value() ? toArgb(node.backgroundColor.value(), opacity) : 0,
                            .backgroundImage = node.backgroundImage,

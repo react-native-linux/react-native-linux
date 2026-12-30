@@ -538,6 +538,7 @@ struct SceneNode {
     std::vector<facebook::react::Tag> childTags;
     facebook::react::LayoutMetrics layoutMetrics{};
     std::optional<facebook::react::SharedColor> backgroundColor;
+    float backdropSigma{};
     std::vector<facebook::react::BackgroundImage> backgroundImage;
     std::vector<SceneShadow> shadows;
     facebook::react::BorderMetrics borderMetrics{};

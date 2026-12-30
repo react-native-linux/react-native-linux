@@ -7,7 +7,13 @@ declare global {
   var expo: {
     NativeModule: new () => object;
     modules: Record<string, unknown>;
-    getViewConfig: (moduleName: string, viewName?: string) => null;
+    getViewConfig: (
+      moduleName: string,
+      viewName?: string,
+    ) => {
+      directEventTypes: Record<string, never>;
+      validAttributes: Record<string, boolean>;
+    } | null;
   };
 }
 

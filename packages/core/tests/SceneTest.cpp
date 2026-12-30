@@ -1,3 +1,4 @@
+#include "BackdropProps.h"
 #include "ImageContent.h"
 #include "LinuxMountingManager.h"
 #include "RetainedScene.h"
@@ -762,6 +763,24 @@ TEST(RetainedSceneTest, AClipCarriesTheTransformOfTheClippingAncestor) {
     ASSERT_EQ(snapshot[0].clips.size(), 1U);
     expectMatrix(snapshot[0].clips[0].matrix, 2, 2, -50, -50);
     expectMatrix(snapshot[0].matrix, 2, 2, -50, -50);
+}
+
+TEST(RetainedSceneDamageTest, BackdropAlonePaintsAndDamagesItsFrameUntilRemoved) {
+    RetainedScene scene;
+    const Rect frame = makeRect(12, 14, 80, 40);
+    auto blur = std::make_shared<react_native_linux::BackdropProps>();
+    blur->backdropSigma = 8;
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 200, .height = 200});
+    addChild(scene, kSurfaceTag, makeStyledView(2, frame, blur));
+    const auto snapshot = scene.snapshot();
+    ASSERT_EQ(snapshot.size(), 1U);
+    EXPECT_EQ(snapshot.front().backdropSigma, 8);
+    scene.takeDamage();
+    scene.updateNode(makeStyledView(2, frame, std::make_shared<ViewProps>()));
+    EXPECT_TRUE(scene.snapshot().empty());
+    const auto damage = scene.takeDamage();
+    ASSERT_FALSE(damage.empty());
+    expectRect(boundsOf(damage), frame);
 }
 
 TEST(RetainedSceneDamageTest, BackdropIncludesTheWholeHaloWhenOnlyTheAntialiasOutsetTouchesIt) {
