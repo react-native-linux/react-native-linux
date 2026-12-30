@@ -54,32 +54,59 @@ navigation.setHidden(true);
 runtime.setImmersiveModeNative(true);
 runtime.nativeSetRootViewBackgroundColor(0);
 shadows.setScopedTheme('dark');
-globalThis.initial = [
-  runtime.themeName, runtime.breakpoint, runtime.breakpoints.large, runtime.pixelRatio, runtime.fontScale,
-  runtime.orientation, runtime.isLandscape, runtime.isPortrait, runtime.contentSizeCategory, runtime.insets.ime,
-  runtime.rtl === runtime.miniRuntime.rtl, sheet.hairlineWidth, styles.box.opacity, shadows.getScopedTheme(),
-  status.width, status.height, navigation.width, navigation.height,
-].join(',');
+function compare(method, actual, expected) {
+  if (actual !== expected) throw new Error(`${method} returned ${actual}, expected ${expected}`);
+}
+compare('getThemeName', runtime.themeName, 'light');
+compare('getBreakpoint', runtime.breakpoint, 'large');
+compare('getBreakpoints', runtime.breakpoints.large, 600);
+compare('getPixelRatio', runtime.pixelRatio, 1);
+compare('getFontScale', runtime.fontScale, 1);
+compare('getOrientation', runtime.orientation, 'landscape');
+compare('getIsLandscape', runtime.isLandscape, true);
+compare('getIsPortrait', runtime.isPortrait, false);
+compare('getContentSizeCategory', runtime.contentSizeCategory, 'Default');
+compare('getInsets', runtime.insets.ime, 0);
+compare('getRtl', runtime.rtl, globalThis.nativeModuleProxy.I18nManager.getConstants().isRTL);
+compare('getMiniRuntime', runtime.miniRuntime.screen.width, 800);
+compare('getHairlineWidth', sheet.hairlineWidth, 1);
+compare('create', styles.box.opacity, 0.5);
+compare('getScopedTheme', shadows.getScopedTheme(), 'dark');
+compare('statusBar.getWidth', status.width, 0);
+compare('statusBar.getHeight', status.height, 0);
+compare('navigationBar.getWidth', navigation.width, 0);
+compare('navigationBar.getHeight', navigation.height, 0);
 shadows.setScopedTheme(undefined);
+compare('getScopedTheme', shadows.getScopedTheme(), undefined);
 runtime.setTheme('dark');
+compare('setTheme', runtime.themeName, 'dark');
 runtime.updateTheme('dark', theme => ({spacing: theme.spacing + 1}));
+compare('updateTheme', runtime.getTheme('dark').spacing, 9);
 runtime.setAdaptiveThemes(true);
+compare('getHasAdaptiveThemes', runtime.hasAdaptiveThemes, true);
+compare('setAdaptiveThemes', runtime.themeName, 'light');
 const unsubscribe = sheet.addChangeListener(dependencies => {
-  if (dependencies.includes(6)) globalThis.resized = [runtime.screen.width, runtime.breakpoint].join(',');
+  if (dependencies.includes(6)) {
+    compare('getScreen', runtime.screen.width, 420);
+    compare('getBreakpoint', runtime.breakpoint, 'small');
+    globalThis.resized = 'small';
+  }
   if (dependencies.includes(5)) {
-    globalThis.changed = [runtime.colorScheme, runtime.themeName, runtime.getTheme().spacing,
-      runtime.hasAdaptiveThemes].join(',');
+    compare('getColorScheme', runtime.colorScheme, 'dark');
+    compare('getThemeName', runtime.themeName, 'dark');
+    compare('getTheme', runtime.getTheme().spacing, 9);
     unsubscribe();
+    globalThis.changed = 'dark';
   }
 });
+globalThis.initial = 'ready';
 )JAVASCRIPT"), "UnistylesTest.js");
-        ASSERT_EQ(awaitGlobalString(host, "initial"), "light,large,600,1,1,landscape,true,false,Default,0,true,1,"
-                                                     "0.5,dark,0,0,0,0");
+        ASSERT_EQ(awaitGlobalString(host, "initial"), "ready");
         host.dimensions()->configure(420, 800, 1);
         host.publishPendingDimensions();
-        EXPECT_EQ(awaitGlobalString(host, "resized"), "420,small");
+        EXPECT_EQ(awaitGlobalString(host, "resized"), "small");
         host.appearance().onPortalColorSchemeChanged(ColorScheme::Dark);
-        EXPECT_EQ(awaitGlobalString(host, "changed"), "dark,dark,9,true");
+        EXPECT_EQ(awaitGlobalString(host, "changed"), "dark");
         EXPECT_FALSE(host.hasReportedFatalError());
     }
 }
