@@ -64,7 +64,7 @@
   },
   {
     "kind": "linked",
-    "message": "react-native-unistyles: Linux C++ core root set to /flagship/node_modules/react-native-unistyles",
+    "message": "react-native-unistyles: Linux C++ core root set to /flagship/node_modules/react-native-unistyles. Linux supports 3.8.1. For incompatible versions, set platforms.linux: null.",
     "moduleHeaderName": null,
     "moduleName": null,
     "packageName": "react-native-unistyles",
