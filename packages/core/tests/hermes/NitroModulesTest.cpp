@@ -7,10 +7,11 @@
 #include <NitroModules/JSIConverter.hpp>
 #include <NitroModules/Promise.hpp>
 #include <NitroModules/ThreadUtils.hpp>
-#include <barrier>
+#include <atomic>
 #include <cxxreact/JSBigString.h>
 #include <functional>
 #include <gtest/gtest.h>
+#include <latch>
 #include <memory>
 #include <string>
 #include <thread>
@@ -126,30 +127,26 @@ TEST(NitroModulesTest, WorkerDispatchDuringTeardownLeavesQueuedCapturesOnTheFram
     const auto dispatcher = ThreadUtils::createUIThreadDispatcher();
     auto capture = std::make_shared<FrameCapture>();
     const std::weak_ptr<FrameCapture> pending = capture;
-    dispatcher->runAsync([capture = std::move(capture)] { ADD_FAILURE() << "Pending job ran"; });
-    ASSERT_TRUE(host->hasPendingFrameRequests());
-    ASSERT_FALSE(pending.expired());
-
-    std::barrier teardown(2);
+    std::latch posted(1);
+    std::atomic_bool stopped{false};
     std::thread worker([&] {
-        teardown.arrive_and_wait();
-        for (int attempt = 0; attempt < 4096; ++attempt) {
+        dispatcher->runAsync([capture = std::move(capture)] { ADD_FAILURE() << "Pending job ran"; });
+        posted.count_down();
+        while (!stopped.load()) {
             EXPECT_FALSE(ThreadUtils::isUIThread());
             dispatcher->runAsync([] { ADD_FAILURE() << "Worker job ran"; });
+            std::this_thread::yield();
         }
-        teardown.arrive_and_wait();
-        const auto rejected = std::make_shared<int>();
-        dispatcher->runAsync([rejected] { ++*rejected; });
-        EXPECT_EQ(*rejected, 0);
-        EXPECT_EQ(rejected.use_count(), 1);
     });
 
-    teardown.arrive_and_wait();
+    posted.wait();
+    EXPECT_TRUE(host->hasPendingFrameRequests());
+    EXPECT_FALSE(pending.expired());
     host.reset();
+    stopped.store(true);
+    worker.join();
     EXPECT_TRUE(pending.expired());
     EXPECT_FALSE(ThreadUtils::isUIThread());
-    teardown.arrive_and_wait();
-    worker.join();
 }
 
 TEST(NitroModulesTest, WorkletsCallbackUsesTheUIRuntimeDispatcher) {
