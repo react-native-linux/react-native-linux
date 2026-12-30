@@ -11,7 +11,9 @@ const math = NitroModules.createHybridObject<HybridMath>("Math");
 const hasCamera = NitroModules.hasHybridObject("Camera");
 console.log(`nitro: ${reloadTitle} ${buffer.byteLength} bytes Math=${math.add(20, 22)} Camera=${hasCamera}`);
 
-const NitroReloadApp = (): React.JSX.Element => <Text>{reloadTitle}</Text>;
+const NitroReloadApp = (): React.JSX.Element => (
+  <Text style={{ color: "#f8fafc", fontSize: 24, padding: 24 }}>{reloadTitle}</Text>
+);
 
 AppRegistry.registerComponent("NitroReload", () => NitroReloadApp);
 AppRegistry.runApplication("NitroReload", { initialProps: {}, rootTag: 1 });

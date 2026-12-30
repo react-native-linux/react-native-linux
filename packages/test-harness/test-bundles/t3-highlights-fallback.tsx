@@ -19,7 +19,9 @@ const Lookup = (): React.JSX.Element | null => {
     }
   }, []);
 
-  return available ? null : <Text>const answer = 42;</Text>;
+  return available ? null : (
+    <Text style={{ color: "#f8fafc", fontSize: 24, padding: 24 }}>const answer = 42;</Text>
+  );
 };
 
 AppRegistry.registerComponent("T3HighlightsFallback", () => Lookup);

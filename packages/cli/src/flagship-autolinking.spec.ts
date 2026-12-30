@@ -1,9 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { discoverLinuxAutolinking, parseReactNativeConfig } from "./linux-autolinking.ts";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 const snapshotIndentation = 2;
+const unistylesShared = "/flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++";
+const recordedUnistylesMethodCounts = {
+  NativePlatform: 18,
+  UnistylesNavigationBar: 3,
+  UnistylesRuntime: 19,
+  UnistylesShadowRegistry: 0,
+  UnistylesStatusBar: 3,
+  UnistylesStyleSheet: 2,
+};
 const files: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(
+    Object.entries(recordedUnistylesMethodCounts).map(([name, length]) => [
+      `${unistylesShared}/Hybrid${name}Spec.hpp`,
+      Array.from({ length }, (_, index) => `virtual void method${index}() = 0;`).join("\n"),
+    ]),
+  ),
   "/flagship/node_modules/expo/expo-module.config.json":
     '{\n  "platforms": ["apple", "android"],\n  "apple": {\n    "modules": ["ExpoFetchModule"],\n    "podspecPath": "Expo.podspec"\n  },\n  "android": {\n    "modules": ["expo.modules.fetch.ExpoFetchModule"]\n  }\n}\n',
 };
@@ -16,7 +32,7 @@ describe("flagship discovery", () => {
     const verdicts = discoverLinuxAutolinking({
       applicationConfigPath: `${config.root}/react-native.config.js`,
       dependencies: config.dependencies,
-      listSourceFiles: () => [],
+      listSourceFiles: (directory) => Object.keys(files).filter((file) => path.dirname(file) === directory),
       optedOutDependencyNames: new Set(),
       readFile: (filePath) => files[filePath] ?? null,
     });
