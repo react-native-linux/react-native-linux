@@ -29,15 +29,18 @@ Compile new library-specific native code only when an application links the libr
   an explicit `platforms.linux` build and can fall back to Android's `cxxModuleCMakeListsPath` for portable
   C++. The fallback screens for obvious nonportable includes, such as JNI and Apple frameworks.
   [Discovery rules](../../packages/cli/src/linux-autolinking.ts)
-- **Nitro hybrids.** Link `react-native-nitro-modules` and declare each portable implementation in the library's
-  `nitro.json` under `autolinking.<name>.all` with `language: "c++"` and `implementationClassName`. Linux uses
-  `cxxNamespace` to qualify the class and expects a public default constructor in `cpp/<implementationClassName>.hpp`.
+- **Nitro hybrids.** Link `react-native-nitro-modules` through the built-in runtime rule. Discovery rejects an
+  explicit Linux descriptor for the runtime. In `nitro.json`, declare each portable implementation under
+  `autolinking.<name>.all` with `language: "c++"` and `implementationClassName`. Linux uses `cxxNamespace` to
+  qualify the class and expects a public default constructor in `cpp/<implementationClassName>.hpp`.
+  If any such header is missing or discovery finds a nonportable include in `cpp/`, it reports the problem
+  and skips the whole library. Objects implemented only in Swift or Kotlin do not block C++ registration.
   [The generator](../../packages/cli/src/nitro-cmake.ts) infers the Nitrogen layout and builds only direct
   `*.cpp` files in `nitrogen/generated/shared/c++/` and `cpp/`. Both include paths are private to the library.
   Supply a separate target for `.c` files and vendored sources. For example, apps using `T3Highlights` need an
   explicit [lexer target](../../packages/test-harness/modules/t3-highlights/linux/CMakeLists.txt) alongside
-  the hybrid. Use an explicit Linux descriptor for a custom build or set `platforms.linux: null` in the
-  app's dependency config to opt out.
+  the hybrid. Missing external headers required by `cpp/` break the build, as with `react-native-mmkv` until
+  #154. Give that library its own Linux descriptor or set `platforms.linux: null` in the app's dependency config.
 - **Fabric components.** Keep shared descriptors, shadow nodes and props in
   `common/cpp/react/renderer/components/<codegenConfig.name>/`. Component codegen runs independently of the
   native library verdict. A registered layout-only component with `ViewProps` can mount as a View, as in the
@@ -91,8 +94,8 @@ List the complete native contract from the installed package at its pinned versi
 methods and events, and Fabric component props, events and commands. For modules without React Native
 codegen specs, use a source in the package that describes the surface or explain why the list is maintained
 by hand. Give every entry one classification. Today the [checker](../../scripts/library-coverage/check.ts) reads
-Codegen specs, op-sqlite's named JSI types and direct calls, and pure virtual methods in Nitro's shared
-`Hybrid*Spec.hpp` headers. Extend the checker for other contract types in the same PR.
+Codegen specs and op-sqlite's named JSI types and direct calls. For the first library of another kind, such as
+an Expo module or a Nitro library, extend the checker in the same PR.
 The [View coverage list](../prop-coverage.md) covers props inherited from `ViewProps`.
 
 | Classification | What to record |
