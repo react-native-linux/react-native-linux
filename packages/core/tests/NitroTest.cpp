@@ -1,7 +1,7 @@
 #include "LinuxUIScheduler.h"
-#include "NitroLogger.hpp"
-#include "ThreadUtils.hpp"
 
+#include <NitroModules/NitroLogger.hpp>
+#include <NitroModules/ThreadUtils.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 #include <stdexcept>

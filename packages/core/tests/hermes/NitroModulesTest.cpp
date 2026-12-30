@@ -7,12 +7,14 @@
 #include <NitroModules/JSIConverter.hpp>
 #include <NitroModules/Promise.hpp>
 #include <NitroModules/ThreadUtils.hpp>
+#include <barrier>
 #include <cxxreact/JSBigString.h>
 #include <functional>
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <worklets/WorkletRuntime/WorkletRuntime.h>
 
 namespace react_native_linux {
@@ -83,12 +85,8 @@ globalThis.trace = typeof error === 'string' ? error : 'missing error';
 TEST(NitroModulesTest, RetainedDispatcherQueuesJavaScriptWorkerAndUIJobsOnTheNewHostInOrder) {
     auto first = std::make_unique<ReactHost>();
     const auto dispatcher = ThreadUtils::createUIThreadDispatcher();
-    const auto capture = std::make_shared<int>();
-    dispatcher->runAsync([capture] { ++*capture; });
-    EXPECT_TRUE(first->hasPendingFrameRequests());
+    const auto previousScheduler = first->worklets().uiScheduler();
     first.reset();
-    EXPECT_EQ(*capture, 0);
-    EXPECT_EQ(capture.use_count(), 1);
     EXPECT_FALSE(ThreadUtils::isUIThread());
 
     ReactHost host;
@@ -112,9 +110,46 @@ TEST(NitroModulesTest, RetainedDispatcherQueuesJavaScriptWorkerAndUIJobsOnTheNew
     EXPECT_TRUE(ThreadUtils::isUIThread());
     post('U');
     EXPECT_TRUE(order.empty());
-    host.dispatchAnimationFrames({});
+    EXPECT_FALSE(previousScheduler->hasPendingJobs());
     host.dispatchAnimationFrames({});
     EXPECT_EQ(order, "JWU");
+}
+
+TEST(NitroModulesTest, WorkerDispatchDuringTeardownLeavesQueuedCapturesOnTheFrameThread) {
+    struct FrameCapture {
+        const std::thread::id owner{std::this_thread::get_id()};
+
+        ~FrameCapture() { EXPECT_EQ(std::this_thread::get_id(), owner); }
+    };
+
+    auto host = std::make_unique<ReactHost>();
+    const auto dispatcher = ThreadUtils::createUIThreadDispatcher();
+    auto capture = std::make_shared<FrameCapture>();
+    const std::weak_ptr<FrameCapture> pending = capture;
+    dispatcher->runAsync([capture = std::move(capture)] { ADD_FAILURE() << "Pending job ran"; });
+    ASSERT_TRUE(host->hasPendingFrameRequests());
+    ASSERT_FALSE(pending.expired());
+
+    std::barrier teardown(2);
+    std::thread worker([&] {
+        teardown.arrive_and_wait();
+        for (int attempt = 0; attempt < 4096; ++attempt) {
+            EXPECT_FALSE(ThreadUtils::isUIThread());
+            dispatcher->runAsync([] { ADD_FAILURE() << "Worker job ran"; });
+        }
+        teardown.arrive_and_wait();
+        const auto rejected = std::make_shared<int>();
+        dispatcher->runAsync([rejected] { ++*rejected; });
+        EXPECT_EQ(*rejected, 0);
+        EXPECT_EQ(rejected.use_count(), 1);
+    });
+
+    teardown.arrive_and_wait();
+    host.reset();
+    EXPECT_TRUE(pending.expired());
+    EXPECT_FALSE(ThreadUtils::isUIThread());
+    teardown.arrive_and_wait();
+    worker.join();
 }
 
 TEST(NitroModulesTest, WorkletsCallbackUsesTheUIRuntimeDispatcher) {
