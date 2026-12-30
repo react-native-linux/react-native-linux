@@ -193,6 +193,23 @@ TEST(ScenePainterTest, BackdropSaturatesWithoutDoublingAlphaOrFadingAtTheWindowE
     EXPECT_EQ(filtered, pixels.getColor(32, 20));
 }
 
+TEST(ScenePainterTest, ABackdropAtTheContentEdgeNeverSamplesTheTitleBar) {
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(96, 96));
+    auto& canvas = *surface->getCanvas();
+    canvas.clear(SK_ColorBLACK);
+    canvas.translate(0, 32);
+    canvas.clipRect(SkRect::MakeWH(96, 64));
+    const SceneSnapshot scene{{.frame = {{0, 0}, {96, 64}}, .backgroundColorArgb = SK_ColorWHITE},
+                              {.frame = {{0, 0}, {96, 24}}, .backdropSigma = 6}};
+    SkPixmap pixels;
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    paintScene(canvas, scene, {});
+    EXPECT_EQ(pixels.getColor(48, 32), SK_ColorWHITE);
+    paintScene(canvas, scene, {{{48, 1}, {1, 1}}});
+    EXPECT_EQ(pixels.getColor(48, 32), SK_ColorWHITE);
+    EXPECT_EQ(pixels.getColor(48, 31), SK_ColorBLACK);
+}
+
 TEST(ScenePainterTest, RoundedBackdropAndTintShareOneCoverageMask) {
     auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(48, 48));
     const SceneSnapshot scene{{.frame = {{0, 0}, {48, 48}}, .backgroundColorArgb = SK_ColorBLACK},
@@ -211,21 +228,12 @@ TEST(ScenePainterTest, RoundedBackdropAndTintShareOneCoverageMask) {
 }
 
 TEST(ScenePainterTest, AFullWidthBackdropBelowTheTitleBarKeepsARectangularDamageClip) {
-    struct ClipCanvas final : SkCanvas {
-        using SkCanvas::SkCanvas;
-        bool usedPath{false};
-
-        void onClipPath(const SkPath& path, SkClipOp operation, ClipEdgeStyle edge) override {
-            usedPath = true;
-            SkCanvas::onClipPath(path, operation, edge);
-        }
-    };
-
-    ClipCanvas canvas(1280, 720);
+    SkCanvas canvas(1280, 720);
     canvas.translate(0, 32);
     const SceneSnapshot scene{{.frame = {{0, 608}, {1280, 80}}, .backdropSigma = 16}};
-    paintScene(canvas, scene, {{{0, 0}, {1280, 688}}});
-    EXPECT_FALSE(canvas.usedPath);
+    clipToDamage(canvas, expandBackdropDamage(scene, {{{0, 0}, {1280, 688}}}));
+    EXPECT_TRUE(canvas.isClipRect());
+    EXPECT_EQ(canvas.getDeviceClipBounds(), SkIRect::MakeLTRB(0, 31, 1280, 720));
 }
 
 TEST(ScenePainterTest, FractionalOutputScaleRepaintsTheOutermostBackdropSample) {

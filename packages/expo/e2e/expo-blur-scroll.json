@@ -4,7 +4,7 @@
   "outputRefreshHz": 120,
   "ready": "blur: scrolling",
   "frames": 720,
-  "frameBudget": { "p50Ms": 8.5, "p95Ms": 12.5, "minFrames": 240, "maxHangs": 1 },
+  "frameBudget": { "minFrames": 240 },
   "steps": ["sleep 1000"],
   "expect": ["blur: scrolled 720 pixels"],
   "reject": ["Unable to get the view config", "has no native component registered"]

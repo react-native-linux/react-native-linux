@@ -683,7 +683,8 @@ void paintBackgroundImages(SkCanvas& canvas, const ScenePrimitive& primitive, co
     }
 }
 
-void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, ParagraphCache& paragraphCache) {
+void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, ParagraphCache& paragraphCache,
+                    const SkIRect& content) {
     const SceneRoundedBox borderBox = roundedBorderBox(primitive.frame, primitive.borderRadii);
     const SkRRect outer = toSkRRect(borderBox);
 
@@ -695,6 +696,11 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, Paragraph
         SkColorMatrix saturation;
         saturation.setSaturation(1.8F);
         auto saturated = SkImageFilters::ColorFilter(SkColorFilters::Matrix(saturation), nullptr);
+        const auto inverse = canvas.getLocalToDeviceAs3x3().invert();
+        if (content.top() > 0 && inverse && inverse->isScaleTranslate()) {
+            saturated =
+                SkImageFilters::Crop(inverse->mapRect(SkRect::Make(content)), SkTileMode::kClamp, std::move(saturated));
+        }
         const auto blur = SkImageFilters::Blur(sigma, sigma, SkTileMode::kClamp, std::move(saturated));
         SkPaint replace;
         replace.setBlendMode(SkBlendMode::kSrc);
@@ -743,6 +749,8 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, Paragraph
     }
 }
 
+} // namespace
+
 /**
  * Clips to the union of the damage rectangles, in the canvas' current coordinate space.
  *
@@ -758,10 +766,6 @@ void clipToDamage(SkCanvas& canvas, const SceneDamage& damage) {
         SkIRect pixels = toSkRect(rect).roundOut();
 
         pixels.outset(1, 1);
-        if (SkRect::Make(pixels).contains(localClipBounds)) {
-            return;
-        }
-
         region.op(pixels, SkRegion::kUnion_Op);
     }
 
@@ -772,8 +776,6 @@ void clipToDamage(SkCanvas& canvas, const SceneDamage& damage) {
         canvas.clipPath(region.getBoundaryPath(), false);
     }
 }
-
-} // namespace
 
 void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage& damage, bool isBackgroundTransparent) {
     // Paragraph paint may mutate Skia's cached draw records, so reuse stays on the painting thread.
@@ -788,6 +790,7 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
         std::erase_if(paragraphCache, [](const auto& entry) { return entry.second.attributedString.expired(); });
     }
 
+    const SkIRect content = canvas.getDeviceClipBounds();
     const SkAutoCanvasRestore damageRestore(&canvas, true);
 
     if (!damage.empty()) {
@@ -815,7 +818,7 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
             }
 
             canvas.setMatrix(SkMatrix::Concat(baseMatrix, toSkMatrix(primitive.matrix)));
-            paintPrimitive(canvas, primitive, paragraphCache);
+            paintPrimitive(canvas, primitive, paragraphCache, content);
         }
 
         for (uint32_t closed = 0; closed < primitive.closesLayers; ++closed) {

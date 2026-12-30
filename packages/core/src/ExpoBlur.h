@@ -64,7 +64,6 @@ struct ExpoBlurProps final : react_native_linux::BackdropProps {
         const auto grey = material->grey;
         const auto alpha = static_cast<uint8_t>(std::lround(255 * material->alpha * (intensity / 100)));
         backgroundColor = colorFromRGBA(grey, grey, grey, alpha);
-        collapsable = false;
     }
 };
 

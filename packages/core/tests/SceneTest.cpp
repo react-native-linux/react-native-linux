@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <folly/dynamic.h>
 #include <gtest/gtest.h>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -792,6 +793,12 @@ TEST(RetainedSceneDamageTest, ExpoBlurClampsIntensityAndFallsBackToDefaultTint) 
     const facebook::react::ExpoBlurProps transparent(propsContext, bright, low);
     EXPECT_EQ(transparent.backdropSigma, 0);
     EXPECT_EQ(transparent.backgroundColor, facebook::react::colorFromRGBA(25, 25, 25, 0));
+
+    facebook::react::RawProps invalid{folly::dynamic::object("intensity", std::numeric_limits<double>::quiet_NaN())};
+    invalid.parse(parser);
+    const facebook::react::ExpoBlurProps fallback(propsContext, {}, invalid);
+    EXPECT_EQ(fallback.backdropSigma, 0);
+    EXPECT_EQ(fallback.backgroundColor, facebook::react::colorFromRGBA(255, 255, 255, 0));
 }
 
 TEST(RetainedSceneDamageTest, BackdropAlonePaintsAndDamagesItsFrameUntilRemoved) {

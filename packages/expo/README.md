@@ -47,6 +47,7 @@ in every Linux app. Unknown tints warn and use `default`.
 The backdrop includes earlier paint in the same window, including other blurs. The view clips the result
 to its rounded bounds and paints its children on top. Inside an opacity group below 1, the blur sees only
 paint in that group. This also applies to opacity on `BlurView` itself, where web retains the outside backdrop.
+Rotated or skewed blurs near a client-drawn title bar can sample the bar. Other blurs clamp at the content edge.
 Use React updates for `intensity`. The synchronous animation path (`applyAnimatedProps`) rejects it.
 
 Intensity defaults to 50 and clamps to 0–100. Zero leaves the backdrop unchanged. Positive values follow
