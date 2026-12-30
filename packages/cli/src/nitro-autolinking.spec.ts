@@ -11,6 +11,11 @@ const root = `/node_modules/${name}`;
 const runtime = { name, platforms: {}, root };
 const harness = path.join(import.meta.dirname, "../../test-harness");
 const math = { name: "hybrid-math", platforms: {}, root: path.join(harness, "modules/hybrid-math") };
+const unistyles = {
+  name: "react-native-unistyles",
+  platforms: {},
+  root: path.join(harness, "node_modules/react-native-unistyles"),
+};
 const shared = "nitrogen/generated/shared/c++";
 const discover = (
   dependencies: readonly AutolinkingDependency[],
@@ -152,13 +157,23 @@ describe("Nitro package eligibility", () => {
     expect(discover([explicit])).toMatchObject([{ rule: "explicit" }]);
     expect(discover([math], new Set([math.name]))).toMatchObject([{ kind: "opted-out" }]);
   });
+
+  it("passes the pinned Unistyles root to core unless the app opts out", () => {
+    const [verdict] = discover([unistyles]);
+
+    assert(verdict?.kind === "linked");
+    expect(verdict.rule).toBe("unistyles");
+    const cmake = generateAutolinkingCMake([verdict], [], "/app/build/codegen");
+
+    expect(cmake).toContain(`set(RNL_UNISTYLES_ROOT "${unistyles.root}")`);
+    expect(cmake).not.toContain("add_subdirectory");
+    expect(discover([unistyles], new Set([unistyles.name]))).toMatchObject([{ kind: "opted-out" }]);
+  });
 });
 
 describe("Nitro spec diagnostics", () => {
-  it("reports all six Unistyles specs without assuming a registration from a generated header", () => {
-    const packageName = "react-native-unistyles";
-    const directory = path.join(harness, "node_modules", packageName);
-    const [verdict] = discover([{ name: packageName, platforms: {}, root: directory }]);
+  it("reports all six specs for an unknown package without a Nitro manifest", () => {
+    const [verdict] = discover([{ ...unistyles, name: "unregistered-library" }]);
 
     assert(verdict?.kind === "nitro");
     expect(verdict.message).toContain("missing nitro.json");
@@ -170,7 +185,7 @@ describe("Nitro spec diagnostics", () => {
       UnistylesStatusBar: 3,
       UnistylesStyleSheet: 2,
     })) {
-      const header = path.join(directory, shared, `Hybrid${object}Spec.hpp`);
+      const header = path.join(unistyles.root, shared, `Hybrid${object}Spec.hpp`);
 
       expect(verdict.message).toContain(`${object}: ${header} (${count} pure virtual methods)`);
     }
