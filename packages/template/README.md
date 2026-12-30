@@ -29,7 +29,8 @@ Without `--module` the binary runs `main`, the key Expo's `registerRootComponent
 ### Application identity
 
 The `launch:linux` script in `package.json` passes a development `--app-id` based on the project name, such as
-`org.example.MyApp`. The ID identifies the Wayland surface, routes repeat launches and selects the data directory.
+`org.example.MyApp`, and `--title` set from the display name `init` substitutes (`--title` passed later overrides it).
+The ID identifies the Wayland surface, routes repeat launches and selects the data directory.
 Before shipping, replace it with a permanent reverse-DNS ID you control, such as `com.yourcompany.MyApp`.
 Use the same ID in the package manifest. Keep `--module` aligned with the registration key in `index.tsx`.
 Choose distinct IDs for projects with the same name or names like `App$One` and `App_One` that share a D-Bus name.

@@ -8,7 +8,7 @@
   "scripts": {
     "bundle:linux": "node bundle-linux.mts && rnl-expo-assets",
     "linux": "pnpm bundle:linux && pnpm launch:linux",
-    "launch:linux": "rnl_window --fabric build/index.linux.bundle.js --module 'HelloWorld' --app-id 'org.example.HelloWorld'"
+    "launch:linux": "rnl_window --fabric build/index.linux.bundle.js --module 'HelloWorld' --app-id 'org.example.HelloWorld' --title \"Hello App Display Name\""
   },
   "dependencies": {
     "@babel/runtime": "7.29.20",

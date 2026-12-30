@@ -106,6 +106,25 @@ describe("generateDesktopEntry, list and value escaping", () => {
 
     expect(entry.contents).toContain(String.raw`Exec="/opt/weird \\"path\\"\\\\bin flagship"`);
   });
+
+  it("quotes execArguments with spaces, double quotes, %, $ and non-ASCII letters before field codes", () => {
+    const title = 'Café 100% $5 "Pro"';
+    const entry = generateDesktopEntry({
+      ...baseManifest,
+      displayName: title,
+      execArguments: ["--title", title],
+      urlSchemes: ["flagship"],
+    });
+
+    expect(entry.contents).toContain(`Name=${title}\n`);
+    expect(entry.contents).toContain(`${String.raw`Exec=/usr/bin/flagship --title "Café 100%% \\$5 \\"Pro\\"" %u`}\n`);
+  });
+
+  it("escapes literal % in unquoted execArguments as %%", () => {
+    const entry = generateDesktopEntry({ ...baseManifest, execArguments: ["--title", "100%"] });
+
+    expect(entry.contents).toContain("Exec=/usr/bin/flagship --title 100%%\n");
+  });
 });
 
 describe("generateDesktopEntry, spec-conformant Icon", () => {
@@ -141,7 +160,13 @@ describe("generateDesktopEntry, the identity invariant", () => {
   });
 
   it("validates as a spec-conformant desktop entry under desktop-file-validate", () => {
-    const entry = generateDesktopEntry({ ...baseManifest, urlSchemes: ["flagship"] });
+    const title = 'Café 100% $5 "Pro"';
+    const entry = generateDesktopEntry({
+      ...baseManifest,
+      displayName: title,
+      execArguments: ["--title", title],
+      urlSchemes: ["flagship"],
+    });
     const directory = mkdtempSync(path.join(tmpdir(), "desktop-entry-"));
     const entryPath = path.join(directory, entry.basename);
     writeFileSync(entryPath, entry.contents);

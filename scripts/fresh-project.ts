@@ -212,7 +212,8 @@ const finishWindow = async (application: AppWindow): Promise<void> => {
     status !== SUCCESSFUL_EXIT_STATUS ||
     !existsSync(application.screenshot) ||
     trace.includes("[image] could not read") ||
-    !trace.includes(`.set_app_id("org.example.${application.name}")`)
+    !trace.includes(`.set_app_id("org.example.${application.name}")`) ||
+    !trace.includes(`.set_title("${application.name}")`)
   ) {
     throw new Error(`${application.name} failed:\n${trace}`);
   }
