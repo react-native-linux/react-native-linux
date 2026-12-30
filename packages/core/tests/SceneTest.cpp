@@ -764,6 +764,52 @@ TEST(RetainedSceneTest, AClipCarriesTheTransformOfTheClippingAncestor) {
     expectMatrix(snapshot[0].matrix, 2, 2, -50, -50);
 }
 
+TEST(RetainedSceneDamageTest, BackdropIncludesTheWholeHaloWhenOnlyTheAntialiasOutsetTouchesIt) {
+    const SceneSnapshot scene{{.frame = makeRect(20.5F, 30.25F, 20, 10), .backdropSigma = 2}};
+    const Rect edge = makeRect(12, 30, 1.25F, 1);
+    const SceneDamage damage = expandBackdropDamage(scene, {edge});
+
+    ASSERT_EQ(damage.size(), 2U);
+    expectRect(damage.back(), makeRect(14, 24, 33, 23));
+    const SceneDamage disjoint{makeRect(12, 30, 1, 1)};
+    EXPECT_EQ(expandBackdropDamage(scene, disjoint), disjoint);
+    EXPECT_TRUE(expandBackdropDamage(scene, {}).empty());
+}
+
+TEST(RetainedSceneDamageTest, BackdropUsesTheLargestScaleAndTheClippedTransformedBounds) {
+    const SceneSnapshot scene{{.frame = makeRect(0, 0, 10, 10),
+                               .matrix = {.scaleX = 0, .skewX = -2, .translateX = 50, .skewY = 3, .scaleY = 0},
+                               .clips = {{.frame = makeRect(40, 0, 20, 40)}},
+                               .backdropSigma = 1.5F}};
+    const SceneDamage damage = expandBackdropDamage(scene, {makeRect(26, 10, 1, 1)});
+
+    ASSERT_EQ(damage.size(), 2U);
+    expectRect(damage.back(), makeRect(26, -14, 38, 58));
+}
+
+TEST(RetainedSceneDamageTest, ReachesEarlierBackdropsThroughTouchingHalosButSkipsZeroAndClippedOutBlurs) {
+    const SceneSnapshot scene{
+        {.frame = makeRect(40, 20, 10, 10), .backdropSigma = 2},
+        {.frame = makeRect(20, 20, 10, 10), .backdropSigma = 2},
+        {.frame = makeRect(0, 0, 200, 200)},
+        {.frame = makeRect(5, 5, 5, 5), .clips = {{.frame = makeRect(60, 60, 5, 5)}}, .backdropSigma = 20}};
+    const SceneDamage damage = expandBackdropDamage(scene, {makeRect(15, 20, 1, 1)});
+
+    ASSERT_EQ(damage.size(), 3U);
+    expectRect(boundsOf(damage), makeRect(14, 14, 42, 22));
+}
+
+TEST(RetainedSceneDamageTest, RechecksHalosAfterTheDamageListCollapsesAcrossAGap) {
+    const SceneSnapshot scene{{.frame = makeRect(50, 25, 10, 10), .backdropSigma = 2},
+                              {.frame = makeRect(10, 20, 10, 10), .backdropSigma = 2}};
+    SceneDamage pending(7, makeRect(10, 25, 1, 1));
+    pending.push_back(makeRect(90, 25, 1, 1));
+    const SceneDamage damage = expandBackdropDamage(scene, pending);
+
+    ASSERT_EQ(damage.size(), 2U);
+    expectRect(boundsOf(damage), makeRect(4, 14, 87, 27));
+}
+
 TEST(RetainedSceneDamageTest, ANewSurfaceRootDamagesTheWholeSurface) {
     RetainedScene scene;
 

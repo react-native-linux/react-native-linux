@@ -1372,6 +1372,45 @@ void mergeDamage(SceneDamage& damage, const SceneDamage& additions) {
     }
 }
 
+SceneDamage expandBackdropDamage(const SceneSnapshot& scene, SceneDamage damage) {
+    using facebook::react::Rect;
+    const auto outset = [](const Rect& rect, float radius) {
+        const float left = std::floor(rect.getMinX()) - radius;
+        const float top = std::floor(rect.getMinY()) - radius;
+
+        return Rect{{left, top}, {std::ceil(rect.getMaxX()) + radius - left, std::ceil(rect.getMaxY()) + radius - top}};
+    };
+    SceneDamage pending;
+
+    for (const ScenePrimitive& primitive : scene) {
+        if (primitive.backdropSigma <= 0) {
+            continue;
+        }
+        const Rect bounds = primitiveDamageBounds(primitive);
+        if (hasArea(bounds)) {
+            // Largest singular value of the affine's linear part, including shear.
+            const SceneMatrix& matrix = primitive.matrix;
+            const float scale = (std::hypot(matrix.scaleX + matrix.scaleY, matrix.skewX - matrix.skewY) +
+                                 std::hypot(matrix.scaleX - matrix.scaleY, matrix.skewX + matrix.skewY)) /
+                                2;
+            pending.push_back(outset(bounds, std::ceil(3 * primitive.backdropSigma * scale)));
+        }
+    }
+
+    // Both a new halo and a collapse at the rectangle cap can reach a previously disjoint backdrop.
+    const auto includeTouched = [&](const Rect& halo) {
+        if (std::ranges::any_of(damage,
+                                [&](const Rect& rect) { return hasArea(Rect::intersect(outset(rect, 1), halo)); })) {
+            addDamageRect(damage, halo);
+            return true;
+        }
+        return false;
+    };
+    while (std::erase_if(pending, includeTouched) != 0) {
+    }
+    return damage;
+}
+
 // A blurred shadow paints further than its blur radius. The painter's sigma is half the radius, and Skia's blur
 // support is three sigmas — `SkBlurEngine` computes its kernel radius as `ceil(3 * sigma)` — so pixels appear up
 // to one and a half radii out, and damage that stopped at the radius would leave the outermost of them stale.

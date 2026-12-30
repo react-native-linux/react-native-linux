@@ -156,6 +156,69 @@ TEST(ScenePainterTest, RepaintsDamageUnionAndPreservesPixelsOutsideIt) {
     EXPECT_EQ(pixels.getColor(40, 16), kSceneBackgroundColor);
 }
 
+TEST(ScenePainterTest, BackdropBlursOnlyEarlierPaintInsideItsRoundedBox) {
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(64, 40));
+    SceneSnapshot scene{{.frame = {{0, 0}, {64, 40}}, .backgroundColorArgb = SK_ColorBLACK},
+                        {.frame = {{0, 0}, {24, 40}}, .backgroundColorArgb = SK_ColorWHITE},
+                        {.frame = {{12, 4}, {40, 32}}, .borderRadii = {.topLeft = {12, 12}}},
+                        {.frame = {{24, 16}, {2, 8}}, .backgroundColorArgb = SK_ColorRED}};
+    SkPixmap pixels;
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    paintScene(*surface->getCanvas(), scene, {});
+    EXPECT_EQ(pixels.getColor(24, 12), SK_ColorBLACK);
+
+    scene[2].backdropSigma = 6;
+    paintScene(*surface->getCanvas(), scene, {});
+    EXPECT_GT(SkColorGetR(pixels.getColor(24, 12)), 0U);
+    EXPECT_LT(SkColorGetR(pixels.getColor(23, 12)), 255U);
+    EXPECT_EQ(pixels.getColor(12, 4), SK_ColorWHITE);
+    EXPECT_EQ(pixels.getColor(24, 3), SK_ColorBLACK);
+    EXPECT_EQ(pixels.getColor(24, 16), SK_ColorRED);
+}
+
+TEST(ScenePainterTest, BackdropSaturatesWithoutDoublingAlphaOrFadingAtTheWindowEdge) {
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(64, 40));
+    SceneSnapshot scene{{.frame = {{0, 0}, {64, 40}}, .backgroundColorArgb = 0x80806060},
+                        {.frame = {{0, 0}, {64, 40}}}};
+    SkPixmap pixels;
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    paintScene(*surface->getCanvas(), scene, {}, true);
+    const SkColor unfiltered = pixels.getColor(0, 0);
+    EXPECT_EQ(SkColorGetR(unfiltered), 128U);
+    scene.back().backdropSigma = 4;
+    paintScene(*surface->getCanvas(), scene, {}, true);
+    const SkColor filtered = pixels.getColor(0, 0);
+    EXPECT_EQ(SkColorGetA(filtered), 128U);
+    EXPECT_GT(SkColorGetR(filtered), SkColorGetR(unfiltered));
+    EXPECT_EQ(filtered, pixels.getColor(32, 20));
+}
+
+TEST(ScenePainterTest, PartialBackdropRepaintsMatchFreshFramesAcrossOverlappingBlurs) {
+    const auto info = SkImageInfo::MakeN32Premul(96, 48);
+    auto reused = SkSurfaces::Raster(info);
+    auto full = SkSurfaces::Raster(info);
+    SceneSnapshot scene{{.frame = {{0, 0}, {96, 48}}, .backgroundColorArgb = SK_ColorBLACK},
+                        {.frame = {{15, 8}, {4, 32}}, .backgroundColorArgb = SK_ColorWHITE},
+                        {.frame = {{20, 6}, {28, 36}}, .matrix = {.translateX = 0.25F}, .backdropSigma = 4},
+                        {.frame = {{42, 4}, {28, 36}}, .backdropSigma = 5}};
+    paintScene(*reused->getCanvas(), scene, {});
+    SkPixmap actual;
+    SkPixmap expected;
+    ASSERT_TRUE(reused->peekPixels(&actual));
+    ASSERT_TRUE(full->peekPixels(&expected));
+    ASSERT_GT(SkColorGetR(actual.getColor(21, 20)), 0U);
+    for (const SkColor color : {SK_ColorBLUE, SK_ColorWHITE, SK_ColorBLACK}) {
+        scene[1].backgroundColorArgb = color;
+        paintScene(*reused->getCanvas(), scene, {scene[1].frame});
+        paintScene(*full->getCanvas(), scene, {});
+        for (int y = 0; y < info.height(); ++y) {
+            for (int x = 0; x < info.width(); ++x) {
+                ASSERT_EQ(actual.getColor(x, y), expected.getColor(x, y)) << x << "," << y;
+            }
+        }
+    }
+}
+
 TEST(ScenePainterTest, SvgPercentagesUseViewBoxAxesEvenWhenLetterboxed) {
     auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(80, 80));
     ASSERT_NE(surface, nullptr);

@@ -27,6 +27,7 @@
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkShader.h"
 #include "include/core/SkTileMode.h"
+#include "include/effects/SkColorMatrix.h"
 #include "include/effects/SkDashPathEffect.h"
 #include "include/effects/SkImageFilters.h"
 #include "modules/skparagraph/include/Paragraph.h"
@@ -688,6 +689,19 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, Paragraph
 
     paintOutsetShadows(canvas, primitive, outer);
 
+    const float sigma = primitive.backdropSigma;
+    if (sigma > 0) {
+        const SkAutoCanvasRestore restore(&canvas, true);
+        SkColorMatrix saturation;
+        saturation.setSaturation(1.8F);
+        auto saturated = SkImageFilters::ColorFilter(SkColorFilters::Matrix(saturation), nullptr);
+        const auto blur = SkImageFilters::Blur(sigma, sigma, SkTileMode::kClamp, std::move(saturated));
+        SkPaint replace;
+        replace.setBlendMode(SkBlendMode::kSrc);
+        canvas.clipRRect(outer, true);
+        canvas.saveLayer(SkCanvas::SaveLayerRec(nullptr, &replace, blur.get(), 0));
+    }
+
     if (SkColorGetA(primitive.backgroundColorArgb) != 0) {
         SkPaint paint;
 
@@ -777,7 +791,7 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
     const SkAutoCanvasRestore damageRestore(&canvas, true);
 
     if (!damage.empty()) {
-        clipToDamage(canvas, damage);
+        clipToDamage(canvas, expandBackdropDamage(scene, damage));
     }
 
     canvas.clear(isBackgroundTransparent ? SK_ColorTRANSPARENT : kSceneBackgroundColor);
