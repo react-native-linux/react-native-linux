@@ -1,9 +1,11 @@
 #include "InputDispatcher.h"
 #include "InputPipeline.h"
+#include "SceneTestSupport.h"
 #include "ShadowTreeTestSupport.h"
 #include "SwitchComponent.h"
 
 #include <algorithm>
+#include <cmath>
 #include <folly/dynamic.h>
 #include <gtest/gtest.h>
 #include <memory>
@@ -125,6 +127,12 @@ protected:
 
     static InputEvent pointerEvent(InputEventKind kind, float x, float y) {
         return InputEvent{.kind = kind, .surfacePoint = {.x = x, .y = y}, .button = kPrimaryButton};
+    }
+
+    void removeChild() {
+    const auto panel = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
+    const auto emptyPanel = panel->clone({.children = std::make_shared<const ChildList>()});
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{emptyPanel}));
     }
 
     /** The whole of one primary-button press and release at a point, as one frame of compositor input. */
@@ -378,6 +386,50 @@ TEST_F(InputEventDispatchConformanceTest, CancellingAllContactsDoesNotEndTheMous
     EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
 }
 
+TEST_F(InputEventDispatchConformanceTest, RemovingThePressedChildCancelsThroughThePanelAndReleasesItsSlot) {
+    const InputEvent down{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2};
+    const InputEvent up{.kind = InputEventKind::TouchUp, .touchId = 2};
+    dispatcher_->dispatch({down});
+    recordedEvents_->clear();
+
+    removeChild();
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchMove, .touchId = 2}, up});
+    ASSERT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerCancel", "topTouchCancel"}));
+    EXPECT_EQ(recordedEvents_->front().tag, kPanelTag);
+    EXPECT_EQ(recordedEvents_->back().tag, kPanelTag);
+    ASSERT_NE(recordedEvents_->front().pointer, nullptr);
+    EXPECT_EQ(recordedEvents_->front().pointer->pointerId, 2);
+
+    recordedEvents_->clear();
+    dispatcher_->dispatch({down, up});
+    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerUp", "topClick", "topTouchEnd"}));
+    EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
+}
+
+TEST_F(InputEventDispatchConformanceTest, RemovingTheTargetCancelsTheMouseResponderOnItsParent) {
+    dispatcher_->dispatch({pointerEvent(InputEventKind::PointerButtonPress, 80, 80)});
+    recordedEvents_->clear();
+    removeChild();
+    dispatcher_->dispatch({pointerEvent(InputEventKind::PointerButtonRelease, 80, 80)});
+    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topTouchCancel", "topPointerUp"}));
+    EXPECT_EQ(recordedEventOfType("topTouchCancel").tag, kPanelTag);
+}
+
+TEST_F(InputEventDispatchConformanceTest, TouchMotionKeepsTheRotatedScaledDownTransformThroughRelease) {
+    auto props = std::make_shared<ViewProps>();
+    props->transform = Transform::RotateZ(static_cast<float>(M_PI_2)) * Transform::Scale(2, 2, 1);
+    mountChildAndTakeFrame(*mountingManager_, makeStyledView(kChildTag, makeRect(50, 50, 100, 100), props));
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {100, 100}, .touchId = 2},
+                           {.kind = InputEventKind::TouchMove, .surfacePoint = {120, 140}, .touchId = 2},
+                           {.kind = InputEventKind::TouchUp, .touchId = 2}});
+    for (const auto* type : {"topPointerMove", "topPointerUp"}) {
+        const auto& event = recordedEventOfType(type);
+        ASSERT_NE(event.pointer, nullptr);
+        EXPECT_NEAR(event.pointer->offsetPoint.x, 70, 0.001);
+        EXPECT_NEAR(event.pointer->offsetPoint.y, 40, 0.001);
+    }
+}
+
 TEST_F(InputEventDispatchConformanceTest, OnlyACompletedTouchFocusesTheField) {
     react_native_linux::TextInputComponentDescriptor descriptor(facebook::react::ComponentDescriptorParameters{
         .eventDispatcher = eventDispatcher_, .contextContainer = contextContainer_, .flavor = nullptr});
@@ -403,17 +455,19 @@ TEST_F(InputEventDispatchConformanceTest, OnlyThePrimaryTouchTogglesASwitch) {
     dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {9, 9}, .touchId = 2},
                            {.kind = InputEventKind::TouchDown, .surfacePoint = {12, 12}, .touchId = 3},
                            {.kind = InputEventKind::TouchUp, .touchId = 2},
-                           {.kind = InputEventKind::TouchUp, .touchId = 3}});
+                           {.kind = InputEventKind::TouchDown, .surfacePoint = {9, 9}, .touchId = 2},
+                           {.kind = InputEventKind::TouchUp, .touchId = 3},
+                           {.kind = InputEventKind::TouchUp, .touchId = 2}});
     const auto types = recordedTypes();
     std::vector<int> pointers;
     for (const auto& event : *recordedEvents_) {
         if (event.type == "topPointerUp") {
             ASSERT_NE(event.pointer, nullptr);
             pointers.push_back(event.pointer->pointerId);
-            EXPECT_EQ(event.pointer->isPrimary, event.pointer->pointerId == 2);
+            EXPECT_EQ(event.pointer->isPrimary, pointers.size() == 1);
         }
     }
-    EXPECT_EQ(pointers, (std::vector<int>{2, 3}));
+    EXPECT_EQ(pointers, (std::vector<int>{2, 3, 2}));
     EXPECT_EQ(std::count(types.begin(), types.end(), "topChange"), 1);
     EXPECT_EQ(std::count(types.begin(), types.end(), "topClick"), 1);
 }

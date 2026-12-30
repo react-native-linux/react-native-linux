@@ -1048,18 +1048,21 @@ TEST(TouchInputTest, MapsWireIdsAndCoalescesOnlyAdjacentMotionForOneContact) {
         queue.pushTouch(event);
     }
     const auto events = queue.drain();
-    ASSERT_EQ(events.size(), 8U);
+    ASSERT_EQ(events.size(), 9U);
     EXPECT_EQ(events[0].touchId, 2);
     EXPECT_EQ(events[0].surfacePoint, makePoint(1, 2));
-    EXPECT_EQ(events[1].touchId, 3);
-    EXPECT_EQ(events[2].touchId, 2);
-    EXPECT_EQ(events[2].surfacePoint, makePoint(8, 9));
-    EXPECT_EQ(events[3].touchId, 3);
-    EXPECT_EQ(events[4].kind, InputEventKind::TouchUp);
-    EXPECT_EQ(events[4].touchId, 2);
+    EXPECT_EQ(events[1].kind, InputEventKind::TouchDown);
+    EXPECT_EQ(events[1].touchId, 2);
+    EXPECT_EQ(events[1].surfacePoint, makePoint(4, 5));
+    EXPECT_EQ(events[2].touchId, 3);
+    EXPECT_EQ(events[3].touchId, 2);
+    EXPECT_EQ(events[3].surfacePoint, makePoint(8, 9));
+    EXPECT_EQ(events[4].touchId, 3);
+    EXPECT_EQ(events[5].kind, InputEventKind::TouchUp);
     EXPECT_EQ(events[5].touchId, 2);
-    EXPECT_EQ(events[6].kind, InputEventKind::TouchCancel);
-    EXPECT_EQ(events[7].touchId, 2);
+    EXPECT_EQ(events[6].touchId, 2);
+    EXPECT_EQ(events[7].kind, InputEventKind::TouchCancel);
+    EXPECT_EQ(events[8].touchId, 2);
     EXPECT_TRUE(parseKeySequence("{TouchDown:1}{TouchMove:bad}{TouchUp:bad}{TouchUp:1 junk}").empty());
 }
 
@@ -1076,13 +1079,30 @@ TEST(TouchInputTest, TouchEventsNeverBecomeMouseDispatches) {
 
 TEST(TouchInputTest, AFullQueueStillDeliversBothWaysToEndAContact) {
     InputQueue queue;
-    for (size_t index = 0; index < kInputQueueCapacity; ++index) {
+    queue.pushTouch({.kind = InputEventKind::TouchDown, .touchId = -1});
+    for (size_t index = 1; index < kInputQueueCapacity; ++index) {
         queue.push(InputEvent{.kind = InputEventKind::KeyPress});
     }
-    queue.push(InputEvent{.kind = InputEventKind::TouchUp});
-    queue.push(InputEvent{.kind = InputEventKind::TouchCancel});
-    EXPECT_EQ(queue.drain().size(), kInputQueueCapacity + 2);
-    EXPECT_EQ(queue.droppedEventCount(), 0U);
+    queue.pushTouch({.kind = InputEventKind::TouchDown, .touchId = 6});
+    queue.pushTouch({.kind = InputEventKind::TouchUp, .touchId = -1});
+    const auto full = queue.drain();
+    ASSERT_EQ(full.size(), kInputQueueCapacity + 1);
+    EXPECT_EQ(full.back().kind, InputEventKind::TouchUp);
+    EXPECT_EQ(queue.droppedEventCount(), 1U);
+
+    queue.pushTouch({.kind = InputEventKind::TouchMove, .touchId = 6});
+    queue.pushTouch({.kind = InputEventKind::TouchDown, .touchId = 7});
+    queue.pushTouch({.kind = InputEventKind::TouchDown, .touchId = 8});
+    for (size_t index = 2; index < kInputQueueCapacity; ++index) {
+        queue.push(InputEvent{.kind = InputEventKind::KeyPress});
+    }
+    queue.pushTouch({.kind = InputEventKind::TouchCancel});
+    const auto cancelled = queue.drain();
+    ASSERT_EQ(cancelled.size(), kInputQueueCapacity + 1);
+    EXPECT_EQ(cancelled.front().kind, InputEventKind::TouchDown);
+    EXPECT_EQ(cancelled[1].touchId, 3);
+    EXPECT_EQ(cancelled.back().kind, InputEventKind::TouchCancel);
+    EXPECT_EQ(queue.droppedEventCount(), 1U);
 }
 
 TEST(TouchInputTest, ResponderSetsContainOnlyLiveContactsAndKeepTheLastPointOfTheChangedOne) {

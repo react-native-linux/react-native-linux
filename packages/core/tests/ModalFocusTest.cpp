@@ -284,6 +284,19 @@ TEST_F(ModalFocusTest, EscapeWhileComposingDoesNotCloseTheModal) {
     EXPECT_EQ(takeEvents(), (std::vector<std::string>{"43:topKeyDown"}));
 }
 
+TEST_F(ModalFocusTest, PresentingCancelsATouchBeneathAndIgnoresItsRelease) {
+    present({button(kInvokerTag)});
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {10, 10}, .touchId = 2}});
+    takeEvents();
+
+    present({button(kInvokerTag), modal(kModalTag, {})});
+    dispatcher_->dispatch({});
+    EXPECT_EQ(takeEvents(), (std::vector<std::string>{"21:topPointerCancel", "21:topTouchCancel"}));
+
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchUp, .touchId = 2}});
+    EXPECT_TRUE(takeEvents().empty());
+}
+
 TEST_F(ModalFocusTest, PresentingCancelsAPressBeneath) {
     present({button(kInvokerTag)});
     dispatcher_->dispatch({InputEvent{.kind = InputEventKind::PointerButtonPress, .surfacePoint = {.x = 10, .y = 10}}});
