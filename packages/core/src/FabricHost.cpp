@@ -6,6 +6,7 @@
 #include "ModalHostComponent.h"
 #include "ReactHost.h"
 #include "ReanimatedModule.h"
+#include "SerializedSchedulerDelegate.h"
 #include "SwitchComponent.h"
 #include "TextInputComponent.h"
 
@@ -259,12 +260,11 @@ FabricHost::FabricHost(ReactHost& reactHost, facebook::react::Size surfaceSize, 
         return eventBeat;
     };
 
-    schedulerDelegate_ = std::make_unique<facebook::react::SchedulerDelegateImpl>(mountingManager_);
+    schedulerDelegate_ = std::make_unique<SerializedSchedulerDelegate>(
+        mountingManager_, [this](facebook::react::SurfaceId surfaceId) { scheduler_->reportMount(surfaceId); });
     scheduler_ = std::make_unique<facebook::react::Scheduler>(schedulerToolbox, nullptr, schedulerDelegate_.get());
     schedulerDelegate_->setUIManager(scheduler_->getUIManager());
     scheduler_->getUIManager()->registerCommitHook(retriedCommitRelayout_);
-    mountingManager_->setAfterMountCallback(
-        [scheduler = scheduler_.get()](facebook::react::SurfaceId surfaceId) { scheduler->reportMount(surfaceId); });
     additionalSurfaces_ = std::make_unique<facebook::react::SurfaceManager>(*scheduler_);
     // The `AnimationBackend` the Scheduler built over the choreographer above. It is held weakly for the same
     // reason `AnimationChoreographer` holds it weakly: the UIManager owns it, and this host outlives neither.

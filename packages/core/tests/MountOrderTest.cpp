@@ -1,10 +1,16 @@
 #include "LinuxMountingManager.h"
+#include "SerializedSchedulerDelegate.h"
 #include "ShadowTreeTestSupport.h"
 
+#include <atomic>
+#include <chrono>
 #include <functional>
+#include <future>
 #include <gtest/gtest.h>
+#include <latch>
 #include <memory>
 #include <optional>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -18,6 +24,7 @@ using ChildList = std::vector<std::shared_ptr<const ShadowNode>>;
 constexpr SurfaceId kSurfaceId = 1;
 constexpr Tag kViewTag = 2;
 constexpr float kInitialSurfaceWidth = 800.0F;
+constexpr float kResizedSurfaceWidth = 400.0F;
 constexpr float kSurfaceHeight = 600.0F;
 constexpr float kInitialViewHeight = 50.0F;
 constexpr Point kPointInsideTheView{.x = 10, .y = 10};
@@ -34,6 +41,56 @@ public:
     }
 
     mutable std::function<void()> beforePush{[] {}};
+};
+
+/**
+ * Holds the first transaction between its pull and its application until a second one has been applied, or, once
+ * the newer revision is committed, for `kHoldBudget` when the delegate rightly keeps the second one waiting.
+ */
+class HoldingMountingManager final : public facebook::react::IMountingManager {
+public:
+    explicit HoldingMountingManager(std::shared_ptr<LinuxMountingManager> mountingManager)
+        : mountingManager_(std::move(mountingManager)) {}
+
+    void executeMount(SurfaceId surfaceId, MountingTransaction&& transaction) override {
+        const bool isFirst = !hasPulledFirst_.exchange(true);
+
+        if (isFirst) {
+            firstPulled.count_down();
+            newerCommitted.wait();
+            secondApplied_.get_future().wait_for(kHoldBudget);
+        }
+
+        mountingManager_->executeMount(surfaceId, std::move(transaction));
+
+        if (!isFirst) {
+            secondApplied_.set_value();
+        }
+    }
+
+    void dispatchCommand(const facebook::react::ShadowView& /*shadowView*/, const std::string& /*commandName*/,
+                         const folly::dynamic& /*args*/) override {}
+
+    std::latch firstPulled{1};
+    std::latch newerCommitted{1};
+
+private:
+    static constexpr std::chrono::milliseconds kHoldBudget{200};
+
+    std::shared_ptr<LinuxMountingManager> mountingManager_;
+    std::atomic<bool> hasPulledFirst_{false};
+    std::promise<void> secondApplied_;
+};
+
+/** Runs `duringMount` where the platform applies a transaction, as an event listener does. */
+class InterruptedMountingManager final : public facebook::react::IMountingManager {
+public:
+    void executeMount(SurfaceId /*surfaceId*/, MountingTransaction&& /*transaction*/) override { duringMount(); }
+
+    void dispatchCommand(const facebook::react::ShadowView& /*shadowView*/, const std::string& /*commandName*/,
+                         const folly::dynamic& /*args*/) override {}
+
+    std::function<void()> duringMount;
 };
 
 class MountOrderTest : public ::testing::Test {
@@ -76,6 +133,28 @@ protected:
         ASSERT_TRUE(transaction.has_value());
         mountingManager_->executeMount(kSurfaceId, std::move(*transaction));
     }
+
+    void render(facebook::react::SchedulerDelegate& delegate) {
+        delegate.schedulerShouldRenderTransactions(coordinator_);
+    }
+
+    /** Commits and mounts `older` on another thread, and `newer` here while `older` is pulled but not applied. */
+    void mountOverlapping(const std::function<void()>& older, const std::function<void()>& newer) {
+        const auto holdingManager = std::make_shared<HoldingMountingManager>(mountingManager_);
+        react_native_linux::SerializedSchedulerDelegate delegate{holdingManager, [](SurfaceId) {}};
+        std::thread olderThread([&] {
+            older();
+            render(delegate);
+        });
+
+        holdingManager->firstPulled.wait();
+        newer();
+        holdingManager->newerCommitted.count_down();
+        render(delegate);
+        olderThread.join();
+    }
+
+    Size mountedViewSize() const { return mountingManager_->visualTreeNodes().at(kViewTag).layoutMetrics.frame.size; }
 
     void expectViewIsGone() const {
         EXPECT_FALSE(mountingManager_->visualTreeNodes().contains(kViewTag));
@@ -124,6 +203,64 @@ TEST_F(MountOrderTest, TheRevisionAlreadyMountedIsStillAccepted) {
 
     ASSERT_TRUE(transaction.has_value());
     EXPECT_TRUE(transaction->getMutations().empty());
+}
+
+TEST_F(MountOrderTest, AResizeThatOvertakesAJavaScriptCommitIsAppliedAfterIt) {
+    mountOverlapping([this] { commitView(kInitialViewHeight * 2); }, [this] { resizeTo(kResizedSurfaceWidth); });
+
+    EXPECT_EQ(mountedViewSize(), (Size{.width = kResizedSurfaceWidth / 2, .height = kInitialViewHeight * 2}));
+}
+
+TEST_F(MountOrderTest, AJavaScriptRemovalThatOvertakesAResizeIsAppliedAfterIt) {
+    mountOverlapping([this] { resizeTo(kResizedSurfaceWidth); }, [this] { removeView(); });
+
+    expectViewIsGone();
+}
+
+// Commits and mounts on another thread, which deadlocks if the callback runs under the mount mutex.
+TEST_F(MountOrderTest, TheAfterMountCallbackMayCommitAndHearsOnlyTransactionsThatMountSomething) {
+    std::vector<Size> reportedSizes;
+    std::function<void()> renderAgain;
+    const auto recordMount = [&](SurfaceId surfaceId) {
+        EXPECT_EQ(surfaceId, kSurfaceId);
+        reportedSizes.push_back(mountedViewSize());
+        std::exchange(renderAgain, [] {})();
+    };
+    react_native_linux::SerializedSchedulerDelegate delegate{mountingManager_, recordMount};
+
+    renderAgain = [&] {
+        std::thread([&] {
+            resizeTo(kResizedSurfaceWidth);
+            render(delegate);
+        }).join();
+    };
+    commitView(kInitialViewHeight * 2);
+    render(delegate);
+    render(delegate);
+    react_native_linux::commitChildren(
+        shadowTree_, std::make_shared<const ChildList>(shadowTree_.getCurrentRevision().rootShadowNode->getChildren()));
+    render(delegate);
+
+    EXPECT_EQ(reportedSizes,
+              (std::vector<Size>{{.width = kInitialSurfaceWidth / 2, .height = kInitialViewHeight * 2},
+                                 {.width = kResizedSurfaceWidth / 2, .height = kInitialViewHeight * 2}}));
+}
+
+// A commit made while a transaction is applied deadlocks here if the mount mutex is not recursive.
+TEST_F(MountOrderTest, ACommitThatChangesNothingReturnsFromInsideAMount) {
+    const auto interruptedManager = std::make_shared<InterruptedMountingManager>();
+    int reportedMounts = 0;
+    react_native_linux::SerializedSchedulerDelegate delegate{interruptedManager, [&](SurfaceId) { ++reportedMounts; }};
+
+    interruptedManager->duringMount = [&] {
+        react_native_linux::commitChildren(shadowTree_, std::make_shared<const ChildList>(ChildList{view_}));
+        render(delegate);
+    };
+    commitView(kInitialViewHeight * 2);
+    render(delegate);
+
+    EXPECT_EQ(reportedMounts, 1);
+    EXPECT_FALSE(coordinator_->pullTransaction().has_value());
 }
 
 } // namespace

@@ -282,7 +282,11 @@ TEST(CrossThreadMountingStressTest, MountsDecodesAndInputRunConcurrentlyWithTheF
     const facebook::react::Size lastSurfaceSize{
         .width = 400.0F + static_cast<float>((kMountingFrameCount - 1) % 2) * 10.0F, .height = 200.0F};
 
-    for (const auto& [tag, node] : fabricHost->visualTreeNodes()) {
+    const SceneNodes mountedNodes = fabricHost->visualTreeNodes();
+
+    EXPECT_EQ(mountedNodes.at(1).layoutMetrics.frame.size, lastSurfaceSize);
+
+    for (const auto& [tag, node] : mountedNodes) {
         if (node.isOverlayRoot) {
             EXPECT_EQ(node.layoutMetrics.frame.size, lastSurfaceSize) << tag;
         }
