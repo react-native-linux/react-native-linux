@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <thread>
 #include <worklets/Tools/UIScheduler.h>
 
@@ -22,11 +23,13 @@ public:
     /** Whether a job is queued for the next `triggerUI`, for the frame clock's pending-work signal. */
     bool hasPendingJobs() const;
 
-protected:
     bool queryIsOnUIThread() const override;
 
 private:
     const std::thread::id frameThread_{std::this_thread::get_id()};
 };
+
+/** Core always builds Worklets. The frame thread binds its scheduler, which Nitro queries from any thread. */
+void bindNitroUIScheduler(std::weak_ptr<LinuxUIScheduler> scheduler);
 
 } // namespace react_native_linux
