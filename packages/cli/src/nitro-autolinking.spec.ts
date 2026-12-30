@@ -35,12 +35,12 @@ describe("Nitro runtime discovery", () => {
     expect(cmake).not.toContain("add_subdirectory");
   });
 
-  it("respects the application's opt-out and an explicit Linux build", () => {
+  it("rejects an explicit runtime even without hybrids unless the application opts out", () => {
     const explicit = { ...runtime, platforms: { linux: { sourceDir: "/provider/linux" } } };
 
-    expect(discover([explicit])).toMatchObject([
-      { cmakeListsPath: "/provider/linux/CMakeLists.txt", rule: "explicit" },
-    ]);
+    expect(() => discover([explicit])).toThrow(
+      "react-native-nitro-modules: remove the platforms.linux descriptor to use the built-in Nitro rule",
+    );
     expect(discover([explicit], new Set([name]))).toMatchObject([{ kind: "opted-out" }]);
   });
 });
