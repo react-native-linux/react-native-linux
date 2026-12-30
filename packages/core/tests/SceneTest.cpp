@@ -24,6 +24,7 @@
 #include <react/renderer/components/image/ImageEventEmitter.h>
 #include <react/renderer/components/image/ImageProps.h>
 #include <react/renderer/components/image/ImageState.h>
+#include <react/renderer/components/scrollview/ScrollViewProps.h>
 #include <react/renderer/components/scrollview/ScrollViewState.h>
 #include <react/renderer/components/text/ParagraphState.h>
 #include <react/renderer/components/textinput/TextInputState.h>
@@ -1714,6 +1715,26 @@ TEST(RetainedSceneScrollTest, AScrollViewClipsItsChildrenWithNoOverflowPropInvol
     ASSERT_EQ(snapshot.size(), 2U);
     ASSERT_EQ(snapshot[0].clips.size(), 1U);
     expectRect(snapshot[0].clips.front().frame, scrollViewFrame());
+}
+
+TEST(RetainedSceneScrollTest, ABorderedScrollViewClipsItsChildrenToTheBorderBox) {
+    RetainedScene scene;
+    const auto scrollProps = std::make_shared<facebook::react::ScrollViewProps>();
+    ShadowView scrollView = makeScrollView(2, scrollViewFrame(), Point{}, scrollContentBounds());
+
+    scrollProps->yogaStyle.setBorder(yoga::Edge::All, yoga::StyleLength::points(8));
+    scrollProps->borderColors.all = blue();
+    scrollView.props = scrollProps;
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, scrollView);
+    addChild(scene, 2, makePaintedView(3, makeRect(0, 0, 200, 150), red()));
+
+    const SceneSnapshot snapshot = scene.snapshot();
+
+    ASSERT_GE(snapshot.size(), 2U);
+    EXPECT_FLOAT_EQ(snapshot[0].borderWidths.left, 8);
+    ASSERT_EQ(snapshot[1].clips.size(), 1U);
+    expectRect(snapshot[1].clips.front().frame, scrollViewFrame());
 }
 
 TEST(RetainedSceneScrollTest, ANodeThatIsNotAScrollViewTranslatesAndClipsNothing) {

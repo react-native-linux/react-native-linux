@@ -3498,7 +3498,7 @@ so every number that can be wrong is computed where a unit test can see it.
 | `borderRadius` and the per-corner props | `BaseViewProps::resolveBorderMetrics` — the same call iOS and Android make — cascades the corners, resolves percentages against the frame, and applies the CSS corner-overlap clamp. `roundedBorderBox` turns the result into the one `SceneRoundedBox` below, and the painter turns that into an `SkRRect` with per-corner x/y radii. |
 | `borderWidth` and the per-side props | Read from the Yoga style through `resolveBorderMetrics`, then promoted to at least one device pixel by `visibleBorderWidth`, drawn **inside** the frame as the ring between the border box and the content box `roundedContentBox` leaves inside it (`drawDRRect`). |
 | `borderColor` and the per-side props | One `drawDRRect` when the four colours are equal; otherwise one mitred wedge clip per side, overlapping its neighbours by one point, so each side keeps its own colour, each corner is split on the diagonal and no background survives between two sides. |
-| `overflow: hidden` | `getClipsContentToBounds` pushes the node's rounded border box onto a clip stack that descendant primitives carry; the painter replays it with `clipRRect` under the clipping ancestor's own transform, and the hit test replays it with `roundedBoxContainsPoint`. |
+| `overflow: hidden` | `childPaintState` pushes the node's rounded padding box onto the clip stack for descendant paint and hit tests. The node's own hit region uses the rounded border box. ScrollView's viewport clip uses its rounded border box. |
 | `transform` | `BaseViewProps::resolveTransform` resolves the operation list and folds in `transformOrigin`; the scene applies it about the centre of the absolute frame, composes it with every ancestor transform, and reduces the 4x4 to a 2D affine the painter hands to `SkMatrix`. |
 | `zIndex` | Nothing to implement. Fabric sets `ShadowNode::orderIndex_` from `zIndex` in `ConcreteViewShadowNode` and stable-sorts siblings by it in `sliceChildShadowNodeViewPairs` before diffing, so mount order — which is the scene's child order and therefore paint order — is already `zIndex` order. |
 
@@ -3521,7 +3521,7 @@ There are six consumers and none of them computes a rounded rect of its own:
 | `<Image>` content clip | `ScenePainter::paintImage` | the same value, passed in |
 | border ring | `ScenePainter::paintBorder` | `roundedBorderBox` and `roundedContentBox` of it |
 | focus ring | `ScenePainter::paintFocusRing` | `roundedContentBox` of it, inset by half the stroke |
-| `overflow: hidden` clip | `ScenePainter::paintScene` and `RetainedScene::coversPrimitive` | `roundedBorderBox` of the clip |
+| `overflow: hidden` clip | `childPaintState`, consumed by `ScenePainter::paintScene` and `coversNode` | `roundedContentBox` of the clipping view |
 | hit region | `RetainedScene::coversPrimitive` | `roundedBorderBox` of the primitive |
 
 The type carries `facebook::react::Rect` and `BorderRadii` and no Skia type, because the hit test is one of those
@@ -3622,7 +3622,6 @@ Known deviations from iOS and Android, all deliberate:
   [core#34722](https://github.com/facebook/react-native/issues/34722) turned inside out, and the literal reading
   is taken instead: a border with no colour draws nothing. Distinguishing the two needs a change to upstream's
   colour type, not to this renderer.
-- **`overflow: hidden` clips to the border box**, matching iOS `clipsToBounds`, where CSS clips to the padding box.
 - **Transforms are 2D only.** The 4x4 is reduced to its affine part, and `backfaceVisibility` is not honoured. For a
   flat view the reduction is exact for `rotateX` and `rotateY` without `perspective`: the dropped depth column only
   ever multiplies a zero. With `perspective`, the dropped divide is the whole error. On a 100x50 frame turned 30
@@ -3635,9 +3634,10 @@ Known deviations from iOS and Android, all deliberate:
 
 The proof is `packages/core/tests/BorderGeometryTest.cpp`, inside the 100% gate — the content-box arithmetic, the
 corner containment, the hairline promotion, and the identity between what the hit test answers and what
-`roundedBorderBox` says was painted, sampled over a grid — plus the goldens `rounded-box.png` and
-`border-matrix.png`; see *Golden images*. The third layer is the `rounded-press.json` e2e scenario, which presses
-a real card through a compositor's `wl_pointer` and watches the hit flip at the arc; see *The scenarios*.
+`roundedBorderBox` says was painted, sampled over a grid — plus the goldens `rounded-box.png`,
+`border-matrix.png` and `overflow-border.png`; see *Golden images*. The third layer is the `rounded-press.json`
+e2e scenario, which presses a real card through a compositor's `wl_pointer` and watches the hit flip at the arc;
+see *The scenarios*.
 
 Not implemented at all, and owned elsewhere: `elevation`, `filter`, `mixBlendMode` and `isolation`, and
 `outline*`. Each needs its own issue under M1; none of them is a variation on what is here.
@@ -7559,8 +7559,7 @@ fixture: four cards, each one a place where two of the consumers listed in *One 
 If any of them computed its own rounded rect the arcs would separate and this image would change.
 
 1. (60, 60) 320x240 dark `#1E2430`, 96 px radius, 16 px amber `#E5C07B` ring, `overflow: hidden`, holding a
-   400x300 blue `#61AFEF` child offset (40, 120). The child stops on the parent's bottom arc and draws **over**
-   the ring where it reaches it, which is what `clipsToBounds` does on iOS.
+   400x300 blue `#61AFEF` child offset (40, 120). The child stops at the border ring's inner edge.
 2. (440, 60) 320x240, 96 px radius, a `to bottom right` gradient and a 16 px blue ring. The gradient must stop on
    exactly the arc a solid fill would have.
 3. (60, 360) 320x180 cyan `#56B6C2` asking for a 200 px radius with a 24 px purple `#C678DD` ring. The clamp makes

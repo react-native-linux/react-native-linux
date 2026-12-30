@@ -9,14 +9,10 @@ const instanceHandles = [];
 
 const createView = (props, ...children) => {
   const handle = {};
-  const node = fabric.createNode(instanceHandles.length + 2, 'View', surfaceId, props, handle);
+  const tag = instanceHandles.push(handle) + 1;
+  const node = fabric.createNode(tag, 'View', surfaceId, props, handle);
 
-  instanceHandles.push(handle);
-
-  for (const child of children) {
-    fabric.appendChild(node, child);
-  }
-
+  children.forEach((child) => fabric.appendChild(node, child));
   return node;
 };
 
@@ -52,10 +48,9 @@ const unequal = createView(
   createView({ position: 'absolute', top: 76, right: -20, bottom: -20, left: 64, backgroundColor: 0xff475eae | 0 }),
 );
 
-const container = createView({ flex: 1 }, equal, unequal);
 const rootChildren = fabric.createChildSet();
 
-fabric.appendChildToSet(rootChildren, container);
+fabric.appendChildToSet(rootChildren, createView({ flex: 1 }, equal, unequal));
 fabric.completeRoot(surfaceId, rootChildren);
 
 console.log('overflow-border: committed surface ' + surfaceId);

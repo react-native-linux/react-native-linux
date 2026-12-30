@@ -1,7 +1,6 @@
 // The one-rounded-box fixture for the golden-image rig, issue #99: at a large radius, the background fill, the
-// gradient layer, the border ring, the content clip and the `overflow: hidden` child clip all have to be cut by
-// the same arc. Every card below is a case where two of those five meet on a corner; if any consumer computed a
-// rounded rect of its own, the arcs would separate and this image would change.
+// gradient layer, the border ring and the clips share rounded geometry. Each card pairs two consumers at the
+// same corner, and the `overflow: hidden` child clips meet the ring at its inner edge.
 //
 // docs/cpp-toolchain.md, *View props fidelity*, describes the expected picture.
 
@@ -39,8 +38,7 @@ const slate = 0xff1a1f2b | 0;
 
 const stop = (color, position = null) => ({ color, position });
 
-// Fill and ring under a child that overflows two of the four corners: the child stops on the same arc the ring
-// draws, and it draws over the ring where it reaches it, which is what `clipsToBounds` does on iOS.
+// The child overflows two corners and stops at the border ring's inner edge.
 const clippedChild = createView(
   {
     position: 'absolute',
