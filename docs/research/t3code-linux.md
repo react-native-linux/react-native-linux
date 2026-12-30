@@ -227,7 +227,7 @@ transitive package.
 | `expo-splash-screen` | `~58.0.13` | tracked | #156 | root; the platform's first-frame policy |
 | `expo-sharing` | `58.0.22` | works | `packages/expo/e2e/expo-sharing.json` | attachment download over the OpenURI portal's chooser (#744); the e2e runs without a session bus, so it proves the module is wired into the window and rejects, and the hand-off to a portal is proved by `OpenUriPortalTest` against a fake one; incoming shares are read on Android and iOS only, and answer `[]` |
 | `expo-blur` | `58.0.5` | tracked | #165 | GlassBackdrop |
-| `expo-sqlite` | `~58.0.15` | tracked | #638 | T3 Code opens a database; Suuudokuuu's kv-store (#163) builds on the same port |
+| `expo-sqlite` | `~58.0.15` | tracked | #163 | T3 Code opens a database. The [SQLite scenario](../../packages/expo/e2e/expo-sqlite.json) exercises exclusive transactions, kv-store and localStorage. |
 | `@expo/ui` | `58.0.27` | declined | #87 | eight shared views import `@expo/ui/swift-ui`; see the feature profile |
 | `@react-native-masked-view/masked-view` | `0.3.2` | tracked | #164 | from @react-navigation/elements |
 | `react-native-reanimated` | `4.7.1` | tracked | #144 | 37 files |

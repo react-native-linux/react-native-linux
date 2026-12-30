@@ -67,6 +67,7 @@
         "expo-screen-capture",
         "expo-secure-store",
         "expo-sharing",
+        "expo-sqlite",
         "expo-store-review",
         "whatwg-url-minimum"
       ]

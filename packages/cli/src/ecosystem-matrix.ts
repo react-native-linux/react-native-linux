@@ -66,7 +66,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
     test: "packages/expo/e2e/expo-sharing.json",
   },
   { flagshipVersion: "~58.0.4", issue: 156, packageName: "expo-splash-screen", state: "blocked" },
-  { flagshipVersion: "~58.0.8", issue: 638, packageName: "expo-sqlite", state: "blocked" },
+  { flagshipVersion: "~58.0.8", issue: 163, packageName: "expo-sqlite", state: "in progress" },
   { flagshipVersion: "~58.0.3", issue: 156, packageName: "expo-status-bar", state: "blocked" },
   { flagshipVersion: "~58.0.2", packageName: "expo-store-review", state: "shimmed", test: expoDesktopServicesTest },
   { flagshipVersion: "~58.0.5", issue: 156, packageName: "expo-system-ui", state: "blocked" },

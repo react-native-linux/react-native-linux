@@ -1,0 +1,23 @@
+{
+  "name": "expo-sqlite",
+  "bundle": "expo-sqlite.tsx",
+  "ready": "expo-sqlite: restored",
+  "frames": 600,
+  "windowFlags": ["--no-decorations", "--app-id", "org.reactnative.linux.e2e.exposqlite"],
+  "steps": ["sleep 100"],
+  "expect": [
+    "expo-sqlite: directory=/data/org.reactnative.linux.e2e.exposqlite/SQLite",
+    "expo-sqlite: sync inside exclusive=dark outside=null",
+    "expo-sqlite: rolling back changes=2",
+    "expo-sqlite: after rollback=dark",
+    "expo-sqlite: stored theme=dark keys=3",
+    "[rnl-reload] reloaded",
+    "expo-sqlite: schema=1 rows=[{\"value\":\"dark\"},{\"value\":\"large\"}]",
+    "expo-sqlite: kv-store=[[\"theme\",\"dark\"],[\"empty\",\"\"],[\"obsolete\",null]] localStorage=dark",
+    "expo-sqlite: large=true",
+    "expo-sqlite: remaining=theme keys=[\"theme\"]",
+    "expo-sqlite: cleared=null",
+    "expo-sqlite: restored"
+  ],
+  "reject": ["expo-sqlite: FAILED"]
+}

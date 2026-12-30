@@ -1691,37 +1691,35 @@ the database named by the empty string; `legacy_multiMerge` rejects, because no 
 
 ## expo-sqlite (#638)
 
-Expo on Linux runs Expo's own JavaScript over the native-module seam: upstream expo-sqlite calls
-`requireNativeModule('ExpoSQLite')`, and expo-modules-core falls back to `TurboModuleRegistry.get` and
-`createTurboModuleToExpoProxy`, which copies the module's methods and spreads `getConstants()` onto it.
-`src/ExpoSQLiteModule.cpp` serves `ExpoSQLite` over `src/ExpoSQLite.cpp`; as ADR-0004 (#657) places every Expo module,
-the class lives in its own file and `TurboModuleRegistry.cpp` holds only its factory line. Like the registry, the
-module file is outside the coverage gate's scoped list: `SQLiteModuleTest` drives it from JavaScript instead.
+The published `expo-sqlite` JavaScript calls `requireNativeModule('ExpoSQLite')`. On Linux, `expo-modules-core`
+finds the TurboModule through `TurboModuleRegistry.get` and exposes its methods and `getConstants()` values
+through `createTurboModuleToExpoProxy`. `src/ExpoSQLiteModule.cpp` wraps the system SQLite store in
+`src/ExpoSQLite.cpp` (ADR-0004).
 
-- `getConstants()` answers `defaultDatabaseDirectory`, which is `$XDG_DATA_HOME/<app-id>/SQLite` in `rnl_window` and
-  `null` in a headless host, so upstream's own error names the missing directory. It also answers an empty
-  `bundledExtensions` and the classes `NativeDatabase` and `NativeStatement`.
-- `ensureDatabasePathExistsAsync` creates the database's directory.
-- Only the asynchronous half of `NativeDatabase` and `NativeStatement` exists: init, close, exec,
-  `isInTransaction` and prepare, then run, step, get all, reset, column names and finalize. This is what
-  `openDatabaseAsync`, `execAsync`, `runAsync`, `getFirstAsync`, `getAllAsync` and the two transaction helpers
-  reach. They follow the semantics of upstream's Android `NativeStatement.kt`.
-- Upstream's classes are Expo `SharedObject`s. Nothing in expo-sqlite's JavaScript uses that API, so each instance
-  here is a plain object that carries its handle as JSI native state, with its methods on the class prototype.
-  Hermes cannot `new` a host function, so each constructor is a two-line JavaScript function that hands `this` to
-  a host initializer.
+- `defaultDatabaseDirectory` is `$XDG_DATA_HOME/<app-id>/SQLite` in `rnl_window` and `null` in a headless host.
+  `bundledExtensions` is empty. `ensureDatabasePathExistsSync` and `ensureDatabasePathExistsAsync` create the
+  parent directory for a database file.
+- `NativeDatabase` provides `Sync` and `Async` forms of `init`, `isInTransaction`, `close`, `exec` and `prepare`.
+  `NativeStatement` provides both forms of `run`, `step`, `getAll`, `reset`, `getColumnNames` and `finalize`.
+  Both classes use plain JavaScript objects with JSI native handles and prototype methods. They lack Expo's
+  `SharedObject` API.
 
-Every call posts its work to `SQLiteDatabases`' one worker thread and settles its promise through the call invoker.
-A reload drains queued writes before the old instance goes. Each `NativeDatabase` is its own connection: upstream's
-Android cache, which shares one connection per path, is not reproduced. One worker serializes every connection, so
-a write while another connection holds a transaction fails with "database is locked" instead of waiting. BLOB
-values, the synchronous API, sessions, serialization, backups, deletion, extensions and the change listener are not
-implemented. A `NativeDatabase` constructed with serialized bytes (`deserializeDatabaseAsync`) or with an enabled open
-option other than `useNewConnection` and `finalizeUnusedStatementsBeforeClosing` throws an error naming it.
+One `SQLiteDatabases` worker runs queued operations in submission order across all connections. Asynchronous
+calls return promises that settle through the call invoker. A synchronous call blocks the JavaScript thread
+while the worker finishes earlier queued operations and produces the call's result or exception. Reload drains
+queued writes. Each `NativeDatabase` opens a separate connection. A write that conflicts with another connection's
+exclusive lock fails with `database is locked` and can be retried after rollback.
 
-`ExpoSQLiteTest` covers the store. `SQLiteModuleTest` drives the module from JavaScript with upstream's exact call
-sequence, and reloads into a second host that reads the rows back. The `expo-sqlite-reload` e2e writes inside an
-exclusive transaction in `rnl_window`, reloads through `DevSettings`, and reads the row back from the file.
+Linux does not support BLOB parameters or results, sessions, serialization, backups, database deletion, asset
+import, extensions, interruption or change listeners. The database constructor rejects serialized data and
+enabled open options other than `useNewConnection` and `finalizeUnusedStatementsBeforeClosing`.
+
+`ExpoSQLiteTest` covers the store. `SQLiteModuleTest` exercises both forms from JavaScript, including mixed
+call ordering, lock conflicts and teardown. The [expo-sqlite scenario](../packages/expo/e2e/expo-sqlite.json)
+uses the published package to check isolation with `withExclusiveTransactionAsync`, rollback and persistence
+of database rows, `kv-store` and `localStorage` across reload. The
+[expo-sqlite-reload scenario](../packages/core/e2e/expo-sqlite-reload.json) calls the native module directly,
+commits a row with `BEGIN` and `COMMIT` on a second connection, reloads through `DevSettings` and reads the row back.
 
 ## I18nManager (#72)
 
