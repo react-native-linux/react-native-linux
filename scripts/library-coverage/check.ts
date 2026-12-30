@@ -74,11 +74,11 @@ const sqliteTypeMembers = (ast: unknown): string[] =>
   });
 
 const sqliteDirectCalls = (sourceDirectory: string): string[] =>
-  readdirSync(sourceDirectory, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts") && !entry.name.endsWith(".web.ts"))
-    .flatMap(({ name }) => {
-      const source = readFileSync(path.join(sourceDirectory, name), "utf8");
-      const calls = source.matchAll(/\bNativeModules\.OPSQLite\??\.([$A-Z_a-z][$\w]*)/gu);
+  readdirSync(sourceDirectory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.tsx?$/u.test(entry.name) && !/\.web\.tsx?$/u.test(entry.name))
+    .flatMap(({ name, parentPath }) => {
+      const source = readFileSync(path.join(parentPath, name), "utf8");
+      const calls = source.matchAll(/\bNativeModules\??\.OPSQLite\??\.([$A-Z_a-z][$\w]*)/gu);
       return Array.from(calls, ([, member]) => `OPSQLite.method.${member}`);
     });
 
@@ -200,4 +200,4 @@ const checkLibraryCoverage = (
   return { problems, summaries };
 };
 
-export { checkLibraryCoverage };
+export { checkLibraryCoverage, pendingContracts };
