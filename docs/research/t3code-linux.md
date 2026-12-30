@@ -136,7 +136,7 @@ These are replaced by a different file on Linux, not left out:
 | `@expo/ui/community/masked-view` | `@react-native-masked-view/masked-view` (#164) |
 | `expo-symbols` in `AppSymbol` | the tabler icon set `AppSymbol.android.tsx` already uses |
 | `T3ComposerEditor.native.tsx` | the plain `TextInput` variant, `T3ComposerEditor.tsx`, until #640's composer editor lands |
-| `react-native-nitro-modules` | a stand-in until Nitro runs on Linux (#152): a hybrid object resolves through `TurboModuleRegistry`, so `T3Highlights` reaches #684's TurboModule, and without it code renders as plain text, T3 Code's own fallback (#767) |
+| `react-native-nitro-modules` | a stand-in until hybrid libraries autolink (#153). `T3Highlights` resolves through `TurboModuleRegistry` to #684's TurboModule, with T3 Code's plain-text fallback (#767) |
 | `react-native-pdf-jsi` | nothing to do: only `PdfPreview.android.tsx` imports it; Linux gets the shared `PdfPreview` over `react-native-webview` (#272) |
 
 ## 3. Dependency order
@@ -236,8 +236,8 @@ transitive package.
 | `react-native-screens` | `file:deps/react-native-screens-5.0.0-t3.50.tgz` | tracked | #166 | The registry’s 4.30.1 descriptors support the fork’s root stack and pairing form (#814). Linux selects React Navigation’s JavaScript stack for the sidebar header and its Filter and Settings buttons (#891, #892). Expo Router’s JavaScript stack and tabs run through `expo-router/entry` with file-based routes under `src/app` (#904, #934). Native tabs, transitions and screen lifecycle remain open (#166). |
 | `react-native-safe-area-context` | `~5.11.1` | works | `packages/test-harness/e2e/screen-chrome-resized.json` | 71 files. `initialWindowMetrics` uses the logical content size before the first mount. Providers send zero insets and root-relative frames on mount, resize and ancestor movement (#806, #161). |
 | `react-native-svg` | `15.16.1` | tracked | #167 | The pinned T3 Code main-screen fixture draws the T3 wordmark beside “Code” from an SVG path (#881). The empty workspace does not exercise provider icons or charts. |
-| `react-native-nitro-modules` | `0.37.2` | tracked | #152 | the highlights module; 0.37.2 throws as it loads, so the desktop profile resolves it to a stand-in whose hybrid objects are TurboModules (below) |
-| `nitro-core` | `0.37.2` | tracked | #152 | from react-native-nitro-modules |
+| `react-native-nitro-modules` | `0.37.2` | works | `packages/test-harness/e2e/nitro-reload.json` | runtime only. The desktop profile keeps its highlights stand-in until #153 |
+| `nitro-core` | `0.37.2` | works | `packages/test-harness/e2e/nitro-reload.json` | from react-native-nitro-modules |
 | `@tabler/icons-react-native` | `^3.44.0` | tracked | #167 | The Linux `AppSymbol` variant reuses T3’s Android mapping. The paired workspace draws the Filter and Settings icons and the empty detail’s `IconLayoutSidebar` with react-native-svg (#892, #898). |
 | `expo-file-system` | `~58.0.13` | tracked | #269 | 22 files: attachments and caches |
 | `expo-secure-store` | `~58.0.2` | works | `packages/expo/e2e/expo-secure-store.json` | tokens and DPoP keys; the desktop keyring over the Secret Service, or an encrypted file under the application directory when the session has none, which protects against copying only |
@@ -254,7 +254,7 @@ transitive package.
 | `react-native-keyboard-controller` | `1.23.0` | shimmed | `packages/test-harness/e2e/keyboard-controller.json` | KeyboardProvider at the root; a desktop has no soft keyboard, so its height stays zero, its events and handlers never fire, its views are Views and `dismiss` blurs the focused input (`linuxPackageOverlayIndex` replaces the library's native bindings) |
 | `react-native-enriched-markdown` | `file:deps/react-native-enriched-markdown-1.2.0-t3.18-16db4c75.tgz` | tracked | #688 | T3 Code's fork; every message; #639 landed the base |
 | `@t3tools/mobile-source-text` | `file:./modules/t3-source-text` | tracked | #684 | source file view; no Linux code, its `Text` fallback renders |
-| `@t3tools/mobile-highlights-native` | `file:./modules/t3-highlights` | tracked | #684 | syntax highlighting, a Nitro module; a `linux/` TurboModule until #152, reached through the profile's `react-native-nitro-modules` stand-in (below); without it, code renders as plain text |
+| `@t3tools/mobile-highlights-native` | `file:./modules/t3-highlights` | tracked | #684 | syntax highlighting via a `linux/` TurboModule until #153. The profile's Nitro stand-in falls back to plain text without it |
 | `@t3tools/mobile-review-diff-native` | `file:./modules/t3-review-diff` | tracked | #685 | review diff view; Linux renders it in JavaScript, no native code |
 | `@t3tools/mobile-terminal-native` | `file:./modules/t3-terminal` | tracked | #640 | terminal view |
 | `@react-native-menu/menu` | `^2.0.0` | tracked | #646 | 28 files: thread rows, list filter, composer |
@@ -287,7 +287,7 @@ other seven are Expo local modules, linked by directory rather than declared as 
 | `t3-native-controls` | iOS, Android | #640: DPoP keys, keyboard commands, workspace navigation; required. The video and file previews' `present*` methods have no Linux counterpart: their `.linux.tsx` variants open the file in the default application (#763) |
 | `t3-composer-editor` | iOS, Android | #640; the plain `TextInput` composer until then |
 | `t3-source-text` | iOS | #684: none needed, `SourceText` renders `Text` off iOS; selection is #43 |
-| `t3-highlights` | Nitro, C++ core | #684: a `linux/` TurboModule over the same lexer until #152 and #153 |
+| `t3-highlights` | Nitro, C++ core | #684: a `linux/` TurboModule over the same lexer until #153 |
 | `t3-review-diff` | iOS, Android | #685: `nativeReviewDiffSurface.linux.ts` draws the same rows, props and events with React Native views |
 | `t3-terminal` | iOS, Android | #640 |
 | `t3-voice-transcription` | iOS, Android | left out with voice input |
@@ -296,11 +296,10 @@ other seven are Expo local modules, linked by directory rather than declared as 
 | `t3-subscription-widget` | Android | left out with widgets |
 | `t3-web-socket` | iOS | React Native's WebSocket (#79) |
 
-T3 Code's `src/lib/highlights.ts` imports `react-native-nitro-modules` at the top, and 0.37.2 throws when it loads on
-Linux (`TurboModuleRegistry.getEnforcing('NitroModules')`). It is the package's only importer in the app, so the
+T3 Code's `src/lib/highlights.ts` is the app's only importer of `react-native-nitro-modules`. Until Linux can
+autolink the highlights hybrid library (#153), the
 desktop profile resolves the package to `test-bundles/t3code-desktop-profile/react-native-nitro-modules.ts` (#767):
 `hasHybridObject` and `createHybridObject` answer through `TurboModuleRegistry`, which reaches the `linux/`
 TurboModule when it is registered, as `test-bundles/t3-highlights.js` does. `rnl_window` registers none, so code blocks
 take T3 Code's own plain-text branch. `react-native-nitro-modules.spec.ts`, beside the stand-in, holds it to that
-contract, and the `t3-highlights-fallback` e2e checks both lookups' answers in `rnl_window`. Nitro on Linux (#152,
-#153) is the real fix.
+contract, and the `t3-highlights-fallback` e2e checks both lookups' answers in `rnl_window`.

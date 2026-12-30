@@ -484,6 +484,7 @@ jobs:
             04593f281d706615907e8df114288daa5145c4f5360c4743356dd460e979d23a)
           t3_native_controls="$GITHUB_WORKSPACE/packages/test-harness/modules/t3-native-controls"
           op_sqlite="$GITHUB_WORKSPACE/packages/test-harness/node_modules/@op-engineering/op-sqlite"
+          nitro="$GITHUB_WORKSPACE/packages/test-harness/node_modules/react-native-nitro-modules"
           revision=$(node --input-type=module -e 'import { T3CODE_REVISION } from "./scripts/e2e/t3code.ts"; console.log(T3CODE_REVISION)')
           t3code="$GITHUB_WORKSPACE/build/t3code/checkout"
           git init -q "$t3code"
@@ -516,6 +517,7 @@ jobs:
               "cxxModuleHeaderName": "CppSmokeImpl"}}},
             "@op-engineering/op-sqlite": {"root": "$op_sqlite", "platforms": {}},
             "react-native-document-scanner-plugin": {"root": "$GITHUB_WORKSPACE/packages/test-harness/node_modules/react-native-document-scanner-plugin", "platforms": {}},
+            "react-native-nitro-modules": {"root": "$nitro", "platforms": {}},
             "react-native-safe-area-context": $safe_area_context, "react-native-svg": $svg,
             "react-native-screens": $screens, "t3-native-controls": {
             "root": "$t3_native_controls", "platforms": {"android": null, "ios": null, "linux": {

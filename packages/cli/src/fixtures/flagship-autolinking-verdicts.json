@@ -29,9 +29,13 @@
     "packageName": "react-native-gesture-handler"
   },
   {
-    "kind": "no-native-code",
-    "message": "react-native-nitro-modules: no native code for Linux; nothing to link",
-    "packageName": "react-native-nitro-modules"
+    "kind": "linked",
+    "message": "react-native-nitro-modules: Linux C++ core root set to /flagship/node_modules/react-native-nitro-modules",
+    "moduleHeaderName": null,
+    "moduleName": null,
+    "packageName": "react-native-nitro-modules",
+    "root": "/flagship/node_modules/react-native-nitro-modules",
+    "rule": "nitro"
   },
   {
     "kind": "no-native-code",

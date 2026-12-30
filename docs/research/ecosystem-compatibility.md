@@ -145,6 +145,14 @@ bundled mobile asset databases, dylib paths, remote sync and extension engines a
 Effect 4.2.1 omits an empty `encryptionKey` before it reaches op-sqlite, so callers cannot request encryption with an
 empty key.
 
+### Current Nitro verification (#152)
+
+The [reload scenario](../../packages/test-harness/e2e/nitro-reload.json) allocates a native buffer before and after a
+host reload. Linux compiles the linked package's unmodified 0.37.2 `cpp/core` and supplies thread names, logging and
+the UI dispatcher. Core always builds Worklets, whose frame thread owns the UI queue. As on iOS and Android,
+`runSync` throws. Async jobs need a frame to run, and a job that keeps reposting itself prevents the drain from
+finishing. Nitro's shared caches lack locks, so concurrent JS and UI runtime access can race.
+
 ### The shape of the flagship's problem
 
 - **30 direct dependencies ship native code. 19 of them are Expo modules**, 20 counting `expo-modules-core`,
@@ -397,7 +405,7 @@ report needs it.
 
 ### 4.1 Discovery
 
-Without an explicit Linux descriptor or opt-out, op-sqlite is compiled into core from its package root.
+Without an explicit Linux descriptor or opt-out, Linux builds op-sqlite and Nitro from their package roots.
 
 The community CLI's `config` command is the single source of truth on both shipping platforms, and our
 `platforms.linux` registration already lands in the same JSON [V, `docs/research/codegen-and-oot-platform-tooling.md`

@@ -24,6 +24,7 @@ const FAILURE_EXIT_STATUS = 1;
 const HARNESS_LIBRARIES = [
   "@op-engineering/op-sqlite",
   "react-native-document-scanner-plugin",
+  "react-native-nitro-modules",
   "react-native-safe-area-context",
   "react-native-svg",
 ];
@@ -33,7 +34,7 @@ const harnessRoot = path.join(repositoryRoot, "packages", "test-harness");
 
 const dependencyConfigOf = async (libraryRoot: string): Promise<DependencyConfig> => {
   const configPath = path.join(libraryRoot, "react-native.config.js");
-  if (!existsSync(configPath)) {
+  if (path.basename(libraryRoot) === "react-native-nitro-modules" || existsSync(configPath) === false) {
     return { platforms: {}, root: libraryRoot };
   }
   const module: unknown = await import(pathToFileURL(configPath).href);

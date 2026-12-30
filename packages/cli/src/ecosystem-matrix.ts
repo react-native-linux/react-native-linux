@@ -25,11 +25,12 @@ const imageTest = "packages/expo/e2e/image-imports.json";
 const scanTest = "packages/test-harness/e2e/document-scanner.json";
 const expoDesktopServicesTest = "packages/expo/e2e/expo-desktop-services.json";
 const expoRouterTest = "packages/test-harness/e2e/expo-router.json";
+const nitroTest = "packages/test-harness/e2e/nitro-reload.json";
 const opSQLiteTest = "packages/test-harness/e2e/op-sqlite-reload.json";
 
 const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "^1.49.0", issue: 167, packageName: "lucide-react-native", state: "in progress" },
-  { flagshipVersion: "^0.37.1", issue: 152, packageName: "react-native-nitro-modules", state: "blocked" },
+  { flagshipVersion: "0.37.2", packageName: "react-native-nitro-modules", state: "works", test: nitroTest },
   { flagshipVersion: "^12.3.1", issue: 170, packageName: "react-native-share", state: "in progress" },
   { flagshipVersion: "^5.1.3", issue: 144, packageName: "reanimated-color-picker", state: "blocked" },
   { flagshipVersion: "~3.2.1", issue: 168, packageName: "react-native-gesture-handler", state: "in progress" },
@@ -80,7 +81,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "58.0.22", issue: 155, packageName: "expo-modules-jsi", state: "blocked" },
   { flagshipVersion: "0.29.0", issue: 155, packageName: "expo-modules-macros", state: "blocked" },
   { flagshipVersion: "58.0.1", issue: 155, packageName: "expo-updates-interface", state: "blocked" },
-  { flagshipVersion: "0.37.2", issue: 152, packageName: "nitro-core", state: "blocked" },
+  { flagshipVersion: "0.37.2", packageName: "nitro-core", state: "works", test: nitroTest },
   { flagshipVersion: "^3.44.0", issue: 167, packageName: "@tabler/icons-react-native", state: "in progress" },
   { flagshipVersion: "~58.0.13", issue: 269, packageName: "expo-file-system", state: "blocked" },
   {

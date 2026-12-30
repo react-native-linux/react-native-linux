@@ -47,7 +47,7 @@ type AutolinkingVerdict =
       readonly moduleHeaderName: null;
       readonly moduleName: null;
       readonly root: string;
-      readonly rule: "op-sqlite";
+      readonly rule: "nitro" | "op-sqlite";
     } & VerdictMessage)
   | ({
       readonly compiled: readonly string[];

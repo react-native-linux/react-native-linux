@@ -199,7 +199,7 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
     return documentScanner;
   }
 
-  if (dependency.name === "@op-engineering/op-sqlite") {
+  if (dependency.name === "@op-engineering/op-sqlite" || dependency.name === "react-native-nitro-modules") {
     return {
       kind: "linked",
       message: `${dependency.name}: Linux C++ core root set to ${dependency.root}`,
@@ -207,7 +207,7 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
       moduleName: null,
       packageName: dependency.name,
       root: dependency.root,
-      rule: "op-sqlite",
+      rule: dependency.name === "react-native-nitro-modules" ? "nitro" : "op-sqlite",
     };
   }
 
