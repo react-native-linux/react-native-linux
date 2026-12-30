@@ -29,7 +29,7 @@ private:
     const std::thread::id frameThread_{std::this_thread::get_id()};
 };
 
-/** Core always builds Worklets. The frame thread binds its scheduler, which Nitro queries from any thread. */
+/** Core always builds Worklets. The frame thread unbinds its scheduler only after concurrent Nitro posts finish. */
 void bindNitroUIScheduler(std::weak_ptr<LinuxUIScheduler> scheduler);
 
 } // namespace react_native_linux

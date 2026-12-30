@@ -29,9 +29,10 @@
 #include "WorkletsModule.h"
 
 #ifdef RNL_ENABLE_NITRO
-#include "CallInvokerDispatcher.hpp"
-#include "InstallNitro.hpp"
 #include "LinuxUIScheduler.h"
+
+#include <NitroModules/CallInvokerDispatcher.hpp>
+#include <NitroModules/InstallNitro.hpp>
 #endif
 
 #ifdef RNL_ENABLE_OP_SQLITE
@@ -1409,6 +1410,9 @@ TurboModuleRegistry::TurboModuleRegistry(
 }
 
 TurboModuleRegistry::~TurboModuleRegistry() noexcept {
+#ifdef RNL_ENABLE_NITRO
+    bindNitroUIScheduler({});
+#endif
 #ifdef RNL_ENABLE_OP_SQLITE
     opSQLiteModule_->invalidate();
 #endif

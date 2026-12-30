@@ -1,6 +1,9 @@
 #include "LinuxUIScheduler.h"
-#include "ThreadUtils.hpp"
 
+#include <NitroModules/NitroLogger.hpp>
+#include <NitroModules/ThreadUtils.hpp>
+#include <array>
+#include <iostream>
 #include <mutex>
 #include <pthread.h>
 #include <stdexcept>
@@ -12,11 +15,6 @@ constexpr size_t kThreadNameSize = 16;
 std::mutex schedulerMutex;
 std::weak_ptr<react_native_linux::LinuxUIScheduler> currentScheduler;
 
-auto uiScheduler() {
-    const std::lock_guard lock(schedulerMutex);
-    return currentScheduler.lock();
-}
-
 } // namespace
 
 void react_native_linux::bindNitroUIScheduler(std::weak_ptr<LinuxUIScheduler> scheduler) {
@@ -25,6 +23,14 @@ void react_native_linux::bindNitroUIScheduler(std::weak_ptr<LinuxUIScheduler> sc
 }
 
 namespace margelo::nitro {
+
+void Logger::nativeLog([[maybe_unused]] LogLevel level, [[maybe_unused]] const char* tag,
+                       [[maybe_unused]] const std::string& message) {
+#ifdef NITRO_DEBUG
+    constexpr std::array levels{"Debug", "Info", "Warning", "Error"};
+    std::cerr << std::string("[nitro:") + levels.at(static_cast<size_t>(level)) + "] " + tag + ": " + message + '\n';
+#endif
+}
 
 std::string ThreadUtils::getThreadName() {
     char name[kThreadNameSize]{};
@@ -37,7 +43,8 @@ void ThreadUtils::setThreadName(const std::string& name) {
 }
 
 bool ThreadUtils::isUIThread() {
-    const auto scheduler = uiScheduler();
+    const std::lock_guard lock(schedulerMutex);
+    const auto scheduler = currentScheduler.lock();
     return scheduler && scheduler->queryIsOnUIThread();
 }
 
@@ -48,7 +55,8 @@ std::shared_ptr<Dispatcher> ThreadUtils::createUIThreadDispatcher() {
         }
 
         void runAsync(std::function<void()>&& job) override {
-            if (const auto scheduler = uiScheduler()) {
+            const std::lock_guard lock(schedulerMutex);
+            if (const auto scheduler = currentScheduler.lock()) {
                 scheduler->worklets::UIScheduler::scheduleOnUI(std::move(job));
             }
         }
