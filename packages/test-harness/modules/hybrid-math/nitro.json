@@ -1,0 +1,7 @@
+{
+  "cxxNamespace": ["math"],
+  "autolinking": {
+    "Math": { "all": { "language": "c++", "implementationClassName": "HybridMath" } },
+    "Camera": { "android": { "language": "kotlin", "implementationClassName": "HybridCamera" } }
+  }
+}

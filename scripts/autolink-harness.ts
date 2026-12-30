@@ -55,6 +55,9 @@ const autolinkHarness = async (outputDirectory: string): Promise<number> => {
       return [name, await dependencyConfigOf(libraryRoot)] as const;
     }),
   );
+
+  entries.push(["hybrid-math", { platforms: {}, root: path.join(harnessRoot, "modules", "hybrid-math") }]);
+
   const config = { dependencies: Object.fromEntries(entries), root: harnessRoot };
 
   mkdirSync(outputDirectory, { recursive: true });
