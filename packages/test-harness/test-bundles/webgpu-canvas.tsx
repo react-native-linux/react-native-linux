@@ -218,6 +218,7 @@ const WebGPUCanvasScene = (): React.JSX.Element => {
       await expectUnsupported(device, context);
       const pipeline = prepare(device, context, opaque);
       assertClientSize(context, 0, 0);
+      context.present();
       setOpaqueStage("compact");
       await afterMount();
       assertClientSize(context, 120, 80);
@@ -292,7 +293,7 @@ const styles = StyleSheet.create({
   translucentFrame: { left: 20 },
   opaqueFrame: { left: 220, opacity: 0.6 },
   canvas: { flex: 1 },
-  oversized: { height: 1, width: 2 ** 31 },
+  oversized: { flex: 1, width: 2 ** 31 },
   compact: { height: 80, width: 120 },
   zero: { height: 0, width: 0 },
   hidden: { display: "none" },
