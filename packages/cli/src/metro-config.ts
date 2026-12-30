@@ -1,7 +1,7 @@
 import { coreDirectory, resolveLinuxPackageOverlayForResolvedFile } from "./package-overlays.ts";
 import { packageAliases, resolveLinuxPackageAlias } from "./package-aliases.ts";
-import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { resolveTextInputModule, textInputPath } from "./metro-text-input.ts";
+import type { VirtualResolution } from "./metro-text-input.ts";
 import path from "node:path";
 
 const reactNativeModulePrefix = "react-native/";
@@ -17,10 +17,7 @@ const coreLinuxNativeComponentDirectory = path.join(coreLinuxUtilitiesDirectory,
 const linuxOnlyOverlayIndex: Readonly<Record<string, string>> = {
   "Libraries/Components/TextInput/LinuxTextInputNativeComponent": path.join(
     coreLinuxUtilitiesDirectory,
-    "..",
-    "Components",
-    "TextInput",
-    "LinuxTextInputNativeComponent.linux.ts",
+    "../Components/TextInput/LinuxTextInputNativeComponent.linux.ts",
   ),
 };
 
@@ -120,34 +117,6 @@ const reactNativePackageSegment = `${path.sep}react-native${path.sep}`;
 const nodeModulesSegment = `${path.sep}node_modules${path.sep}`;
 const screensPackageSegment = `${nodeModulesSegment}react-native-screens${path.sep}`;
 const sourceFileExtensionPattern = /\.(?:js|jsx|ts|tsx)$/u;
-const textInputPath = /[/\\]react-native[/\\]Libraries[/\\]Components[/\\]TextInput[/\\]TextInput(?:State)?\.js$/u;
-
-type VirtualResolution = { readonly source: string; readonly type: "virtualModule"; readonly virtualPath: string };
-
-const resolveTextInputModule = (filePath: string, context: object): VirtualResolution => {
-  // Metro 0.87.3 introduced virtual modules and this resolver context property.
-  if (!("unstable_resolveExportsFromPackageRoot" in context)) {
-    throw new Error("Start the app via the React Native Linux command, which requires Metro 0.87.3 or later.");
-  }
-
-  const source = readFileSync(filePath, "utf8");
-  const platformBranches = source.split("Platform.OS === 'android')");
-  const androidHost = "require('./AndroidTextInputNativeComponent').default";
-  const linuxHost = "require('react-native/Libraries/Components/TextInput/LinuxTextInputNativeComponent').default";
-  const fileName = path.basename(filePath);
-  const expectedPlatformChecks = 2;
-  const expectedHosts = fileName === "TextInputState.js" ? 0 : 1;
-  if (
-    platformBranches.length - 1 !== expectedPlatformChecks ||
-    source.split(androidHost).length - 1 !== expectedHosts
-  ) {
-    const { version }: { readonly version: string } = createRequire(filePath)("../../../package.json");
-    throw new Error(`Unexpected ${fileName} source in React Native ${version} (Linux supports 0.88.1 and 0.88.2).`);
-  }
-
-  const transformed = platformBranches.join("Platform.OS === 'linux')").replace(androidHost, linuxHost);
-  return { source: transformed, type: "virtualModule", virtualPath: filePath.replace(/\.js$/u, ".linux.js") };
-};
 
 /**
  * #22: React Native's own modules reach an overridden file relatively — `Libraries/Utilities/Platform.js` is

@@ -4,11 +4,10 @@ import {
   linuxUpstreamVariantIndex,
   resolveLinuxOverlayForResolvedFile,
 } from "./metro-config.ts";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { existsSync } from "node:fs";
 import { linuxPackageOverlayIndex } from "./package-overlays.ts";
 import path from "node:path";
-import { tmpdir } from "node:os";
 
 const upstreamFile = (subpath: string): string =>
   path.join("/app", "node_modules", "react-native", "Libraries", ...subpath.split("/"));
@@ -122,73 +121,6 @@ describe("createLinuxResolveRequest", () => {
     [null],
   ])("returns %j unchanged when there is nothing to substitute", (resolution) => {
     expect(resolveWith(resolution, "./View").result).toBe(resolution);
-  });
-});
-
-const textInputSource = (platform: string, host: string): string => `
-if (Platform.OS === '${platform}') { ${host} }
-if (Platform.OS === '${platform}') { require('./AndroidTextInputNativeComponent').Commands; }
-const autoComplete = Platform.OS === 'android' ? androidValues : iosValues;
-`;
-
-const stockTextInputHost = "require('./AndroidTextInputNativeComponent').default";
-const linuxTextInputHost =
-  "require('react-native/Libraries/Components/TextInput/LinuxTextInputNativeComponent').default";
-
-const writeTextInputModule = (fileName: string, source: string): string => {
-  const projectRoot = mkdtempSync(path.join(tmpdir(), "rnl-text-input-resolver-"));
-  onTestFinished(() => rmSync(projectRoot, { recursive: true, force: true }));
-  const reactNative = path.join(projectRoot, "node_modules", "react-native");
-  const filePath = path.join(reactNative, "Libraries", "Components", "TextInput", fileName);
-  mkdirSync(path.dirname(filePath), { recursive: true });
-  writeFileSync(path.join(reactNative, "package.json"), '{"version":"0.88.2"}');
-  writeFileSync(filePath, source);
-  return filePath;
-};
-
-describe("createLinuxResolveRequest for React Native TextInput", () => {
-  const resolve = createLinuxResolveRequest(() => false);
-  const context = (filePath: string) => ({
-    resolveRequest: () => ({ filePath, type: "sourceFile" }),
-    unstable_resolveExportsFromPackageRoot: false,
-  });
-
-  it.each([
-    ["TextInput", stockTextInputHost, linuxTextInputHost],
-    ["TextInputState", "", ""],
-  ])("adapts %s for Linux before Metro transforms it", (name, stockHost, linuxHost) => {
-    const filePath = writeTextInputModule(`${name}.js`, textInputSource("android", stockHost));
-    expect(resolve(context(filePath), `./${name}`, "linux")).toStrictEqual({
-      source: textInputSource("linux", linuxHost),
-      type: "virtualModule",
-      virtualPath: path.join(path.dirname(filePath), `${name}.linux.js`),
-    });
-  });
-
-  it.each([
-    ["TextInput.js", textInputSource("ios", stockTextInputHost)],
-    ["TextInput.js", textInputSource("android", "")],
-    ["TextInputState.js", textInputSource("android", stockTextInputHost)],
-  ])("reports unsupported source in %s", (fileName, source) => {
-    const filePath = writeTextInputModule(fileName, source);
-    expect(() => resolve(context(filePath), "./TextInput", "linux")).toThrow(
-      `Unexpected ${fileName} source in React Native 0.88.2 (Linux supports 0.88.1 and 0.88.2).`,
-    );
-  });
-
-  it.each([
-    [upstreamFile("Components/TextInput/TextInput.js"), "android"],
-    ["/app/node_modules/other/Libraries/Components/TextInput/TextInput.js", "linux"],
-  ])("leaves %s alone on %s", (filePath, platform) => {
-    expect(resolve(context(filePath), "./TextInput", platform)).toStrictEqual({ filePath, type: "sourceFile" });
-  });
-
-  it("reports the minimum Metro version when the virtual module context is unavailable", () => {
-    const filePath = upstreamFile("Components/TextInput/TextInput.js");
-    const olderContext = { resolveRequest: context(filePath).resolveRequest };
-    expect(() => resolve(olderContext, "./TextInput", "linux")).toThrow(
-      "Start the app via the React Native Linux command, which requires Metro 0.87.3 or later.",
-    );
   });
 });
 
