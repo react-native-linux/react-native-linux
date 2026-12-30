@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { checkLibraryCoverage } from "./check.ts";
+import { checkLibraryCoverage, pendingContracts } from "./check.ts";
 import path from "node:path";
 import { tmpdir } from "node:os";
 
@@ -61,16 +61,7 @@ const fixtureEntries = [
   implemented("NativeFixture", "method.read", "event.onChange"),
 ];
 const fixtureInventory = { [LIBRARY]: contract(fixtureEntries) };
-const pendingRows = [
-  "expo-crypto",
-  "expo-device",
-  "expo-font",
-  "expo-notifications",
-  "expo-secure-store",
-  "expo-sharing",
-  "gt-react-native",
-  "react-native-safe-area-context",
-].map((packageName) => ({ packageName, state: "works" }));
+const pendingRows = [...pendingContracts].map((packageName) => ({ packageName, state: "works" }));
 const problems = (inventory: unknown): string =>
   checkLibraryCoverage(repositoryRoot, inventory, pendingRows).problems.join("\n");
 
@@ -95,6 +86,15 @@ describe("library coverage", () => {
     expect(problems(fixtureInventory)).toContain(`missing classifications for ${member}`);
   });
 
+  it("discovers specs at the package root when jsSrcsDir is empty", () => {
+    writePackage(
+      LIBRARY,
+      "package.json",
+      JSON.stringify({ codegenConfig: { ...CODEGEN_CONFIG, jsSrcsDir: "" }, version: VERSION }),
+    );
+    writePackage(LIBRARY, "NativeRoot.ts", moduleSpec("read(): string;"));
+    expect(problems({ [LIBRARY]: contract([]) })).toContain("NativeFixture.method.read");
+  });
   it("reports exact stale and missing names in one failure", () => {
     write(PROOF, "unrelated");
     writePackage(LIBRARY, "src/FixtureViewNativeComponent.ts", interactiveComponentSpec("enabled?: boolean;"));
@@ -130,16 +130,12 @@ describe("library prerequisites", () => {
   it("rejects missing evidence and proof paths outside the test sources", () => {
     rmSync(path.join(repositoryRoot, PROOF));
     expect(problems(fixtureInventory)).toContain(PROOF);
+    write(PROOF, PROOF_CONTENTS);
     write("unrelated.ts", PROOF_CONTENTS);
     symlinkSync("unrelated.ts", path.join(repositoryRoot, "wrong-target.spec.ts"));
     write("../external.spec.ts", PROOF_CONTENTS);
     symlinkSync("../external.spec.ts", path.join(repositoryRoot, "outside.spec.ts"));
-    for (const test of [
-      "unrelated.ts",
-      "wrong-target.spec.ts",
-      "outside.spec.ts",
-      path.join(repositoryRoot, "unrelated.ts"),
-    ]) {
+    for (const test of ["unrelated.ts", "wrong-target.spec.ts", "outside.spec.ts", path.join(repositoryRoot, PROOF)]) {
       const inventory = { [LIBRARY]: contract(fixtureEntries.map((entry) => ({ ...entry, test }))) };
       expect(problems(inventory)).toContain(`${test}: expected a repository test path`);
     }
@@ -164,9 +160,11 @@ describe("library inventory validation", () => {
     implemented("FixtureView", ""),
     { ...implemented("FixtureView", "component"), owners: [] },
     { ...implemented("FixtureView"), members: null },
-    { ...implemented("FixtureView", "component"), test: "" },
-    { ...implemented("FixtureView", "component"), state: "unknown" },
-    { ...implemented("FixtureView", "component"), state: "deviating" },
+    { ...implemented("FixtureView", "component"), issue: "#3", test: "" },
+    { ...implemented("FixtureView", "component"), issue: "#3", state: "unknown" },
+    { ...implemented("FixtureView", "component"), issue: "#3", state: "deviating" },
+    { ...implemented("FixtureView", "component"), issue: "#3", reason: " ", state: "deviating" },
+    { ...implemented("FixtureView", "component"), reason: "Window size is fixed", state: "deviating" },
     { ...implemented("FixtureView", "component"), issue: "#0", reason: "Window size is fixed", state: "deviating" },
     { ...implemented("FixtureView", "component"), issue: 1, state: "not-implemented" },
   ])("rejects an invalid classification or missing proof %j", (entry) => {
@@ -256,8 +254,9 @@ const writeSqliteFixture = (types: string): void => {
     "src/functions.ts",
     "NativeModules.Other.ignore(); NativeModules.OPSQLite[binding](); NativeModules.OPSQLite.install();",
   );
-  writePackage(SQLITE, "src/index.ts", "NativeModules.OPSQLite?.setup();");
+  writePackage(SQLITE, "src/nested/foo.tsx", "NativeModules?.OPSQLite?.setup();");
   writePackage(SQLITE, "src/extra.web.ts", "NativeModules.OPSQLite.webOnly();");
+  writePackage(SQLITE, "src/nested/foo.web.tsx", "NativeModules.OPSQLite.webOnly();");
   write(PROOF, PROOF_CONTENTS + " setup");
 };
 
