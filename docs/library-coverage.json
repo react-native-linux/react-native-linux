@@ -1073,6 +1073,8 @@
       {
         "owners": ["UnistylesRuntime"],
         "members": [
+          "method.createHybridNavigationBar",
+          "method.createHybridStatusBar",
           "method.getBreakpoint",
           "method.getBreakpoints",
           "method.getColorScheme",
@@ -1086,9 +1088,11 @@
           "method.getPixelRatio",
           "method.getRtl",
           "method.getScreen",
+          "method.getTheme",
           "method.getThemeName",
           "method.setAdaptiveThemes",
-          "method.setTheme"
+          "method.setTheme",
+          "method.updateTheme"
         ],
         "state": "implemented",
         "test": "packages/core/tests/hermes/UnistylesTest.cpp"
@@ -1113,6 +1117,26 @@
         "issue": "#162"
       },
       {
+        "owners": ["UnistylesShadowRegistry"],
+        "members": ["method.getScopedTheme", "method.setScopedTheme"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/UnistylesTest.cpp"
+      },
+      {
+        "owners": ["UnistylesShadowRegistry"],
+        "members": [
+          "method.flush",
+          "method.link",
+          "method.refreshReactNodes",
+          "method.suspend",
+          "method.takeCommittedInstanceHandles",
+          "method.unlink",
+          "method.verify"
+        ],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/UnistylesStressTest.cpp"
+      },
+      {
         "owners": ["UnistylesStatusBar"],
         "members": ["method.setHiddenNative"],
         "state": "not-implemented",
@@ -1120,7 +1144,13 @@
       },
       {
         "owners": ["UnistylesStyleSheet"],
-        "members": ["method.addChangeListener", "method.getHairlineWidth"],
+        "members": [
+          "method.addChangeListener",
+          "method.configure",
+          "method.create",
+          "method.getHairlineWidth",
+          "method.init"
+        ],
         "state": "implemented",
         "test": "packages/core/tests/hermes/UnistylesTest.cpp"
       }

@@ -142,6 +142,19 @@ const readNitroMembers = (directory: string): string[] =>
       return methods.map((method) => `${owner}.method.${method}`);
     });
 
+const readRawNitroMembers = (directory: string): string[] =>
+  readdirSync(directory)
+    .filter((file) => file.endsWith(".h"))
+    .flatMap((file) => {
+      const source = readFileSync(path.join(directory, file), "utf8");
+      const [, owner] = /\bpublic\s+Hybrid(?<owner>\w+)Spec\b/u.exec(source) ?? [];
+      const calls = source.matchAll(/\bregisterRawHybridMethod\s*\(\s*(?:"(?<method>\w+)"\s*,)?/gu);
+      return Array.from(calls, ([, method]) => {
+        assert.ok(owner && method, `${file}: unsupported raw Nitro registration`);
+        return `${owner}.method.${method}`;
+      });
+    });
+
 const declaredNames = (repositoryRoot: string, packageName: string, version: string): Set<string> => {
   const expo = packageName.startsWith("expo-");
   const packageRoot = path.join(
@@ -161,6 +174,7 @@ const declaredNames = (repositoryRoot: string, packageName: string, version: str
   }
   if (packageName === "react-native-unistyles") {
     members.push(...readNitroMembers(path.join(packageRoot, "nitrogen/generated/shared/c++")));
+    members.push(...readRawNitroMembers(path.join(packageRoot, "cxx/hybridObjects")));
   }
   return new Set(members);
 };
