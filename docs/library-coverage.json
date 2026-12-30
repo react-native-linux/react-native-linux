@@ -114,6 +114,85 @@
       }
     ]
   },
+  "expo-haptics": {
+    "version": "58.0.7",
+    "entries": [
+      {
+        "owners": ["expo-haptics"],
+        "members": [
+          "export.AndroidHaptics",
+          "export.ImpactFeedbackStyle",
+          "export.NotificationFeedbackType",
+          "export.performAndroidHapticsAsync"
+        ],
+        "state": "implemented",
+        "test": "packages/expo/test-bundles/expo-desktop-services.tsx"
+      },
+      {
+        "owners": ["expo-haptics"],
+        "members": ["export.impactAsync", "export.notificationAsync", "export.selectionAsync"],
+        "state": "deviating",
+        "reason": "Feedback resolves without physical vibration.",
+        "issue": "#156"
+      }
+    ]
+  },
+  "expo-screen-capture": {
+    "version": "58.0.6",
+    "entries": [
+      {
+        "owners": ["expo-screen-capture"],
+        "members": ["export.isAvailableAsync"],
+        "state": "implemented",
+        "test": "packages/expo/test-bundles/expo-desktop-services.tsx"
+      },
+      {
+        "owners": ["expo-screen-capture"],
+        "members": [
+          "export.preventScreenCaptureAsync",
+          "export.allowScreenCaptureAsync",
+          "export.enableAppSwitcherProtectionAsync",
+          "export.disableAppSwitcherProtectionAsync",
+          "export.usePreventScreenCapture"
+        ],
+        "state": "not-implemented",
+        "issue": "#156"
+      },
+      {
+        "owners": ["expo-screen-capture"],
+        "members": [
+          "export.addScreenshotListener",
+          "export.removeScreenshotListener",
+          "export.useScreenshotListener",
+          "export.getPermissionsAsync",
+          "export.requestPermissionsAsync",
+          "export.usePermissions",
+          "export.PermissionStatus"
+        ],
+        "state": "deviating",
+        "reason": "Wayland provides no screenshot notification or capture protection. Subscriptions are inert and permission is denied. The permission hook is untested.",
+        "issue": "#156"
+      }
+    ]
+  },
+  "expo-store-review": {
+    "version": "58.0.2",
+    "entries": [
+      {
+        "owners": ["expo-store-review"],
+        "members": ["export.hasAction", "export.isAvailableAsync", "export.storeUrl"],
+        "state": "implemented",
+        "test": "packages/expo/test-bundles/expo-desktop-services.tsx"
+      },
+      {
+        "owners": ["expo-store-review"],
+        "members": ["export.requestReview"],
+        "state": "deviating",
+        "reason": "The upstream call warns without opening a store on Linux.",
+        "issue": "#156"
+      }
+    ]
+  },
   "react-native-svg": {
     "version": "15.16.1",
     "entries": [
