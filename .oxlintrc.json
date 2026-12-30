@@ -103,6 +103,12 @@
       }
     },
     {
+      "files": ["scripts/library-coverage/check.ts"],
+      "rules": {
+        "import/no-relative-parent-imports": "off"
+      }
+    },
+    {
       "files": ["scripts/t3code-fixture.ts"],
       "rules": {
         "import/max-dependencies": "off"

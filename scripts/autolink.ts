@@ -17,15 +17,12 @@ import {
   syncGeneratedTree,
   writeFileIfChanged,
 } from "@react-native-linux/cli/autolinking-cmake.ts";
-import { FlowParser } from "@react-native/codegen/lib/parsers/flow/parser.js";
-import { TypeScriptParser } from "@react-native/codegen/lib/parsers/typescript/parser.js";
-import { collectSpecFilePaths } from "./codegen-core/generate-core-artifacts.ts";
+import { readSpecModules } from "./codegen-core/read-spec-modules.ts";
 import { generate } from "@react-native/codegen/lib/generators/RNCodegen.js";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 type ReactNativeConfig = ReturnType<typeof parseReactNativeConfig>;
-type SpecModules = ReturnType<FlowParser["parseFile"]>["modules"];
 
 interface AutolinkingRun {
   readonly applicationConfigPath: string;
@@ -37,8 +34,6 @@ interface AutolinkingRun {
 const COMMAND_ARGUMENTS_START = 2;
 const NO_COMPONENTS = 0;
 const sourceFilePattern = /\.(?:c|cc|cpp|cxx|h|hpp|m|mm)$/u;
-const flowParser = new FlowParser();
-const typeScriptParser = new TypeScriptParser();
 
 const readFileOrNull = (filePath: string): string | null =>
   existsSync(filePath) ? readFileSync(filePath, "utf8") : null;
@@ -60,28 +55,7 @@ const importApplicationConfig = async (applicationConfigPath: string): Promise<u
   return typeof module === "object" && module !== null && "default" in module ? module.default : null;
 };
 
-/** Upstream codegen's discovery: every spec under the library's `jsSrcsDir`, its subdirectories included. */
-const readSpecModules = (specDirectory: string): SpecModules => {
-  const modules: SpecModules = {};
-  const specPaths = collectSpecFilePaths(specDirectory, {
-    listDirectory: (directoryPath) =>
-      readdirSync(directoryPath, { withFileTypes: true }).map((entry) => ({
-        isDirectory: entry.isDirectory(),
-        name: entry.name,
-      })),
-    readFile: (filePath) => readFileSync(filePath, "utf8"),
-  });
-
-  for (const specPath of specPaths) {
-    const parser = specPath.endsWith(".js") ? flowParser : typeScriptParser;
-
-    Object.assign(modules, parser.parseFile(specPath).modules);
-  }
-
-  return modules;
-};
-
-type Schema = SpecModules[string];
+type Schema = ReturnType<typeof readSpecModules>[string];
 
 const generatedComponentDescriptors = (schemas: readonly Schema[]): readonly string[] =>
   schemas.flatMap((schema) =>
