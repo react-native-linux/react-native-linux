@@ -1,8 +1,8 @@
 /**
  * Suuudokuuu's native dependency ledger (#87). Each M4 change updates its row in the same PR.
- * `flagshipVersion` comes from `packages/app/package.json` (2.18.1) at vitalyiegorov/suuudokuuu@17357d6d9188;
- * `react-native-unistyles` comes from 2.51.1 at 763186a4d. Omit pure JavaScript, web-only and build-time packages.
- * A wrapper over a native library is blocked on its issue. Research: docs/research/ecosystem-compatibility.md §1.
+ * `flagshipVersion` comes from `apps/game-app/package.json` (2.55.0) at vitalyiegorov/suuudokuuu@0784f99a5c94.
+ * Omit pure JavaScript, web-only and build-time packages. A wrapper over a native library is blocked on its issue.
+ * Research: docs/research/ecosystem-compatibility.md §1.
  *
  * The second flagship, T3 Code (#634), adds every package with native code that `apps/mobile` reaches, direct or
  * transitive, read from `pnpm-lock.yaml` of https://github.com/pingdotgg/t3code at commit `238678951ac4`. A row only
@@ -30,46 +30,45 @@ const nitroTest = "packages/test-harness/e2e/nitro-reload.json";
 const unistylesTest = "packages/test-harness/e2e/unistyles-dark.json";
 
 const ecosystemMatrix: readonly EcosystemRow[] = [
-  { flagshipVersion: "^1.49.0", issue: 167, packageName: "lucide-react-native", state: "in progress" },
-  { flagshipVersion: "^0.37.1", packageName: "react-native-nitro-modules", state: "works", test: nitroTest },
-  { flagshipVersion: "^12.3.1", packageName: "react-native-share", state: "works", test: shareTest },
-  { flagshipVersion: "^5.1.3", issue: 144, packageName: "reanimated-color-picker", state: "blocked" },
-  { flagshipVersion: "~3.2.1", issue: 168, packageName: "react-native-gesture-handler", state: "in progress" },
-  { flagshipVersion: "~4.28.0", issue: 166, packageName: "react-native-screens", state: "in progress" },
+  { flagshipVersion: "1.95.0", issue: 167, packageName: "lucide-react-native", state: "in progress" },
+  { flagshipVersion: "0.37.2", packageName: "react-native-nitro-modules", state: "works", test: nitroTest },
+  { flagshipVersion: "12.3.1", packageName: "react-native-share", state: "works", test: shareTest },
+  { flagshipVersion: "5.3.0", issue: 144, packageName: "reanimated-color-picker", state: "blocked" },
+  { flagshipVersion: "~3.3.0", issue: 168, packageName: "react-native-gesture-handler", state: "in progress" },
+  { flagshipVersion: "~4.30.1", issue: 166, packageName: "react-native-screens", state: "in progress" },
   {
-    flagshipVersion: "~5.9.1",
+    flagshipVersion: "~5.11.1",
     packageName: "react-native-safe-area-context",
     state: "works",
     test: "packages/test-harness/e2e/screen-chrome-resized.json",
   },
-  { flagshipVersion: "~58.0.2", issue: 155, packageName: "expo", state: "blocked" },
-  { flagshipVersion: "~58.0.3", packageName: "expo-blur", state: "shimmed", test: "packages/expo/e2e/expo-blur.json" },
-  { flagshipVersion: "~58.0.9", issue: 156, packageName: "expo-constants", state: "in progress" },
-  { flagshipVersion: "~58.0.10", issue: 155, packageName: "expo-dev-client", state: "blocked" },
-  { flagshipVersion: "~58.0.5", packageName: "expo-font", state: "works", test: "packages/expo/e2e/expo-font.json" },
-  { flagshipVersion: "~58.0.3", issue: 156, packageName: "expo-glass-effect", state: "blocked" },
+  { flagshipVersion: "~58.0.23", issue: 155, packageName: "expo", state: "blocked" },
+  { flagshipVersion: "~58.0.4", packageName: "expo-blur", state: "shimmed", test: "packages/expo/e2e/expo-blur.json" },
+  { flagshipVersion: "~58.0.15", issue: 156, packageName: "expo-constants", state: "in progress" },
+  { flagshipVersion: "~58.0.18", issue: 155, packageName: "expo-dev-client", state: "blocked" },
+  { flagshipVersion: "~58.0.11", packageName: "expo-font", state: "works", test: "packages/expo/e2e/expo-font.json" },
+  { flagshipVersion: "~58.0.5", issue: 156, packageName: "expo-glass-effect", state: "blocked" },
   { flagshipVersion: "~58.0.7", packageName: "expo-haptics", state: "shimmed", test: expoDesktopServicesTest },
-  { flagshipVersion: "~58.0.3", issue: 165, packageName: "expo-linear-gradient", state: "blocked" },
-  { flagshipVersion: "~58.0.10", issue: 156, packageName: "expo-linking", state: "in progress" },
+  { flagshipVersion: "~58.0.16", issue: 156, packageName: "expo-linking", state: "in progress" },
   {
-    flagshipVersion: "~58.0.3",
+    flagshipVersion: "~58.0.4",
     packageName: "expo-localization",
     state: "works",
     test: "packages/expo/e2e/expo-localization.json",
   },
-  { flagshipVersion: "~58.0.12", packageName: "expo-router", state: "shimmed", test: expoRouterTest },
+  { flagshipVersion: "~58.0.30", packageName: "expo-router", state: "shimmed", test: expoRouterTest },
   { flagshipVersion: "~58.0.6", packageName: "expo-screen-capture", state: "shimmed", test: expoDesktopServicesTest },
   {
-    flagshipVersion: "~58.0.13",
+    flagshipVersion: "~58.0.22",
     packageName: "expo-sharing",
     state: "works",
     test: "packages/expo/e2e/expo-sharing.json",
   },
-  { flagshipVersion: "~58.0.4", issue: 156, packageName: "expo-splash-screen", state: "blocked" },
-  { flagshipVersion: "~58.0.8", issue: 163, packageName: "expo-sqlite", state: "in progress" },
-  { flagshipVersion: "~58.0.3", issue: 156, packageName: "expo-status-bar", state: "blocked" },
+  { flagshipVersion: "~58.0.13", issue: 156, packageName: "expo-splash-screen", state: "blocked" },
+  { flagshipVersion: "~58.0.15", issue: 163, packageName: "expo-sqlite", state: "in progress" },
+  { flagshipVersion: "~58.0.4", issue: 156, packageName: "expo-status-bar", state: "blocked" },
   { flagshipVersion: "~58.0.2", packageName: "expo-store-review", state: "shimmed", test: expoDesktopServicesTest },
-  { flagshipVersion: "~58.0.5", issue: 156, packageName: "expo-system-ui", state: "blocked" },
+  { flagshipVersion: "~58.0.7", issue: 156, packageName: "expo-system-ui", state: "blocked" },
   { flagshipVersion: "58.0.2", issue: 155, packageName: "@expo/dom-webview", state: "blocked" },
   { flagshipVersion: "58.0.15", issue: 155, packageName: "@expo/log-box", state: "blocked" },
   { flagshipVersion: "~58.0.20", issue: 155, packageName: "expo-asset", state: "blocked" },
@@ -257,7 +256,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
     substitute: "the app's shared PdfPreview over react-native-webview (#272); only PdfPreview.android.tsx imports it",
   },
   {
-    flagshipVersion: "~58.0.13",
+    flagshipVersion: "~58.0.21",
     issue: 360,
     packageName: "expo-updates",
     state: "declined",
@@ -278,20 +277,18 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
     substitute: "left out with expo-updates, its only dependent",
   },
   {
-    flagshipVersion: "~58.0.11",
+    flagshipVersion: "58.0.27",
     issue: 87,
     packageName: "@expo/ui",
     state: "declined",
-    substitute:
-      "core components: Suuudokuuu's own bottom sheet, and a core-component variant of each T3 Code view on it",
+    substitute: "a core-component variant of each T3 Code view on it",
   },
   { flagshipVersion: "18.2.5", packageName: "@op-engineering/op-sqlite", state: "works", test: opSQLiteTest },
-  { flagshipVersion: "4.0.0", packageName: "@effect/sql-sqlite-react-native", state: "works", test: opSQLiteTest },
+  { flagshipVersion: "4.2.1", packageName: "@effect/sql-sqlite-react-native", state: "works", test: opSQLiteTest },
   { flagshipVersion: "0.3.2", issue: 164, packageName: "@react-native-masked-view/masked-view", state: "blocked" },
-  { flagshipVersion: "2.13.1", issue: 169, packageName: "@shopify/react-native-skia", state: "blocked" },
   { flagshipVersion: "2.0.4", packageName: "react-native-document-scanner-plugin", state: "shimmed", test: scanTest },
-  { flagshipVersion: "4.7.0", issue: 144, packageName: "react-native-reanimated", state: "blocked" },
-  { flagshipVersion: "15.15.5", issue: 167, packageName: "react-native-svg", state: "in progress" },
+  { flagshipVersion: "4.7.2", issue: 144, packageName: "react-native-reanimated", state: "blocked" },
+  { flagshipVersion: "15.16.0", issue: 167, packageName: "react-native-svg", state: "in progress" },
   { flagshipVersion: "3.8.1", packageName: "react-native-unistyles", state: "works", test: unistylesTest },
   { flagshipVersion: "0.13.0", issue: 135, packageName: "react-native-worklets", state: "blocked" },
 ];

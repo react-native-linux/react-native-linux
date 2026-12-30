@@ -32,6 +32,7 @@ interface StartupTiming {
 
 /** The trace of a running window so far, and whether the window has closed it. */
 interface StartupWatch {
+  readonly buttonName?: string;
   readonly isClosed: () => boolean;
   readonly read: () => string;
 }
@@ -71,9 +72,9 @@ const flattenAccessibilityNodes = (nodes: unknown): readonly AccessibilityNode[]
  * T3 Code's "New thread" button, which only its main screen's empty workspace shows, LogBox never does, and which
  * names itself through the text inside it.
  */
-const isMainScreenButton = (node: AccessibilityNode): boolean =>
+const isMainScreenButton = (node: AccessibilityNode, buttonName: string): boolean =>
   node["role"] === "button" &&
-  [node, ...flattenAccessibilityNodes(node["children"])].some(({ name }) => name === MAIN_SCREEN_BUTTON_NAME);
+  [node, ...flattenAccessibilityNodes(node["children"])].some(({ name }) => name === buttonName);
 
 const readAccessibilityNodes = async (trace: string): Promise<readonly AccessibilityNode[] | null> => {
   const socketPath = findAutomationSocketPath(trace);
@@ -116,7 +117,11 @@ const waitForMainScreen = async (
     const elapsedMs = now() - launchedAt;
 
     runningMainMs ??= findRunningMainMs(watch.read(), elapsedMs);
-    mainScreenMs = nodes.some((node) => isMainScreenButton(node)) && elapsedMs < timeoutMs ? elapsedMs : null;
+    mainScreenMs =
+      nodes.some((node) => isMainScreenButton(node, watch.buttonName ?? MAIN_SCREEN_BUTTON_NAME)) &&
+      elapsedMs < timeoutMs
+        ? elapsedMs
+        : null;
     await sleep(mainScreenMs === null ? pollIntervalMs : settleMs);
   }
 

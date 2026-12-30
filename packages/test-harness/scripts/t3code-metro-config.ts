@@ -30,11 +30,15 @@ const desktopProfile: Readonly<Record<string, string>> = {
 };
 
 /** This platform's resolver chain ahead of the application's own resolver, uniwind's in T3 Code. */
-const createResolveRequest = (mobileRoot: string, appResolveRequest: ResolveRequest | null): ResolveRequest => {
+const createResolveRequest = (
+  mobileRoot: string,
+  appResolveRequest: ResolveRequest | null,
+  profile: typeof desktopProfile | null,
+): ResolveRequest => {
   const linux = linuxResolverConfig(mobileRoot);
 
   return (context, moduleName, platform) => {
-    const profileFile = platform === linuxPlatform ? (desktopProfile[moduleName] ?? null) : null;
+    const profileFile = platform === linuxPlatform ? (profile?.[moduleName] ?? null) : null;
 
     if (profileFile !== null) {
       return { filePath: profileFile, type: "sourceFile" };
@@ -58,7 +62,11 @@ const createResolveRequest = (mobileRoot: string, appResolveRequest: ResolveRequ
  * the `react-native` export condition, which Expo's config grants per platform and without which a package such as
  * uniwind resolves its web build.
  */
-const withLinuxLayer = (appConfig: MetroConfig, mobileRoot: string): MetroConfig => ({
+const withLinuxLayer = (
+  appConfig: MetroConfig,
+  mobileRoot: string,
+  profile: typeof desktopProfile | null = desktopProfile,
+): MetroConfig => ({
   ...appConfig,
   // Off /tmp, as the harness app's own config keeps it.
   cacheStores: [new FileStore({ root: path.join(repositoryRoot, "build", "metro-cache") })],
@@ -66,14 +74,14 @@ const withLinuxLayer = (appConfig: MetroConfig, mobileRoot: string): MetroConfig
     ...appConfig.resolver,
     nodeModulesPaths: [path.join(mobileRoot, "node_modules"), ...appConfig.resolver.nodeModulesPaths],
     platforms: [...new Set([...appConfig.resolver.platforms, linuxPlatform])],
-    resolveRequest: createResolveRequest(mobileRoot, appConfig.resolver.resolveRequest ?? null),
+    resolveRequest: createResolveRequest(mobileRoot, appConfig.resolver.resolveRequest ?? null, profile),
     unstable_allowVirtualModules: true,
     unstable_conditionsByPlatform: { ...appConfig.resolver.unstable_conditionsByPlatform, linux: ["react-native"] },
   },
   watchFolders: [
     ...appConfig.watchFolders,
     path.join(repositoryRoot, "packages", "core"),
-    profileDirectory,
+    ...(profile === null ? [] : [profileDirectory]),
     metroRuntimeDirectory,
   ],
 });
