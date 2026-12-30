@@ -1,0 +1,15 @@
+{
+  "name": "screen-chrome-blur-scrolled",
+  "bundle": "screen-chrome-blur.tsx",
+  "ready": "screen-chrome-blur: dark false reduced false",
+  "frames": 600,
+  "harnessAutolinking": true,
+  "windowFlags": ["--no-decorations"],
+  "steps": ["move 640 360", "wheel down 30", "sleep 1500"],
+  "expect": ["screen-chrome-blur: dark false reduced false"],
+  "reject": ["Unable to get the view config", "has no native component registered"],
+  "screenshot": {
+    "golden": "screen-chrome-blur-scrolled.png",
+    "maxDifferentPixels": 1
+  }
+}

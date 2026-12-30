@@ -212,6 +212,7 @@ void expectResetTo(const SceneNode& node, const SceneNode& reference) {
     EXPECT_EQ(node.layoutMetrics, reference.layoutMetrics);
     EXPECT_EQ(node.backgroundColor, reference.backgroundColor);
     EXPECT_FLOAT_EQ(node.backdropSigma, reference.backdropSigma);
+    EXPECT_EQ(node.backdropRamp, reference.backdropRamp);
     EXPECT_EQ(node.backgroundImage.size(), reference.backgroundImage.size());
     EXPECT_EQ(node.shadows.size(), reference.shadows.size());
     EXPECT_EQ(node.borderMetrics, reference.borderMetrics);
@@ -251,6 +252,7 @@ const std::vector<std::string>& comparedSceneNodeFields() {
                                                  "layoutMetrics",
                                                  "backgroundColor",
                                                  "backdropSigma",
+                                                 "backdropRamp",
                                                  "backgroundImage",
                                                  "shadows",
                                                  "borderMetrics",
@@ -341,6 +343,7 @@ namespace {
 TEST(SceneNodeResetTest, RewritingATagWithABareViewLeavesNothingOfThePreviousComponentBehind) {
     auto backdrop = std::make_shared<react_native_linux::BackdropProps>();
     backdrop->backdropSigma = 8;
+    backdrop->backdropRamp = react_native_linux::BackdropRamp{.isBottom = true};
 
     const std::vector<std::pair<const char*, ShadowView>> previousOccupants{
         {"View", decoratedView()},

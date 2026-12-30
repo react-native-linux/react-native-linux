@@ -6,6 +6,7 @@
 #include "ModalHostComponent.h"
 #include "ReactHost.h"
 #include "ReanimatedModule.h"
+#include "ScreenChrome.h"
 #include "SerializedSchedulerDelegate.h"
 #include "SwitchComponent.h"
 #include "TextInputComponent.h"
@@ -123,6 +124,7 @@ facebook::react::ComponentRegistryFactory createComponentRegistryFactory(
     add(facebook::react::concreteComponentDescriptorProvider<SwitchComponentDescriptor>());
     add(facebook::react::concreteComponentDescriptorProvider<ModalHostComponentDescriptor>());
     add(facebook::react::concreteComponentDescriptorProvider<facebook::react::ExpoBlurComponentDescriptor>());
+    add(facebook::react::concreteComponentDescriptorProvider<facebook::react::ScreenChromeComponentDescriptor>());
 
     for (const facebook::react::ComponentDescriptorProvider& provider : autolinkedComponentDescriptorProviders()) {
         add(provider);

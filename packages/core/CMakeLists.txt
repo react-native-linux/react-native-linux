@@ -1079,7 +1079,8 @@ endif()
 # ---------------------------------------------------------------------------
 
 if(TARGET rnl_skia)
-    add_library(rnl_scene_painter STATIC src/ColorStops.cpp src/GradientShader.cpp src/ScenePainter.cpp src/SvgPainter.cpp)
+    add_library(rnl_scene_painter STATIC src/ColorStops.cpp src/GradientShader.cpp src/ProgressiveBlur.cpp src/ScenePainter.cpp
+                src/SvgPainter.cpp)
     target_compile_options(rnl_scene_painter PRIVATE -Wall -Wextra)
     target_include_directories(rnl_scene_painter PUBLIC src)
     target_link_libraries(rnl_scene_painter PUBLIC rnl_react_core rnl_skia)

@@ -561,6 +561,7 @@ void rejectNonFiniteValues(SceneNode& node, std::vector<RejectedNonFiniteProp>& 
 void readPaintProps(SceneNode& node, const facebook::react::ShadowView& shadowView) {
     const auto* backdrop = dynamic_cast<const BackdropProps*>(shadowView.props.get());
     node.backdropSigma = backdrop ? backdrop->backdropSigma : 0;
+    node.backdropRamp = backdrop ? backdrop->backdropRamp : std::nullopt;
     const std::shared_ptr<const facebook::react::ViewProps> viewProps =
         std::dynamic_pointer_cast<const facebook::react::ViewProps>(shadowView.props);
 
@@ -1163,6 +1164,7 @@ SceneVisit visitNode(const SceneNode& node, const ScenePaintState& state, bool i
                            .borderColorsArgb = toArgbEdges(node.borderMetrics.borderColors, opacity),
                            .shadows = resolveShadowOpacity(node.shadows, opacity),
                            .backdropSigma = opacity > 0 ? node.backdropSigma : 0,
+                           .backdropRamp = node.backdropRamp,
                            .backgroundColorArgb =
                                node.backgroundColor.has_value() ? toArgb(node.backgroundColor.value(), opacity) : 0,
                            .backgroundImage = node.backgroundImage,
@@ -2104,9 +2106,13 @@ void RetainedScene::appendPrimitives(SceneSnapshot& primitives, facebook::react:
 
     // Inner layers were attached while the children were appended, so this one goes in front: outermost first.
     if (isOpacityLayer && primitives.size() > firstPrimitive) {
-        std::vector<float>& opens = primitives[firstPrimitive].opensLayers;
+        ScenePrimitive& opener = primitives[firstPrimitive];
 
-        opens.insert(opens.begin(), node.opacity);
+        opener.opensLayers.insert(opener.opensLayers.begin(), node.opacity);
+        if (std::ranges::any_of(primitives.begin() + static_cast<std::ptrdiff_t>(firstPrimitive), primitives.end(),
+                                [](const ScenePrimitive& primitive) { return primitive.backdropSigma > 0; })) {
+            opener.backdropLayers += 1;
+        }
         primitives.back().closesLayers += 1;
     }
 }

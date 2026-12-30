@@ -38,6 +38,9 @@ inline constexpr char kMountingManagerContextKey[] = "react_native_linux::IMount
  * a React commit, so the two hooks never both write one tree. Reduced motion reads false until the platform
  * source of #143 exists.
  *
+ * Event worklets (`useAnimatedScrollHandler` and friends) see every Fabric event through a `Scheduler` event listener,
+ * as they do on Apple and Android.
+ *
  * Threading contract: `installTurboModule` and `invalidate` run on the JavaScript thread. The proxy's frame work,
  * and every member of the platform contract, run on the frame thread, which is worklets' UI thread (ADR-0003).
  * `installTurboModule` installs the UI runtime's bindings under one hold of that runtime's lock. Each JSI call takes

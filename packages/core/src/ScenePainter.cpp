@@ -3,6 +3,7 @@
 #include "ActivityIndicatorContent.h"
 #include "GradientShader.h"
 #include "ImageContent.h"
+#include "ProgressiveBlur.h"
 #include "SvgPainter.h"
 #include "SwitchContent.h"
 #include "TextGeometry.h"
@@ -28,6 +29,7 @@
 #include "include/core/SkScalar.h"
 #include "include/core/SkShader.h"
 #include "include/core/SkTileMode.h"
+#include "include/effects/SkBlenders.h"
 #include "include/effects/SkColorMatrix.h"
 #include "include/effects/SkDashPathEffect.h"
 #include "include/effects/SkImageFilters.h"
@@ -694,19 +696,27 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, Paragraph
     const float sigma = primitive.backdropSigma;
     if (sigma > 0) {
         const SkAutoCanvasRestore restore(&canvas, true);
-        SkColorMatrix saturation;
-        saturation.setSaturation(1.8F);
-        auto saturated = SkImageFilters::ColorFilter(SkColorFilters::Matrix(saturation), nullptr);
-        const auto inverse = canvas.getLocalToDeviceAs3x3().invert();
-        if (content.top() > 0 && inverse && inverse->isScaleTranslate()) {
-            saturated =
-                SkImageFilters::Crop(inverse->mapRect(SkRect::Make(content)), SkTileMode::kClamp, std::move(saturated));
+        const auto& ramp = primitive.backdropRamp;
+        sk_sp<SkImageFilter> filter;
+        if (!ramp) {
+            SkColorMatrix saturation;
+            saturation.setSaturation(1.8F);
+            filter = SkImageFilters::ColorFilter(SkColorFilters::Matrix(saturation), nullptr);
         }
-        const auto blur = SkImageFilters::Blur(sigma, sigma, SkTileMode::kClamp, std::move(saturated));
-        SkPaint replace;
-        replace.setBlendMode(SkBlendMode::kSrc);
+        const auto inverse = canvas.getLocalToDeviceAs3x3().invert();
+        if ((ramp || content.top() > 0) && inverse && inverse->isScaleTranslate()) {
+            filter =
+                SkImageFilters::Crop(inverse->mapRect(SkRect::Make(content)), SkTileMode::kClamp, std::move(filter));
+        }
+        SkPaint composite;
+        if (ramp) {
+            filter = makeProgressiveBlur(sigma, *ramp, toSkRect(primitive.frame), std::move(filter));
+        } else {
+            filter = SkImageFilters::Blur(sigma, sigma, SkTileMode::kClamp, std::move(filter));
+            composite.setBlendMode(SkBlendMode::kSrc);
+        }
         canvas.clipRRect(outer, true);
-        canvas.saveLayer(SkCanvas::SaveLayerRec(nullptr, &replace, blur.get(), 0));
+        canvas.saveLayer(SkCanvas::SaveLayerRec(nullptr, &composite, filter.get(), 0));
         canvas.drawColor(primitive.backgroundColorArgb);
     } else if (SkColorGetA(primitive.backgroundColorArgb) != 0) {
         SkPaint paint;
@@ -806,8 +816,15 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
 
     for (const ScenePrimitive& primitive : scene) {
         // #105: a translucent subtree is one layer, composited once at its alpha, as React Native does.
-        for (const float layerOpacity : primitive.opensLayers) {
-            canvas.saveLayerAlphaf(nullptr, layerOpacity);
+        for (size_t layer = 0; layer < primitive.opensLayers.size(); ++layer) {
+            const float opacity = primitive.opensLayers[layer];
+            if (layer >= primitive.backdropLayers) {
+                canvas.saveLayerAlphaf(nullptr, opacity);
+                continue;
+            }
+            SkPaint crossfade;
+            crossfade.setBlender(SkBlenders::Arithmetic(0, opacity, 1 - opacity, 0, false));
+            canvas.saveLayer(SkCanvas::SaveLayerRec(nullptr, &crossfade, SkCanvas::kInitWithPrevious_SaveLayerFlag));
         }
 
         {

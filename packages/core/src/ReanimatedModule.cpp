@@ -51,9 +51,18 @@ bool LinuxReanimatedModule::installProxy(facebook::jsi::Runtime& runtime) {
                                                                  jsInvoker_, platform, false);
     // Fabric first and the UI runtime's bindings last, so no worklet can reach the proxy before it has a UIManager.
     // The bindings go in under one hold of the UI runtime's lock, so a frame running worklets sees all or none.
-    proxy_->initializeFabric(dynamic_cast<facebook::react::Scheduler&>(*uiManager.getDelegate()).getUIManager());
+    auto& scheduler = dynamic_cast<facebook::react::Scheduler&>(*uiManager.getDelegate());
+    proxy_->initializeFabric(scheduler.getUIManager());
     uiRuntime->runSync([this, &platform](facebook::jsi::Runtime& /*uiJavaScriptRuntime*/) { proxy_->init(platform); });
     reanimated::RNRuntimeDecorator::decorate(runtime, worklets::getJSIRuntimeFromWorkletRuntime(uiRuntime), proxy_);
+    // Event worklets run inline on the UI runtime, so an event dispatched off the frame thread is left to JavaScript.
+    scheduler.addEventListener(std::make_shared<const facebook::react::EventListener>(
+        [weakProxy = std::weak_ptr(proxy_), uiScheduler = worklets_->uiScheduler(),
+         now = platform.getAnimationTimestamp](const facebook::react::RawEvent& event) {
+            const auto proxy = weakProxy.lock();
+
+            return proxy != nullptr && uiScheduler->queryIsOnUIThread() && proxy->handleRawEvent(event, now());
+        }));
 
     return true;
 }

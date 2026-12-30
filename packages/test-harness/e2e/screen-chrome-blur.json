@@ -1,0 +1,15 @@
+{
+  "name": "screen-chrome-blur",
+  "bundle": "screen-chrome-blur.tsx",
+  "ready": "screen-chrome-blur: dark false reduced false",
+  "frames": 600,
+  "harnessAutolinking": true,
+  "windowFlags": ["--no-decorations"],
+  "steps": ["sleep 500", "click 640 660", "sleep 500"],
+  "expect": ["screen-chrome-blur: dark false reduced false", "screen-chrome-blur: pressed row 9"],
+  "reject": ["Unable to get the view config", "has no native component registered"],
+  "screenshot": {
+    "golden": "screen-chrome-blur.png",
+    "maxDifferentPixels": 1
+  }
+}

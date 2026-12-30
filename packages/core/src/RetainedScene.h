@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AnimatedPropAllowlist.h"
+#include "BackdropProps.h"
 #include "ScrollPhysics.h"
 
 #include <cstddef>
@@ -342,6 +343,7 @@ struct ScenePrimitive {
     facebook::react::RectangleEdges<uint32_t> borderColorsArgb;
     std::vector<SceneShadow> shadows;
     float backdropSigma{};
+    std::optional<BackdropRamp> backdropRamp;
     uint32_t backgroundColorArgb{};
 
     /**
@@ -384,6 +386,12 @@ struct ScenePrimitive {
      * so overlapping descendants do not blend against each other the way per-primitive alpha makes them.
      */
     std::vector<float> opensLayers;
+
+    /**
+     * How many of the outermost of those layers hold a backdrop. Such a layer starts as a copy of what is under
+     * it, so the blur inside can read that.
+     */
+    uint32_t backdropLayers{0};
 
     /** How many of those layers end after this primitive, the last one their subtrees paint. */
     uint32_t closesLayers{0};
@@ -540,6 +548,7 @@ struct SceneNode {
     facebook::react::LayoutMetrics layoutMetrics{};
     std::optional<facebook::react::SharedColor> backgroundColor;
     float backdropSigma{};
+    std::optional<BackdropRamp> backdropRamp;
     std::vector<facebook::react::BackgroundImage> backgroundImage;
     std::vector<SceneShadow> shadows;
     facebook::react::BorderMetrics borderMetrics{};

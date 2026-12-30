@@ -1,10 +1,15 @@
 import { installExpoGlobalPolyfill } from "expo-modules-core/src/polyfill/dangerous-internal";
 
 installExpoGlobalPolyfill();
-globalThis.expo.getViewConfig = (moduleName, viewName): ReturnType<typeof globalThis.expo.getViewConfig> =>
-  moduleName === "ExpoBlur" && viewName === "ExpoBlurView"
-    ? { directEventTypes: {}, validAttributes: { intensity: true, tint: true } }
-    : null;
+const viewAttributes = new Map<string, Record<string, boolean>>([
+  ["ExpoBlur/ExpoBlurView", { intensity: true, tint: true }],
+  ["ScreenChrome", { plateau: true, position: true, radius: true }],
+]);
+globalThis.expo.getViewConfig = (moduleName, viewName): ReturnType<typeof globalThis.expo.getViewConfig> => {
+  const validAttributes = viewAttributes.get(typeof viewName === "string" ? `${moduleName}/${viewName}` : moduleName);
+
+  return validAttributes ? { directEventTypes: {}, validAttributes } : null;
+};
 
 const ignoreFeedback = (): Promise<void> => Promise.resolve();
 const permission = { canAskAgain: false, expires: "never", granted: false, status: "denied" };

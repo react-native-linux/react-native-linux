@@ -4,6 +4,7 @@
 #include "RecordingEventDispatcher.h"
 #include "RetainedScene.h"
 #include "SceneTestSupport.h"
+#include "ScreenChrome.h"
 #include "TextInputComponent.h"
 
 #include <cstdint>
@@ -834,6 +835,52 @@ TEST(RetainedSceneDamageTest, ExpoBlurClampsIntensityAndFallsBackToDefaultTint) 
     const facebook::react::ExpoBlurProps fallback(propsContext, {}, invalid);
     EXPECT_EQ(fallback.backdropSigma, 0);
     EXPECT_EQ(fallback.backgroundColor, facebook::react::colorFromRGBA(255, 255, 255, 0));
+}
+
+TEST(RetainedSceneDamageTest, ScreenChromeReadsItsRampAndClampsWhatItCannotDraw) {
+    using react_native_linux::BackdropRamp;
+    facebook::react::RawPropsParser parser;
+    parser.prepare<facebook::react::ScreenChromeProps>();
+    facebook::react::ContextContainer context;
+    const facebook::react::PropsParserContext propsContext{kSurfaceTag, context};
+    facebook::react::RawProps empty{folly::dynamic::object()};
+    empty.parse(parser);
+    const facebook::react::ScreenChromeProps defaults(propsContext, {}, empty);
+    EXPECT_EQ(defaults.backdropSigma, 18);
+    EXPECT_EQ(defaults.backdropRamp, BackdropRamp{});
+
+    facebook::react::RawProps high{folly::dynamic::object("position", "bottom")("radius", 500)("plateau", 2)};
+    high.parse(parser);
+    const facebook::react::ScreenChromeProps bottom(propsContext, {}, high);
+    EXPECT_EQ(bottom.backdropSigma, 200);
+    EXPECT_EQ(bottom.backdropRamp, (BackdropRamp{.isBottom = true, .plateau = 1}));
+
+    facebook::react::RawProps invalid{folly::dynamic::object("radius", std::numeric_limits<double>::quiet_NaN())(
+        "plateau", std::numeric_limits<double>::quiet_NaN())};
+    invalid.parse(parser);
+    const facebook::react::ScreenChromeProps kept(propsContext, bottom, invalid);
+    EXPECT_EQ(kept.backdropSigma, 0);
+    EXPECT_EQ(kept.backdropRamp, (BackdropRamp{.isBottom = true}));
+}
+
+TEST(RetainedSceneDamageTest, OnlyOpacityLayersThatHoldABackdropAreCounted) {
+    RetainedScene scene;
+    const Rect frame = makeRect(0, 0, 80, 40);
+    const auto translucent = std::make_shared<ViewProps>();
+    translucent->opacity = 0.5;
+    translucent->backgroundColor = blue();
+    auto blur = std::make_shared<react_native_linux::BackdropProps>();
+    blur->backdropSigma = 8;
+    blur->backdropRamp = react_native_linux::BackdropRamp{.isBottom = true};
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 200, .height = 200});
+    addChild(scene, kSurfaceTag, makeStyledView(2, frame, translucent));
+    addChild(scene, 2, makeStyledView(4, frame, blur));
+    addChild(scene, 2, makeStyledView(3, frame, translucent));
+    const auto snapshot = scene.snapshot();
+    ASSERT_EQ(snapshot.size(), 3U);
+    EXPECT_EQ(snapshot[0].backdropLayers, 1U);
+    EXPECT_EQ(snapshot[1].backdropLayers, 0U);
+    EXPECT_EQ(snapshot[2].backdropRamp, blur->backdropRamp);
 }
 
 TEST(RetainedSceneDamageTest, BackdropAlonePaintsAndDamagesItsFrameUntilRemoved) {
