@@ -86,11 +86,13 @@ by hand. Give every entry one classification.
 | Classification | What to record |
 | --- | --- |
 | `implemented` | A test that demonstrates the behavior |
-| `deviating` | The observed difference and its reason |
+| `deviating` | The difference and its reason, plus a tracking issue if untested |
 | `not-implemented` | The issue that tracks the gap |
 
-[#912](https://github.com/react-native-linux/react-native-linux/issues/912) tracks deriving these lists and
-making unclassified entries fail validation. It starts with SVG's codegen components and op-sqlite's JSI API.
+Grouped inventory entries apply every listed member to every listed owner. Run `bun run library-coverage:check`
+to compare the [inventory](../library-coverage.json) with Codegen props, events, commands, native methods
+and native events, plus op-sqlite's named JSI types and direct calls.
+The check misses signature-only changes, undeclared or dynamic bindings, and behavioral changes.
 
 ## Proof
 
