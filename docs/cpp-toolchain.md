@@ -1356,6 +1356,7 @@ both come from the installed files at configure time, a bump cannot leave a stal
 reads `package.json` again at test time, so a bump without a reconfigure fails there instead of in worklets' own
 runtime version check. `0.13` compiles its networking (`Networking/`) unconditionally and installs it only on a
 worklet runtime in Bundle Mode, with a platform `NetworkingBackend`. Linux supplies no worker networking backend.
+A worker starts with the default settings, but calling `fetch` throws `ReferenceError: Property 'fetch' doesn't exist`.
 
 **Frame scheduling.** `patches/react-native-worklets@0.13.1.patch`, applied by Bun's
 `patchedDependencies`, makes the UI runtime's frame loop demand-driven (#671). Stock `nativeFlushQueue` requests the
@@ -1418,7 +1419,7 @@ that thread, and it is compiled into `rnl_worklets`, which `rnl_react_core` now 
   a fresh host and bundle.
 - Drop the Metro 0.87.4 patch when cold builds can hash generated `.worklets` files after the initial crawl.
   Drop the Worklets import forwarding hunk when the pin includes
-  [upstream #11995](https://github.com/software-mansion/react-native-reanimated/pull/11995) for Babel 7.29.16+.
+  [upstream #11995](https://github.com/software-mansion/react-native-reanimated/pull/11995) for `@babel/traverse` 7.29.16+.
 - The spec's three methods are registered by hand instead of from a generated `NativeWorkletsModuleCxxSpec`.
   Generating library specs is the autolinking driver's job, which is #137. The worklets Babel plugin and Metro
   resolution are #137 as well, so the `runOnUI`/`runOnJS` end-to-end test lands there.
