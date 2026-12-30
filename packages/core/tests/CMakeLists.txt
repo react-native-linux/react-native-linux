@@ -178,6 +178,7 @@ add_executable(rnl_core_tests
     LinuxMountingManagerPendingDamageTest.cpp
     ModalFocusTest.cpp
     ModalOverlayTest.cpp
+    MountOrderTest.cpp
     MountingRegistryConformanceTest.cpp
     MountTreeTextTest.cpp
     NestedTextFragmentTest.cpp
