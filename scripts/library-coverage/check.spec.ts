@@ -4,7 +4,6 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import path from "node:path";
 import { tmpdir } from "node:os";
 
-
 const LIBRARY = "fixture-native";
 const VERSION = "1.0.0";
 const PROOF = "proof.spec.ts";
