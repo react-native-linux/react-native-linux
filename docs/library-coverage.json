@@ -24,6 +24,13 @@
       },
       {
         "owners": ["_InternalDB"],
+        "members": ["method.closeAsync", "method.transaction"],
+        "state": "deviating",
+        "reason": "Upstream implements these methods in its public JavaScript database wrapper. The raw JSI object exposes them on no platform.",
+        "issue": "#582"
+      },
+      {
+        "owners": ["_InternalDB"],
         "members": ["method.loadExtension"],
         "state": "deviating",
         "reason": "The Linux build exposes the method and rejects extension loading.",
@@ -44,13 +51,7 @@
       },
       {
         "owners": ["_InternalDB"],
-        "members": [
-          "method.closeAsync",
-          "method.getReservedBytes",
-          "method.setReservedBytes",
-          "method.sync",
-          "method.transaction"
-        ],
+        "members": ["method.getReservedBytes", "method.setReservedBytes", "method.sync"],
         "state": "not-implemented",
         "issue": "#582"
       },
@@ -118,7 +119,14 @@
     "entries": [
       {
         "owners": ["RNSVGCircle"],
-        "members": ["prop.fillOpacity", "prop.r"],
+        "members": ["prop.r"],
+        "state": "deviating",
+        "reason": "Supports numbers, px and percentages. Other units, including em, resolve to zero.",
+        "issue": "#874"
+      },
+      {
+        "owners": ["RNSVGCircle"],
+        "members": ["prop.fillOpacity"],
         "state": "implemented",
         "test": "packages/core/test-bundles/svg-shapes.js"
       },
@@ -148,7 +156,7 @@
         ],
         "members": ["prop.name"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": [
@@ -176,7 +184,7 @@
         ],
         "members": ["prop.pointerEvents"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": [
@@ -211,7 +219,7 @@
           "prop.responsible"
         ],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": [
@@ -235,27 +243,28 @@
         ],
         "members": ["prop.filter", "prop.vectorEffect"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGCircle", "RNSVGEllipse"],
         "members": ["prop.cx", "prop.cy"],
-        "state": "implemented",
-        "test": "packages/core/test-bundles/svg-shapes.js"
+        "state": "deviating",
+        "reason": "Supports numbers, px and percentages. Other units, including em, resolve to zero.",
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
         "members": ["prop.fill", "prop.stroke"],
         "state": "deviating",
         "reason": "Solid colors, none and currentColor work. Paint references, context-fill and context-stroke yield no paint.",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
         "members": ["prop.strokeDasharray"],
         "state": "deviating",
-        "reason": "The native adapter supports arrays normalized by the public SVG components and ignores scalar values accepted by the native spec.",
-        "issue": "#167"
+        "reason": "Supports arrays of numbers, px and percentages. Other units resolve to zero and the native adapter ignores scalar values.",
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
@@ -263,6 +272,13 @@
         "state": "deviating",
         "reason": "untested",
         "issue": "#167"
+      },
+      {
+        "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
+        "members": ["prop.strokeWidth"],
+        "state": "deviating",
+        "reason": "Supports numbers, px and percentages. Other units, including em, resolve to zero.",
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGGroup", "RNSVGLine", "RNSVGPath", "RNSVGRect"],
@@ -312,7 +328,7 @@
       },
       {
         "owners": ["RNSVGCircle", "RNSVGEllipse", "RNSVGRect"],
-        "members": ["prop.strokeLinecap", "prop.strokeWidth"],
+        "members": ["prop.strokeLinecap"],
         "state": "deviating",
         "reason": "untested",
         "issue": "#167"
@@ -345,7 +361,7 @@
         ],
         "members": ["component"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": [
@@ -366,7 +382,7 @@
         ],
         "members": ["prop.display", "prop.matrix", "prop.opacity"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": [
@@ -383,7 +399,7 @@
         ],
         "members": ["prop.font", "prop.fontSize", "prop.fontWeight"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": [
@@ -402,7 +418,7 @@
         ],
         "members": ["prop.color"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": [
@@ -433,7 +449,7 @@
           "prop.strokeWidth"
         ],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": [
@@ -448,7 +464,7 @@
         ],
         "members": ["event.onSvgLayout"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGEllipse"],
@@ -459,14 +475,15 @@
       {
         "owners": ["RNSVGEllipse", "RNSVGRect"],
         "members": ["prop.rx", "prop.ry"],
-        "state": "implemented",
-        "test": "packages/core/test-bundles/svg-shapes.js"
+        "state": "deviating",
+        "reason": "Supports numbers, px and percentages. Other units, including em, resolve to zero.",
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGFeBlend"],
         "members": ["prop.mode"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": [
@@ -480,7 +497,7 @@
         ],
         "members": ["prop.result"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": [
@@ -503,7 +520,7 @@
         ],
         "members": ["prop.x", "prop.y"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": [
@@ -523,71 +540,65 @@
         ],
         "members": ["prop.height", "prop.width"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGFeBlend", "RNSVGFeColorMatrix", "RNSVGFeComposite", "RNSVGFeGaussianBlur", "RNSVGFeOffset"],
         "members": ["prop.in1"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGFeBlend", "RNSVGFeComposite"],
         "members": ["prop.in2"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGFeColorMatrix"],
         "members": ["prop.type", "prop.values"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGFeComposite"],
         "members": ["prop.k1", "prop.k2", "prop.k3", "prop.k4", "prop.operator1"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGFeFlood"],
         "members": ["prop.floodColor", "prop.floodOpacity"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGFeGaussianBlur"],
         "members": ["prop.edgeMode", "prop.stdDeviationX", "prop.stdDeviationY"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGFeMerge"],
         "members": ["prop.nodes"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGFeOffset", "RNSVGTSpan", "RNSVGText", "RNSVGTextPath"],
         "members": ["prop.dx", "prop.dy"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGFilter"],
         "members": ["prop.filterUnits", "prop.primitiveUnits"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGGroup", "RNSVGLine"],
         "members": ["prop.strokeLinecap"],
-        "state": "implemented",
-        "test": "packages/core/test-bundles/svg-shapes.js"
-      },
-      {
-        "owners": ["RNSVGGroup", "RNSVGLine", "RNSVGPath"],
-        "members": ["prop.strokeWidth"],
         "state": "implemented",
         "test": "packages/core/test-bundles/svg-shapes.js"
       },
@@ -608,17 +619,24 @@
         "owners": ["RNSVGImage"],
         "members": ["event.onLoad", "prop.src"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGImage", "RNSVGMarker", "RNSVGPattern", "RNSVGSvgViewAndroid", "RNSVGSymbol"],
         "members": ["prop.align", "prop.meetOrSlice"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGLine"],
-        "members": ["prop.strokeDashoffset", "prop.strokeOpacity", "prop.x1", "prop.x2", "prop.y1", "prop.y2"],
+        "members": ["prop.x1", "prop.x2", "prop.y1", "prop.y2"],
+        "state": "deviating",
+        "reason": "Supports numbers, px and percentages. Other units, including em, resolve to zero.",
+        "issue": "#874"
+      },
+      {
+        "owners": ["RNSVGLine"],
+        "members": ["prop.strokeDashoffset", "prop.strokeOpacity"],
         "state": "implemented",
         "test": "packages/core/test-bundles/svg-shapes.js"
       },
@@ -626,13 +644,13 @@
         "owners": ["RNSVGLinearGradient"],
         "members": ["prop.x1", "prop.x2", "prop.y1", "prop.y2"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGLinearGradient", "RNSVGRadialGradient"],
         "members": ["prop.gradient", "prop.gradientTransform", "prop.gradientUnits"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGMarker"],
@@ -645,19 +663,19 @@
           "prop.refY"
         ],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGMarker", "RNSVGPattern", "RNSVGSvgViewAndroid", "RNSVGSymbol"],
         "members": ["prop.minX", "prop.minY", "prop.vbHeight", "prop.vbWidth"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGMask"],
         "members": ["prop.maskContentUnits", "prop.maskType", "prop.maskUnits"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGPath"],
@@ -675,19 +693,20 @@
         "owners": ["RNSVGPattern"],
         "members": ["prop.patternContentUnits", "prop.patternTransform", "prop.patternUnits"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGRadialGradient"],
         "members": ["prop.cx", "prop.cy", "prop.fx", "prop.fy", "prop.rx", "prop.ry"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGRect"],
         "members": ["prop.height", "prop.width", "prop.x", "prop.y"],
-        "state": "implemented",
-        "test": "packages/core/test-bundles/svg-shapes.js"
+        "state": "deviating",
+        "reason": "Supports numbers, px and percentages. Other units, including em, resolve to zero.",
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGRenderableModule"],
@@ -702,13 +721,20 @@
           "method.isPointInStroke"
         ],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGSoundModule"],
         "members": ["method.playTouchSound"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
+      },
+      {
+        "owners": ["RNSVGSvgView"],
+        "members": ["prop.bbHeight", "prop.bbWidth"],
+        "state": "deviating",
+        "reason": "Supports numbers, px and percentages. Other units, including em, resolve to zero.",
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGSvgView"],
@@ -716,12 +742,6 @@
         "state": "deviating",
         "reason": "untested",
         "issue": "#167"
-      },
-      {
-        "owners": ["RNSVGSvgView"],
-        "members": ["prop.bbHeight", "prop.bbWidth"],
-        "state": "implemented",
-        "test": "packages/core/tests/hermes/ScenePainterTest.cpp"
       },
       {
         "owners": ["RNSVGSvgView"],
@@ -733,7 +753,7 @@
         "owners": ["RNSVGSvgView", "RNSVGSvgViewAndroid"],
         "members": ["prop.hitSlop"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGSvgViewAndroid"],
@@ -779,31 +799,31 @@
           "prop.removeClippedSubviews"
         ],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGSvgViewModule"],
         "members": ["method.toDataURL"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGTextPath"],
         "members": ["prop.method", "prop.midLine", "prop.side", "prop.spacing", "prop.startOffset"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGTextPath", "RNSVGUse"],
         "members": ["prop.href"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGTSpan"],
         "members": ["prop.content"],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGTSpan", "RNSVGText", "RNSVGTextPath"],
@@ -817,7 +837,7 @@
           "prop.verticalAlign"
         ],
         "state": "not-implemented",
-        "issue": "#167"
+        "issue": "#874"
       }
     ]
   }

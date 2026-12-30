@@ -82,19 +82,21 @@ List the complete native contract from the installed package at its pinned versi
 methods and events, and Fabric component props, events and commands. For modules without React Native
 codegen specs, use a source in the package that describes the surface or explain why the list is maintained
 by hand. Give every entry one classification.
+The [View coverage list](../prop-coverage.md) covers props inherited from `ViewProps`.
 
 | Classification | What to record |
 | --- | --- |
 | `implemented` | A test that demonstrates the behavior |
-| `deviating` | The difference and its reason, plus a tracking issue if untested |
+| `deviating` | The difference, its reason and a tracking issue, including for untested behavior |
 | `not-implemented` | The issue that tracks the gap |
 
 Grouped inventory entries apply every listed member to every listed owner. Run `bun run library-coverage:check`
 to compare the [inventory](../library-coverage.json) with Codegen props, events, commands, native methods
 and native events, plus op-sqlite's named JSI types and direct calls.
-Each `implemented` entry must name a test containing the final identifier of each member, or the component name
-for a component entry. Runtime tests establish behavior, and source review covers signature-only changes and
-undeclared or dynamic bindings.
+Each `implemented` entry must name a repository file under `tests/`, `test-bundles/` or `e2e/`, or a `*.spec.ts`
+file, containing each member's final identifier or the component name. The check finds the name even in a comment
+or a test that expects the opposite behavior. Review verifies the assertion and covers signature-only changes
+and undeclared or dynamic bindings.
 
 ## Proof
 
@@ -109,7 +111,9 @@ root, waits for a nested shape to update and its sibling to disappear, then comp
 
 Update the [ecosystem matrix](../../packages/cli/src/ecosystem-matrix.ts) with the flagship version and
 support state. Link a test for `works` or `shimmed`. Use `shimmed` for a tested stand-in or substitute.
-A native package earns `works` only with a real-package test and a complete classified contract list.
+A native package earns `works` with a real-package test and a complete classified contract list. Eight earlier
+`works` rows are temporarily exempt while their lists are tracked in [#913](https://github.com/react-native-linux/react-native-linux/issues/913).
+A `shimmed` row needs no contract list because its test proves the stand-in's documented behavior.
 Link a tracking issue for `in progress`, `blocked` or `declined` and name the substitute for `declined`.
 Update the [T3 Code ledger](../research/t3code-linux.md#4-the-ledger) whenever a T3 Code row changes.
 The [matrix test](../../packages/cli/src/ecosystem-matrix.spec.ts) checks that the two agree on state and owner.
@@ -127,6 +131,6 @@ Order open work by the pinned app's dependency graph.
 3. Cover secondary T3 Code flows such as
    [attachments](https://github.com/react-native-linux/react-native-linux/issues/650).
 
-Suuudokuuu's [op-sqlite work](https://github.com/react-native-linux/react-native-linux/issues/582) can
-proceed independently. See the [T3 Code dependency order and fixture](../research/t3code-linux.md#3-dependency-order)
-and the [ecosystem survey](../research/ecosystem-compatibility.md).
+Suuudokuuu's [op-sqlite port](https://github.com/react-native-linux/react-native-linux/pull/905) landed independently.
+See the [T3 Code dependency order and fixture](../research/t3code-linux.md#3-dependency-order) and the
+[ecosystem survey](../research/ecosystem-compatibility.md).

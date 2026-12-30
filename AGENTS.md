@@ -29,9 +29,9 @@ react-native-linux is a GPU-first out-of-tree React Native platform for desktop 
 ## Library Ports
 
 - Follow the [Linux port guide](docs/ecosystem/linux-support-contract.md).
-- A library listed in the [ecosystem matrix](packages/cli/src/ecosystem-matrix.ts) may be added as a
-  test-only dev dependency pinned to the exact version used by the flagship. Any other new dependency
-  requires the maintainer's agreement.
+- A library in the [ecosystem matrix](packages/cli/src/ecosystem-matrix.ts) may be added as a test-only
+  entry in [the test harness manifest](packages/test-harness/package.json), pinned to the exact version
+  used by the flagship. Any other new dependency needs the maintainer's agreement.
 
 ## Reference Implementations
 
