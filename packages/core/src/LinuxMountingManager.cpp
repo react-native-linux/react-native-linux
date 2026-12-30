@@ -48,12 +48,19 @@ std::string supportedAnimatedPropNames() {
 }
 
 #ifdef RNL_ENABLE_WEBGPU
-void resizeCanvas(const facebook::react::ShadowView& view) {
+std::optional<std::pair<int, int>> canvasSize(const facebook::react::ShadowView& view) {
     constexpr double maximumDimension = std::numeric_limits<int>::max();
     const auto size = view.layoutMetrics.frame.size;
-    if (const auto contextId = webGPUContextId(view); contextId && size.width >= 0 && size.width <= maximumDimension &&
-                                                      size.height >= 0 && size.height <= maximumDimension) {
-        resizeWebGPUCanvas(*contextId, static_cast<int>(size.width), static_cast<int>(size.height));
+    if (size.width >= 0 && size.width <= maximumDimension && size.height >= 0 && size.height <= maximumDimension) {
+        return std::pair{static_cast<int>(size.width), static_cast<int>(size.height)};
+    }
+    return std::nullopt;
+}
+
+void resizeCanvas(const facebook::react::ShadowView& view) {
+    const auto size = canvasSize(view);
+    if (const auto contextId = webGPUContextId(view); contextId && size) {
+        resizeWebGPUCanvas(*contextId, size->first, size->second);
     }
 }
 #endif
@@ -323,8 +330,8 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
             }
 #ifdef RNL_ENABLE_WEBGPU
             if (const auto contextId = webGPUContextId(mutation.newChildShadowView)) {
-                const auto size = mutation.newChildShadowView.layoutMetrics.frame.size;
-                attachWebGPUCanvas(*contextId, static_cast<int>(size.width), static_cast<int>(size.height),
+                const auto [width, height] = canvasSize(mutation.newChildShadowView).value_or(std::pair{0, 0});
+                attachWebGPUCanvas(*contextId, width, height,
                                    [weak = weak_from_this(), uri = webGPUCanvasUri(*contextId)](const auto& frames) {
                                        if (const auto self = weak.lock()) {
                                            self->damageImageSource(uri, frames);

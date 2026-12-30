@@ -13,7 +13,7 @@ interface Painting {
   readonly triangle: string;
 }
 
-type OpaqueStage = "compact" | "zero" | "full" | "hidden";
+type OpaqueStage = "oversized" | "compact" | "zero" | "full" | "hidden";
 
 const BURST_LENGTH = 8;
 const PENDING_COPY_BYTES = 64 * 1024 * 1024;
@@ -190,7 +190,7 @@ const WebGPUCanvasScene = (): React.JSX.Element => {
   const opaqueCanvas = useRef<CanvasRef>(null);
   const effectRuns = useRef(0);
   const drawnDevice = useRef<GPUDevice | null>(null);
-  const [opaqueStage, setOpaqueStage] = useState<OpaqueStage>("compact");
+  const [opaqueStage, setOpaqueStage] = useState<OpaqueStage>("oversized");
 
   useEffect(() => {
     let isCurrent = true;
@@ -214,9 +214,12 @@ const WebGPUCanvasScene = (): React.JSX.Element => {
       const translucentContext = contextOf(translucentCanvas.current);
       paint(device, translucentContext, prepare(device, translucentContext, translucent), translucent.clear, 1);
 
-      const context = contextOf(opaqueCanvas.current);
+      const context = RNWebGPU.MakeWebGPUCanvasContext(opaqueCanvas.current?.getContextId() ?? 0, 1, 1);
       await expectUnsupported(device, context);
       const pipeline = prepare(device, context, opaque);
+      assertClientSize(context, 0, 0);
+      setOpaqueStage("compact");
+      await afterMount();
       assertClientSize(context, 120, 80);
       paint(device, context, pipeline, opaque.clear, 1);
 
@@ -276,7 +279,7 @@ const WebGPUCanvasScene = (): React.JSX.Element => {
           opaqueStage === "hidden" && styles.hidden,
         ]}
       >
-        <Canvas ref={opaqueCanvas} style={styles.canvas} />
+        <Canvas ref={opaqueCanvas} style={opaqueStage === "oversized" ? styles.oversized : styles.canvas} />
       </View>
     </View>
   );
@@ -289,6 +292,7 @@ const styles = StyleSheet.create({
   translucentFrame: { left: 20 },
   opaqueFrame: { left: 220, opacity: 0.6 },
   canvas: { flex: 1 },
+  oversized: { height: 1, width: 2 ** 31 },
   compact: { height: 80, width: 120 },
   zero: { height: 0, width: 0 },
   hidden: { display: "none" },
