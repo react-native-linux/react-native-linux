@@ -1,17 +1,17 @@
 import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { readNitroMembers, readNitroRuntimeMembers, readRawNitroMembers } from "./nitro.ts";
 import { TypeScriptParser } from "@react-native/codegen/lib/parsers/typescript/parser.js";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { readCodegenConfig } from "@react-native-linux/cli/autolinking-cmake.ts";
-import { readNitroMethods } from "../../packages/cli/src/nitro-autolinking.ts";
 import { readSpecModules } from "../codegen-core/read-spec-modules.ts";
 
 const EMPTY = 0;
 const NEXT_CHARACTER = 1;
 const typeScriptParser = new TypeScriptParser();
 const sqliteOwners = ["OPSQLiteProxy", "_InternalDB", "PreparedStatement"];
-// The Effect adapter uses @op-engineering/op-sqlite as its native implementation.
-const javascriptWrappers = new Set(["@effect/sql-sqlite-react-native"]);
+// The Effect adapter uses @op-engineering/op-sqlite. nitro-core ships the runtime react-native-nitro-modules registers.
+const coveredElsewhere = new Set(["@effect/sql-sqlite-react-native", "nitro-core"]);
 // Existing native works rows are tracked in #913 until their contract lists land.
 const pendingContracts = [
   "expo-crypto",
@@ -133,32 +133,13 @@ const readExpoMembers = (packageRoot: string, packageName: string, types: unknow
   });
 };
 
-const readNitroMembers = (directory: string): string[] =>
-  readdirSync(directory)
-    .filter((file) => /^Hybrid\w+Spec\.hpp$/u.test(file))
-    .flatMap((file) => {
-      const owner = path.basename(file, "Spec.hpp").slice("Hybrid".length);
-      const methods = readNitroMethods(readFileSync(path.join(directory, file), "utf8"));
-      return methods.map((method) => `${owner}.method.${method}`);
-    });
-
-const readRawNitroMembers = (directory: string): string[] =>
-  readdirSync(directory)
-    .filter((file) => file.endsWith(".h"))
-    .flatMap((file) => {
-      const source = readFileSync(path.join(directory, file), "utf8");
-      const [, owner] = /\bpublic\s+Hybrid(?<owner>\w+)Spec\b/u.exec(source) ?? [];
-      const calls = source.matchAll(/\bregisterRawHybridMethod\s*\(\s*(?:"(?<method>\w+)"\s*,)?/gu);
-      return Array.from(calls, ([, method]) => {
-        assert.ok(nonemptyText(owner) && nonemptyText(method), `${file}: unsupported raw Nitro registration`);
-        return `${owner}.method.${method}`;
-      });
-    });
-
 const readLibraryMembers = (packageRoot: string, packageName: string): string[] => {
   if (packageName === "@op-engineering/op-sqlite") {
     const file = path.join(packageRoot, "src/types.ts");
     return [...sqliteTypeMembers(readTypes(file)), ...sqliteDirectCalls(path.join(packageRoot, "src"))];
+  }
+  if (packageName === "react-native-nitro-modules") {
+    return readNitroRuntimeMembers(path.join(packageRoot, "cpp/core"));
   }
   return packageName === "react-native-unistyles"
     ? [
@@ -270,7 +251,7 @@ const checkLibraryCoverage = (
   }
   const required = new Set(
     matrix.flatMap(({ packageName, state }) =>
-      state === "works" && !javascriptWrappers.has(packageName) && !Object.hasOwn(contracts, packageName)
+      state === "works" && !coveredElsewhere.has(packageName) && !Object.hasOwn(contracts, packageName)
         ? [packageName]
         : [],
     ),
