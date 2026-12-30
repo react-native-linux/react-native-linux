@@ -17,7 +17,10 @@ Read the [engineering and testing rules](AGENTS.md#engineering-rules). For archi
 Run commands from the repository root. Start with `bun install --frozen-lockfile`. Native work also needs
 the [Linux prerequisites and vendoring steps](README.md#build-prerequisites).
 
-| Change | What to run |
+Before a push, run the short list in [AGENTS.md](AGENTS.md#toolchain). CI runs everything below; run a row locally
+to reproduce a CI failure, or for what CI doesn't cover.
+
+| Change | What checks it |
 | --- | --- |
 | Every change | `bun run validate` with clang-format 18. Check the output for skipped tools and suites. [CI](.github/workflows/ci.yml) also installs `desktop-file-utils` and runs additional jobs. |
 | C++ | `bun run test:native` with the [Clang and LLVM setup](docs/cpp-toolchain.md#unit-tests-and-coverage). Follow the [sanitizer jobs](.github/workflows/ci.yml) for `asan`, `tsan` and their `-tests` presets. |

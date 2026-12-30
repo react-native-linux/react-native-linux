@@ -104,7 +104,7 @@ and undeclared or dynamic bindings.
 Use the real pinned package through its public API in a Linux bundle. An import shows the package loads.
 Exercise the feature to show it acts. For a renderer port, assert the visible result in a golden and exercise
 the relevant window flow. For a stateful module, test the lifecycle the app uses, including reload when
-applicable. Run `bun run validate` and the [applicable test layers](../../CONTRIBUTING.md#checks).
+applicable. `bun run validate` and the [applicable test layers](../../CONTRIBUTING.md#checks) pass in CI.
 The [SVG shapes scenario](../../packages/test-harness/e2e/svg-shapes.json) imports the package, clicks the SVG
 root, waits for a nested shape to update and its sibling to disappear, then compares the result with the golden.
 
