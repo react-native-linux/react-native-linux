@@ -48,11 +48,12 @@ const documentScanner = {
   rule: "document-scanner",
 } as const;
 
-type CoreLibraryRule = "nitro" | "op-sqlite" | "webgpu";
+type CoreLibraryRule = "nitro" | "op-sqlite" | "unistyles" | "webgpu";
 
 const coreLibraryRules: ReadonlyMap<string, CoreLibraryRule> = new Map([
   ["@op-engineering/op-sqlite", "op-sqlite"],
   ["react-native-nitro-modules", "nitro"],
+  ["react-native-unistyles", "unistyles"],
   ["react-native-webgpu", "webgpu"],
 ]);
 

@@ -137,8 +137,6 @@ const classifyByPlatforms = (request: AutolinkingRequest, dependency: Autolinkin
   return linkByCxxFallback(request, { cmakeListsPath, descriptor: android, packageName: dependency.name });
 };
 
-const nitroRuntimeName = "react-native-nitro-modules";
-
 const classifyBuiltIn = (dependency: AutolinkingDependency): AutolinkingVerdict | null => {
   if (dependency.name === documentScanner.packageName) {
     return documentScanner;
@@ -186,7 +184,7 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
   const { linux = null } = dependency.platforms;
 
   if (linux !== null) {
-    if (dependency.name === nitroRuntimeName) {
+    if (coreLibraryRules.get(dependency.name) === "nitro") {
       throw new Error(`${dependency.name}: remove the platforms.linux descriptor to use the built-in Nitro rule`);
     }
     return linkExplicitly(dependency, linux);

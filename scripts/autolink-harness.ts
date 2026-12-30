@@ -28,6 +28,7 @@ const HARNESS_LIBRARIES = [
   "react-native-safe-area-context",
   "react-native-share",
   "react-native-svg",
+  "react-native-unistyles",
   "react-native-webgpu",
 ];
 
