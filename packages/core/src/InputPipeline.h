@@ -262,7 +262,7 @@ struct PointerDispatch {
  *
  * A target with no transform of its own, no scrolled ancestor and no rotated or scaled ancestor is the identity
  * matrix translated to its absolute origin — which is what a caller with only an absolute origin and no matrix at
- * all (the `UIManager::findNodeAtPoint` fallback, the surface root) builds, and it is why
+ * all (the `LayoutableShadowNode::findNodeAtPoint` fallback, the surface root) builds, and it is why
  * `pointerOffsetWithinTarget` needs no separate untransformed code path: an identity matrix inverts to itself.
  */
 struct PointerTargetTransform {

@@ -272,12 +272,6 @@ firstScrollView(const facebook::react::ShadowNode& shadowNode) {
     return nullptr;
 }
 
-/**
- * The transform a tag with no matrix of its own gets: the surface root, and a `UIManager::findNodeAtPoint`
- * fallback hit for a painted tag the committed shadow tree does not contain. Neither has a transform this reading
- * could miss — the root never carries one, and the fallback path is a stale-geometry compromise already, not a
- * place a rotated or scaled target is expected to be found.
- */
 PointerTargetTransform identityTransformAt(facebook::react::Point origin) {
     return PointerTargetTransform{.translateX = origin.x, .translateY = origin.y};
 }
@@ -428,9 +422,12 @@ std::shared_ptr<const facebook::react::ShadowNode> InputDispatcher::rootShadowNo
 }
 
 PointerTarget InputDispatcher::resolveTarget(const InputEvent& event) const {
-    const auto& root = syncedRoot_;
-    if (root == nullptr || (isOverlaySettling_ && (event.kind == InputEventKind::TouchDown ||
-                                                   event.kind == InputEventKind::PointerButtonPress))) {
+    if (isOverlaySettling_ &&
+        (event.kind == InputEventKind::TouchDown || event.kind == InputEventKind::PointerButtonPress)) {
+        return {};
+    }
+    const auto root = isOverlaySettling_ ? rootShadowNode() : syncedRoot_;
+    if (root == nullptr) {
         return {};
     }
 
@@ -552,6 +549,7 @@ void InputDispatcher::retargetUnmountedContacts(const std::shared_ptr<const face
                 contact.emitter = std::move(emitter);
                 contact.touch.target = live->getTag();
                 contact.transform = identityTransformAt(absoluteOrigin(*live));
+                contact.touch.offsetPoint = pointerOffsetWithinTarget(contact.transform, contact.touch.pagePoint);
                 break;
             }
         }
@@ -581,19 +579,21 @@ void InputDispatcher::dispatchContact(InputEvent event, const PointerTarget& dow
                     .emitter = emitter,
                     .transform = downTarget.transform,
                     .primary = primary,
-                    .downTag = downTarget.shadowNode->getTag()};
+                    .downTag = downTarget.shadowNode->getTag(),
+                    .focusTag = mouse ? kNoTag : focusableAncestorTag(*downTarget.shadowNode)};
     }
 
     const auto found = contacts_.find(event.touchId);
     if (found == contacts_.end()) {
         return;
     }
-    auto& [touch, emitter, transform, primary, downTag] = found->second;
+    auto& [touch, emitter, transform, primary, downTag, focusTag] = found->second;
     if (!mouse && !down && !move) {
         event.surfacePoint = touch.pagePoint;
+    } else {
+        touch.pagePoint = touch.screenPoint = event.surfacePoint;
+        touch.offsetPoint = pointerOffsetWithinTarget(transform, event.surfacePoint);
     }
-    touch.pagePoint = touch.screenPoint = event.surfacePoint;
-    touch.offsetPoint = pointerOffsetWithinTarget(transform, event.surfacePoint);
     touch.timeStamp = event.eventTime.value_or(facebook::react::HighResTimeStamp::now());
 
     if (!mouse) {
@@ -635,19 +635,23 @@ void InputDispatcher::finishTouch(const InputEvent& event, const Contact& contac
         return;
     }
     const auto released = resolveTarget(event).shadowNode;
-    if (released == nullptr || released->getTag() != contact.downTag) {
+    if (released == nullptr) {
         return;
     }
 
-    applyFocusTransition(focusModel_.focusTag(focusableAncestorTag(*released), FocusOrigin::Pointer));
-    if (focusedNode_ != nullptr && isTextInputComponent(focusedNode_->getComponentName())) {
-        textInputController_.handlePointer(
-            {.kind = InputEventKind::PointerButtonPress, .surfacePoint = event.surfacePoint});
-        textInputController_.handlePointer({.kind = InputEventKind::PointerButtonRelease});
+    if (focusableAncestorTag(*released) == contact.focusTag) {
+        applyFocusTransition(focusModel_.focusTag(contact.focusTag, FocusOrigin::Pointer));
+        if (focusedNode_ != nullptr && isTextInputComponent(focusedNode_->getComponentName())) {
+            textInputController_.handlePointer(
+                {.kind = InputEventKind::PointerButtonPress, .surfacePoint = event.surfacePoint});
+            textInputController_.handlePointer({.kind = InputEventKind::PointerButtonRelease});
+        }
     }
-    pointer.detail = 1;
-    contact.emitter->onClick(pointer);
-    emitSwitchChange(*released);
+    if (released->getTag() == contact.downTag) {
+        pointer.detail = 1;
+        contact.emitter->onClick(pointer);
+        emitSwitchChange(*released);
+    }
 }
 
 void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {

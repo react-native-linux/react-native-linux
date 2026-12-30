@@ -136,6 +136,7 @@ private:
         PointerTargetTransform transform;
         bool primary;
         facebook::react::Tag downTag;
+        facebook::react::Tag focusTag;
     };
 
     std::shared_ptr<const facebook::react::ShadowNode> rootShadowNode() const;

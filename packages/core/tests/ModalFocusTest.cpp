@@ -6,6 +6,7 @@
 #include "RecordingEventDispatcher.h"
 #include "ScrollController.h"
 #include "ShadowTreeTestSupport.h"
+#include "SwitchComponent.h"
 #include "TextInputComponent.h"
 
 #include <algorithm>
@@ -142,6 +143,8 @@ protected:
         return node(modalDescriptor_, tag, folly::dynamic::object(), std::move(children));
     }
 
+    std::shared_ptr<const ShadowNode> toggle(Tag tag) { return node(switchDescriptor_, tag, folly::dynamic::object()); }
+
     /** The modal two buttons are in, with whatever is nested after them. */
     std::shared_ptr<const ShadowNode> outerModal(ChildList nested) {
         ChildList children{button(kFirstButtonTag), button(kSecondButtonTag)};
@@ -181,6 +184,7 @@ private:
     ComponentDescriptorParameters parameters_{
         .eventDispatcher = eventDispatcher_, .contextContainer = contextContainer_, .flavor = nullptr};
     facebook::react::ViewComponentDescriptor viewDescriptor_{parameters_};
+    react_native_linux::SwitchComponentDescriptor switchDescriptor_{parameters_};
     react_native_linux::TextInputComponentDescriptor fieldDescriptor_{parameters_};
     react_native_linux::ModalHostComponentDescriptor modalDescriptor_{parameters_};
     facebook::react::ScrollViewComponentDescriptor scrollViewDescriptor_{parameters_};
@@ -390,6 +394,28 @@ TEST_F(ModalFocusTest, ANestedDismissalSettlesAtItsMountAndRestoresOneLevel) {
 
     EXPECT_EQ(takeFocusedTags(), (std::vector<Tag>{kSecondButtonTag}));
     EXPECT_EQ(hardwareBackPresses_, 0);
+}
+
+TEST_F(ModalFocusTest, AReleaseDuringDismissalReachesThePageWithoutActivatingTheRemovedControl) {
+    for (const auto& control : ChildList{button(kFirstButtonTag), toggle(kSecondButtonTag)}) {
+        present({button(kInvokerTag), modal(kModalTag, {control})});
+        dispatcher_->dispatch({press(10, 10)});
+        const auto started = takeEvents();
+        ASSERT_EQ(std::count(started.begin(), started.end(), std::to_string(control->getTag()) + ":topPointerDown"), 1);
+
+        commit({button(kInvokerTag)});
+        dispatcher_->dispatch({{.kind = InputEventKind::PointerMotion, .surfacePoint = {10, 10}},
+                               {.kind = InputEventKind::PointerButtonRelease, .surfacePoint = {10, 10}}});
+        const auto ended = takeEvents();
+        EXPECT_EQ(std::count(ended.begin(), ended.end(), "21:topPointerMove"), 1);
+        EXPECT_EQ(std::count(ended.begin(), ended.end(), "21:topPointerUp"), 1);
+        for (const auto& event : ended) {
+            EXPECT_FALSE(event.ends_with(":topClick") || event.ends_with(":topChange"));
+        }
+        mount();
+        dispatcher_->dispatch({});
+        takeEvents();
+    }
 }
 
 TEST_F(ModalFocusTest, TouchEndsOnTheSurvivingModalBetweenDismissalCommitAndMount) {

@@ -187,7 +187,6 @@ protected:
     facebook::react::ShadowTree* shadowTree_{nullptr};
     std::unique_ptr<InputDispatcher> dispatcher_;
 
-private:
     static folly::dynamic box(int left, int top, int width, int height) {
         folly::dynamic props = folly::dynamic::object("position", "absolute");
 
@@ -421,6 +420,33 @@ TEST_F(InputEventDispatchConformanceTest, RemovingThePressedChildContinuesOnTheP
     EXPECT_EQ(recordedTypes(),
               (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerUp", "topClick", "topTouchEnd"}));
     EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
+}
+
+TEST_F(InputEventDispatchConformanceTest, TwoRestingFingersKeepTheSurvivingButtonsOffsetsAndFocus) {
+    auto props = box(20, 30, 200, 200);
+    props["accessible"] = true;
+    const auto child = makeView(kChildTag, box(50, 50, 100, 100), std::make_shared<const ChildList>());
+    const auto panel = makeView(kPanelTag, std::move(props), std::make_shared<const ChildList>(ChildList{child}));
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{panel}));
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {95, 100}, .touchId = 2},
+                           {.kind = InputEventKind::TouchDown, .surfacePoint = {110, 120}, .touchId = 3}});
+    ASSERT_EQ(recordedEventOfType("topPointerDown").tag, kChildTag);
+    recordedEvents_->clear();
+
+    removeChild();
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchUp, .touchId = 2}});
+    const auto& first = recordedEventOfType("topPointerUp");
+    ASSERT_NE(first.pointer, nullptr);
+    EXPECT_EQ(first.pointer->offsetPoint, (Point{75, 70}));
+    EXPECT_EQ(recordedEventOfType("topFocus").tag, kPanelTag);
+    recordedEvents_->clear();
+
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchUp, .touchId = 3}});
+    const auto& second = recordedEventOfType("topPointerUp");
+    ASSERT_NE(second.pointer, nullptr);
+    EXPECT_EQ(second.tag, kPanelTag);
+    EXPECT_EQ(second.pointer->offsetPoint, (Point{90, 90}));
+    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerUp", "topTouchEnd"}));
 }
 
 TEST_F(InputEventDispatchConformanceTest, AContactWithoutAnySurvivingViewEndsOnceAndFreesItsSlot) {

@@ -2412,7 +2412,7 @@ only when the animation **ends**. Reproducing it here by design was the default,
 
 **Hit testing reads the retained scene.** `RetainedScene::findNodeAtPoint(rootTag, surfacePoint)` returns a
 `SceneHit` — the deepest painted node under the point and the absolute origin it was painted at — and
-`InputDispatcher::resolveTarget` asks it first. `UIManager::findNodeAtPoint` is kept only for a painted tag that
+`InputDispatcher::resolveTarget` asks it first. `LayoutableShadowNode::findNodeAtPoint` is kept only for a painted tag that
 the committed shadow tree does not contain.
 
 The alternative was upstream's: keep the shadow-tree hit test and fold the animated value into a mounting override
@@ -2478,9 +2478,9 @@ Four rules are stated rather than inherited:
 There is no re-sync step at animation end, because nothing was ever wrong: the scene held the current value on
 every frame, so the frame after the last one changes no answer.
 
-### What stays on the UIManager path
+### What still uses the shadow tree
 
-- **A painted tag with no shadow node.** `resolveTarget` falls back to `UIManager::findNodeAtPoint` when the tree
+- **A painted tag with no shadow node.** `resolveTarget` falls back to `LayoutableShadowNode::findNodeAtPoint` when the tree
   does not contain the tag the scene named — a node from another surface, or a revision this thread has not seen.
 - **Scroll routing.** `ScrollController` still hit-tests through `UIManager::findNodeAtPoint`, because a wheel
   moves the deepest `<ScrollView>` under the pointer and a ScrollView's own frame is not what an animation moves.
@@ -5788,12 +5788,11 @@ because it is its own value #97's tests already pin; `matrix` and `frameOrigin` 
 `InputDispatcher::resolveTarget` reads for `pointerOffsetWithinTarget` now, through the small `transformOfHit`
 and `identityTransformAt` helpers next to it rather than a method that reaches back into the mounting manager.
 
-`PointerTarget::offset` (`InputDispatcher.h`) is therefore what `resolveTarget` produces instead of an origin: the
-local offset, already correct for a translated, scaled, rotated or scrolled target, and now for a fully
-transparent, transformed one too. Only a tag `SceneHit` never carries a matrix for at all — the surface root, and
-a `UIManager::findNodeAtPoint` fallback hit for a painted tag the committed shadow tree does not contain — gets
-`identityTransformAt` its absolute origin instead, which is exactly right for both: neither has a transform of
-its own this reading could miss.
+`PointerTarget::transform` keeps the matrix from the down hit for local coordinates through motion and
+release. The surface root and a `LayoutableShadowNode::findNodeAtPoint` fallback use the absolute layout
+origin. If the pressed view unmounts, its nearest surviving ancestor also uses its absolute origin. The
+scene only supplies a matrix for the hit node, so offsets after that handoff omit the ancestor’s scale
+and rotation.
 
 `InputTest.cpp`'s `PointerOffsetWithinTargetTest` table-tests `pointerOffsetWithinTarget` directly against
 translated, uniformly scaled, non-uniformly scaled, rotated and singular (`scale: 0`) matrices, each one worked by
