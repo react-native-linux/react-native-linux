@@ -25,10 +25,10 @@ contract for the app.
 
 Compile new library-specific native code only when an application links that library. The existing
 core builds of Worklets, Reanimated, the Expo modules and the SVG painter predate this rule. Native libraries
-need both a complete contract list and a real-package test to earn `works`. CI must derive the list from the
-pinned package where possible and fail on unclassified members. The check is pending in
-[#912](https://github.com/react-native-linux/react-native-linux/issues/912). The
-[port guide](../ecosystem/linux-support-contract.md) explains the proof and orders open work by what T3 Code needs.
+need both a complete contract list and a real-package test to earn `works`. CI compares the declared native
+surface of pinned packages with the [coverage inventory](../library-coverage.json) and fails on unclassified
+members. [#913](https://github.com/react-native-linux/react-native-linux/issues/913) tracks gaps in the check.
+The [port guide](../ecosystem/linux-support-contract.md) explains the proof and orders open work by what T3 Code needs.
 
 ## Evidence
 
