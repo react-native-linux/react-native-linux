@@ -39,10 +39,22 @@ const linuxPackageOverlayIndex: Readonly<Record<string, string>> = {
 const packageSubpathOf = (filePath: string): string => packageSubpathPattern.exec(filePath)?.groups?.["subpath"] ?? "";
 
 /**
- * The file a linux bundle takes in place of a resolved package file that `linuxPackageOverlayIndex` names, the package
- * counterpart of `react-native`'s `linuxOverlayIndex`; null for every other file.
+ * Linux uses the indexed overlays and React Navigation's own JavaScript NativeStackView sibling.
+ * The latter lays out headers without native bars. package-overlays.spec.ts checks the navigator's
+ * import and both view filenames in the installed source and distribution.
  */
-const resolveLinuxPackageOverlayForResolvedFile = (filePath: string, platform: string | null): string | null =>
-  platform === linuxPlatform ? (linuxPackageOverlayIndex[packageSubpathOf(filePath)] ?? null) : null;
+const resolveLinuxPackageOverlayForResolvedFile = (filePath: string, platform: string | null): string | null => {
+  if (platform !== linuxPlatform) {
+    return null;
+  }
+
+  const subpath = packageSubpathOf(filePath);
+
+  if (/^@react-navigation[/\\]native-stack[/\\].*[/\\]NativeStackView\.native$/u.test(subpath)) {
+    return filePath.replace(/\.native(?=\.[^.]+$)/u, "");
+  }
+
+  return linuxPackageOverlayIndex[subpath] ?? null;
+};
 
 export { coreDirectory, linuxPackageOverlayIndex, resolveLinuxPackageOverlayForResolvedFile };

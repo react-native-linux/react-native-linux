@@ -133,5 +133,13 @@ const formatSeconds = (milliseconds: number | null): string =>
 const describeStartupTimings = ({ mainScreenMs, runningMainMs }: StartupOutcome): string =>
   `time to "main": ${formatSeconds(runningMainMs)}, time to the main screen: ${formatSeconds(mainScreenMs)}`;
 
-export { MAIN_SCREEN_BUTTON_NAME, describeStartupTimings, findStartupErrors, formatSeconds, waitForMainScreen };
+export {
+  MAIN_SCREEN_BUTTON_NAME,
+  describeStartupTimings,
+  findStartupErrors,
+  flattenAccessibilityNodes,
+  formatSeconds,
+  isMainScreenButton,
+  waitForMainScreen,
+};
 export type { StartupOutcome, StartupTiming, StartupWatch };

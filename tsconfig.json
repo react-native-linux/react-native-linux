@@ -59,6 +59,7 @@
     "scripts/library-coverage.ts",
     "scripts/prop-coverage/**/*.ts",
     "scripts/prop-coverage.ts",
+    "scripts/t3code-*.ts",
     "scripts/upstream/**/*.ts",
     "scripts/upstream.ts",
     "vitest.config.ts"

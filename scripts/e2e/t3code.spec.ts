@@ -71,6 +71,14 @@ describe("gradeWindowRun", () => {
     expect(gradeWindowRun(cleanRun)).toStrictEqual([]);
   });
 
+  it("reports both a JavaScript error and a failed sidebar interaction", () => {
+    const driverFailure = "Settings did not open";
+    expect(gradeWindowRun({ ...cleanRun, driverFailure, trace: presented + componentError })).toStrictEqual([
+      `startup reported\n${componentError}`,
+      driverFailure,
+    ]);
+  });
+
   it("fails a run that showed LogBox's toast alone, and names what the last accessibility tree held", () => {
     expect(
       gradeWindowRun({ ...cleanRun, lastNames: ["8", "Failed to initialize devtools client"], mainScreenMs: null }),

@@ -26,6 +26,8 @@
     "@react-native-linux/cli": "workspace:*",
     "@react-native/babel-preset": "0.88.2",
     "@react-native/metro-config": "0.88.2",
+    "@react-navigation/native": "7.5.1",
+    "@react-navigation/native-stack": "7.21.0",
     "@types/react": "^19.1.1",
     "@ungap/structured-clone": "1.4.0",
     "babel-plugin-transform-flow-enums": "0.0.2",

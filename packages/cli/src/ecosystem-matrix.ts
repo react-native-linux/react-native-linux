@@ -40,7 +40,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "^12.3.1", issue: 170, packageName: "react-native-share", state: "in progress" },
   { flagshipVersion: "^5.1.3", issue: 144, packageName: "reanimated-color-picker", state: "blocked" },
   { flagshipVersion: "~3.2.1", issue: 168, packageName: "react-native-gesture-handler", state: "in progress" },
-  { flagshipVersion: "~4.28.0", issue: 166, packageName: "react-native-screens", state: "blocked" },
+  { flagshipVersion: "~4.28.0", issue: 166, packageName: "react-native-screens", state: "in progress" },
   {
     flagshipVersion: "~5.9.1",
     packageName: "react-native-safe-area-context",
@@ -57,7 +57,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "~58.0.3", issue: 165, packageName: "expo-linear-gradient", state: "blocked" },
   { flagshipVersion: "~58.0.10", issue: 156, packageName: "expo-linking", state: "in progress" },
   { flagshipVersion: "~58.0.3", issue: 156, packageName: "expo-localization", state: "blocked" },
-  { flagshipVersion: "~58.0.12", issue: 155, packageName: "expo-router", state: "blocked" },
+  { flagshipVersion: "~58.0.12", issue: 904, packageName: "expo-router", state: "blocked" },
   { flagshipVersion: "~58.0.6", packageName: "expo-screen-capture", state: "shimmed", test: expoDesktopServicesTest },
   {
     flagshipVersion: "~58.0.13",

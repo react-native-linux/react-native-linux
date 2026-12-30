@@ -107,5 +107,11 @@ const injectAndResolveFailure = async (run: InjectionRun): Promise<string | null
   );
 };
 
-export { injectAndResolveFailure, resolveCompositorChild, resolveInjectionFailure, resolveWindowFlags };
+export {
+  POINTER_BOUND_TRACE_LINE,
+  injectAndResolveFailure,
+  resolveCompositorChild,
+  resolveInjectionFailure,
+  resolveWindowFlags,
+};
 export type { Injector };

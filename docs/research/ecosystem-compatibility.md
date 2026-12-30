@@ -592,9 +592,21 @@ declines); `react-native-mmkv` (not a port — a *verification*, and it is filed
 2. **Tier-B Fabric component paint is deliberately undesigned.** The scene extension point is gated on
    `react-native-svg` and `masked-view` both landing, per the Prime Directive's "second concrete consumer"
    rule. Until then the layer supports Tier A only, and that is a stated limitation rather than an oversight.
-3. **`react-native-screens`: shim or port is unresolved.** A JS shim that degrades screens to Views is cheap
-   and may be enough for a desktop app that has no native navigation transitions to match. Whether
-   `expo-router` tolerates it has not been tested. **[?]**
+3. **Use React Navigation’s JavaScript stack on Linux (#166).** Keep the autolinked screens descriptors.
+   After Metro resolves `@react-navigation/native-stack`’s `NativeStackView.native`, select its JavaScript
+   sibling. This reuses the upstream header, back button and screen layout without a second renderer for
+   native bars. The harness pins 7.21.0 and exercises push, back, Escape and resize. Expo Router has a
+   separate copy of the navigator (#904).
+
+   The JavaScript stack changes screens without native animations, transitions or dismissal gestures.
+   It does not emit native transition or appearance events such as `transitionEnd`. Only `transparentModal`
+   and `containedTransparentModal` keep the previous screen visible. Other `presentation` values use the
+   same full-screen layout, including `formSheet` without sheet sizing or detents. Large titles
+   (`headerLargeTitle`), `headerBackVisible`, `unstable_header*Items` and `freezeOnBlur` have no effect.
+   T3 Code supplies Filter and Settings through `headerRight` in the
+   split sidebar. New task and Settings sub-screen bar items still require native item support. Below
+   600 px the compact window lacks Filter, Settings, Search and New chat (#909). Split view has no search
+   (#908). Three controls would need 294–304 px in a sidebar that can shrink to 280 px.
 4. **The pure-C++ fallback discovery rule (§4.1 rule 2) is a heuristic.** It assumes that a library declaring
    `cxxModule*` keys under `platforms.android` is portable. The guard (fail on JNI/ObjC includes) is a
    proxy, not a proof, and the first false positive will teach us something the report cannot. **[I]**

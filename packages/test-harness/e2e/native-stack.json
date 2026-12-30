@@ -1,0 +1,28 @@
+{
+  "name": "native-stack",
+  "bundle": "native-stack.tsx",
+  "harnessAutolinking": true,
+  "windowFlags": ["--no-decorations", "--inject-window-sequence", "{Drag:1280x720:1280x720:30}{800x720}"],
+  "ready": "stack: row 4,64 width 792",
+  "frames": 600,
+  "steps": [
+    "click 750 32",
+    "await stack: settings laid out",
+    "click 24 32",
+    "await stack: row 4,64 width 792",
+    "click 750 32",
+    "await stack: settings laid out",
+    "key Escape press",
+    "key Escape release",
+    "await stack: depth 1"
+  ],
+  "expect": [
+    "stack: title 16 at 1280",
+    "stack: row 4,64 width 1272",
+    "stack: row 4,64 width 792",
+    "stack: depth 2",
+    "stack: depth 1",
+    "stack: depth 2",
+    "stack: depth 1"
+  ]
+}

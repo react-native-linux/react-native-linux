@@ -1085,6 +1085,8 @@ jobs:
       - *autolink_cpp_libraries
       - *window_configure
       - *window_build
+      - name: Build rnl_inject
+        run: cmake --build build/dev --target rnl_inject
       - *window_install_cage
 
       - name: Prepare the pinned T3 Code checkout
@@ -1111,5 +1113,5 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: t3code-main-screen
-          path: build/e2e/t3code-main-screen/screenshot-cropped.png
+          path: build/e2e/t3code-main-screen/*.png
           if-no-files-found: ignore

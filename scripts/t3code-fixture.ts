@@ -10,29 +10,24 @@ import {
   tailLines,
 } from "./e2e/t3code.ts";
 import { argv, env, execPath, stderr, stdout } from "node:process";
-import { attachTrace, startCompositor, stopCompositor, waitForSocketName, windowBinaryPath } from "./e2e-processes.ts";
+import {
+  attachTrace,
+  injectorBinaryPath,
+  startCompositor,
+  stopCompositor,
+  waitForSocketName,
+  windowBinaryPath,
+} from "./e2e-processes.ts";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { describeStartupTimings, formatSeconds, waitForMainScreen } from "./e2e/t3code-startup.ts";
 import { embedExpoAppAssets, installOverlays } from "./t3code-app.ts";
 import { findExecutable, findLavapipeIcd } from "./window-golden.ts";
 import { spawn, spawnSync } from "node:child_process";
+import { driveHeader } from "./t3code-header.ts";
+import type { gradeWindowRun } from "./e2e/t3code.ts";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { waitUntil } from "./e2e/discovery.ts";
-
-/*
- * #641's headless fixture runs T3 Code's Linux bundle in rnl_window and pairs it with the same checkout's server over loopback.
- *   node scripts/t3code-fixture.ts <checkout>   (or T3CODE_ROOT=<checkout>)
- *
- * The checkout is the fixture's own copy of T3 Code at T3CODE_REVISION inside build/t3code, such as
- * build/t3code/checkout, with the mobile app's and the server's dependencies installed; any other path is refused. The
- * fixture packs this platform's overlay packages and adds them to the mobile app, which rewrites its package.json and
- * lockfile, so the alias table resolves them as it would for an application that installed them from a registry, and
- * copies the Linux variants of T3 Code's own files beside the files they replace (#707). The window is held open until
- * the accessibility tree shows T3 Code's main screen (#807) and five seconds past it, and the screenshot is the frame
- * after that (#798). The run passes once that comes with no startup error, `console.error` included, and the screenshot
- * matches its golden; otherwise it names where startup stopped and what it last saw.
- */
 
 const SUCCESSFUL_EXIT_STATUS = 0;
 const FAILURE_EXIT_STATUS = 1;
@@ -50,10 +45,7 @@ const artifactsDirectory = path.join(repositoryRoot, "build", "e2e", SCENARIO_NA
 const fixtureDirectory = path.join(repositoryRoot, "build", "t3code");
 const bundlePath = path.join(fixtureDirectory, "index.linux.bundle.js");
 const overlayDirectory = path.join(fixtureDirectory, OVERLAY_DIRECTORY_NAME);
-/**
- * Only t3-expo-ui's variants are written to drop into apps/mobile/src: t3-review-diff's imports nativeReviewDiffRows,
- * which T3 Code does not carry, and t3-composer-editor's (#701) has not been run in this fixture.
- */
+/** Only t3-expo-ui's variants work without harness-only imports in apps/mobile/src (#707). */
 const variantsDirectory = path.join(repositoryRoot, "packages", "test-harness", "modules", "t3-expo-ui", "src");
 const checkout = path.resolve(argv[CHECKOUT_ARGUMENT_INDEX] ?? env["T3CODE_ROOT"] ?? "");
 const mobileRoot = path.join(checkout, "apps", "mobile");
@@ -64,7 +56,7 @@ const goldensDirectory = path.join(repositoryRoot, "packages", "test-harness", "
 
 type Rig = Parameters<typeof startCompositor>[number]["rig"];
 type Compositor = ReturnType<typeof startCompositor>;
-type WindowRun = Parameters<typeof gradeMainScreenRun>[number];
+type WindowRun = Parameters<typeof gradeWindowRun>[number];
 
 interface Server {
   readonly child: ReturnType<typeof spawn>;
@@ -81,6 +73,8 @@ const describeUnavailable = (compositorPath: string | null, lavapipeIcdPath: str
     ? []
     : [`${checkout} is not at ${T3CODE_REVISION}`]),
   ...(existsSync(windowBinaryPath) ? [] : [`${windowBinaryPath} is missing; build the rnl_window target`]),
+  ...(existsSync(injectorBinaryPath) ? [] : ["Build rnl_inject for the T3 Code sidebar"]),
+  ...(findExecutable("wlr-randr") === null ? ["Install wlr-randr to resize the T3 Code window"] : []),
   ...(compositorPath === null ? ['cage is not on PATH; install the "cage" package'] : []),
   ...(lavapipeIcdPath === null ? ["no lavapipe ICD; install the software Vulkan driver"] : []),
 ];
@@ -146,7 +140,6 @@ const stopServer = async ({ child, state }: Server): Promise<void> => {
 
 const readServerLog = (): string => readFileSync(serverLogPath, "utf8");
 
-/** The pairing URL once the server is ready; null when it ends first or prints none within its deadline. */
 const waitForPairingUrl = async ({ state }: Server): Promise<string | null> => {
   await waitUntil(() => state.hasEnded || readPairingUrl(readServerLog()) !== null, SERVER_TIMEOUT_MS);
 
@@ -156,24 +149,34 @@ const waitForPairingUrl = async ({ state }: Server): Promise<string | null> => {
 /** Ending the window's input releases `--hold-until-stdin-closes`: it captures the next frame and exits. */
 const driveWindow = async (
   compositor: Compositor,
-  trace: { isClosed: boolean; text: string },
+  trace: { isClosed: boolean; launchedAt: number; text: string },
   runtimeDirectory: string,
-): Promise<Pick<WindowRun, "hasSocket" | "isTraceClosed" | "lastNames" | "mainScreenMs">> => {
-  const launchedAt = Date.now();
-
-  attachTrace(compositor, trace);
-
-  const hasSocket = (await waitForSocketName(runtimeDirectory)) !== null;
-  const startup = hasSocket
-    ? await waitForMainScreen({ isClosed: (): boolean => trace.isClosed, read: (): string => trace.text }, launchedAt)
-    : { lastNames: [], mainScreenMs: null, runningMainMs: null };
-
-  compositor.stdin?.end();
+): Promise<WindowRun> => {
+  const wayland = await waitForSocketName(runtimeDirectory);
+  const startup =
+    wayland === null
+      ? { lastNames: [], mainScreenMs: null, runningMainMs: null }
+      : await waitForMainScreen(
+          { isClosed: (): boolean => trace.isClosed, read: (): string => trace.text },
+          trace.launchedAt,
+        );
   stdout.write(`e2e ${SCENARIO_NAME}: ${describeStartupTimings(startup)}\n`);
 
-  const isTraceClosed = hasSocket && (await waitUntil(() => trace.isClosed, EXIT_TIMEOUT_MS));
-
-  return { hasSocket, isTraceClosed, lastNames: startup.lastNames, mainScreenMs: startup.mainScreenMs };
+  const failure =
+    wayland !== null && startup.mainScreenMs !== null
+      ? await driveHeader(() => trace.text, screenshotPath, { runtimeDirectory, wayland }).catch(String)
+      : null;
+  compositor.stdin?.end();
+  const isTraceClosed = wayland !== null && (await waitUntil(() => trace.isClosed, EXIT_TIMEOUT_MS));
+  return {
+    ...startup,
+    ...(typeof failure === "string" ? { driverFailure: failure } : {}),
+    exitCode: compositor.exitCode,
+    hasSocket: wayland !== null,
+    isTraceClosed,
+    signal: compositor.signalCode,
+    trace: trace.text,
+  };
 };
 
 /** The window, handed the link as a bare argument: the activation URL `Linking.getInitialURL` answers (#363). */
@@ -181,7 +184,7 @@ const runWindow = async (link: string, rig: Rig): Promise<WindowRun> => {
   const runtimeDirectory = mkdtempSync(path.join(tmpdir(), "rnl-t3code-"));
 
   try {
-    const trace = { isClosed: false, text: "" };
+    const trace = { isClosed: false, launchedAt: Date.now(), text: "" };
     const compositor = startCompositor({
       bundle: bundlePath,
       frameLogPath: path.join(artifactsDirectory, "frames.jsonl"),
@@ -198,13 +201,12 @@ const runWindow = async (link: string, rig: Rig): Promise<WindowRun> => {
         steadyAcrossReloads: false,
         windowFlags: ["--no-decorations", link],
       },
-      screenshotPath,
+      screenshotPath: path.join(artifactsDirectory, "restored.png"),
     });
 
+    attachTrace(compositor, trace);
     try {
-      const driven = await driveWindow(compositor, trace, runtimeDirectory);
-
-      return { ...driven, exitCode: compositor.exitCode, signal: compositor.signalCode, trace: trace.text };
+      return await driveWindow(compositor, trace, runtimeDirectory);
     } finally {
       await stopCompositor(compositor);
       writeFileSync(path.join(artifactsDirectory, "trace.log"), trace.text);
@@ -220,11 +222,9 @@ const reportRun = (run: WindowRun): void => {
 
   if (failures.length === EMPTY_LENGTH) {
     stdout.write(`e2e ${SCENARIO_NAME}: passed; artifacts: ${artifactsDirectory}\n`);
-
-    return;
+  } else {
+    fail(`${failures.join("\n")}\ntrace tail:\n${tailLines(run.trace)}`);
   }
-
-  fail(`${failures.join("\n")}\ntrace tail:\n${tailLines(run.trace)}`);
 };
 
 const runWithServer = async (server: Server, rig: Rig): Promise<void> => {
@@ -274,19 +274,6 @@ const runOnOwnCheckout = async (rig: Rig): Promise<void> => {
   }
 };
 
-const runFixture = async (rig: Rig): Promise<void> => {
-  mkdirSync(artifactsDirectory, { recursive: true });
-  mkdirSync(fixtureDirectory, { recursive: true });
-
-  const foreignCheckout = describeForeignCheckout(checkout, fixtureDirectory);
-
-  if (foreignCheckout === null) {
-    await runOnOwnCheckout(rig);
-  } else {
-    fail(foreignCheckout);
-  }
-};
-
 const compositorPath = findExecutable("cage");
 const lavapipeIcdPath = findLavapipeIcd();
 const unavailable = describeUnavailable(compositorPath, lavapipeIcdPath);
@@ -295,5 +282,12 @@ if (compositorPath === null || lavapipeIcdPath === null || unavailable.length > 
   stderr.write(unavailable.map((reason) => `${reason}\n`).join(""));
   process.exitCode = UNAVAILABLE_EXIT_STATUS;
 } else {
-  await runFixture({ compositorPath, lavapipeIcdPath });
+  mkdirSync(artifactsDirectory, { recursive: true });
+  mkdirSync(fixtureDirectory, { recursive: true });
+  const foreignCheckout = describeForeignCheckout(checkout, fixtureDirectory);
+  if (foreignCheckout === null) {
+    await runOnOwnCheckout({ compositorPath, lavapipeIcdPath });
+  } else {
+    fail(foreignCheckout);
+  }
 }

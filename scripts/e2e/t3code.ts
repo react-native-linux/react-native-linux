@@ -28,6 +28,7 @@ const MAIN_SCREEN_SCREENSHOT = {
  * accessibility tree named, the trace, and how the compositor ended.
  */
 interface WindowRun {
+  readonly driverFailure?: string;
   readonly exitCode: number | null;
   readonly hasSocket: boolean;
   readonly lastNames: readonly string[];
@@ -89,6 +90,7 @@ const gradeWindowRun = (run: WindowRun): readonly string[] => {
 
   return [
     ...(startupErrors.length === EMPTY_LENGTH ? [] : [`startup reported\n${startupErrors.join("\n")}`]),
+    ...(typeof run.driverFailure === "string" ? [run.driverFailure] : []),
     ...(run.hasSocket ? [] : ["the compositor never created a wayland socket"]),
     ...(hasPresentedFirstFrame(run.trace) ? [] : [`the window never printed "${FIRST_PRESENTED_FRAME_TRACE_LINE}"`]),
     ...(run.mainScreenMs === null

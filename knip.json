@@ -4,7 +4,7 @@
     ".": {
       "entry": ["scripts/codegen-spec.ts"],
       "project": ["*.ts", "scripts/**/*.ts"],
-      "ignoreBinaries": ["cmake", "ctest", "dbus-daemon", "jq", "ldd", "readelf"],
+      "ignoreBinaries": ["cmake", "ctest", "dbus-daemon", "jq", "ldd", "readelf", "wlr-randr"],
       "ignoreDependencies": ["react-native", "react-native-worklets"]
     },
     "packages/*": {
@@ -26,7 +26,7 @@
       ]
     },
     "packages/test-harness": {
-      "entry": ["index.ts", "scripts/*.ts", "test-bundles/op-sqlite-reload.tsx"],
+      "entry": ["index.ts", "scripts/*.ts", "test-bundles/native-stack.tsx", "test-bundles/op-sqlite-reload.tsx"],
       "project": ["src/**/*.tsx", "scripts/**/*.ts"],
       "ignoreDependencies": [
         "@babel/runtime",
