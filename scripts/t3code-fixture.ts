@@ -12,15 +12,18 @@ import {
 import { MAIN_SCREEN_BUTTON_NAME, formatSeconds } from "./e2e/t3code-startup.ts";
 import { argv, env, execPath, stderr, stdout } from "node:process";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { driveSidebar, exerciseSidebar } from "./t3code-header.ts";
 import { embedExpoAppAssets, installOverlays } from "./t3code-app.ts";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { findExecutable, findLavapipeIcd } from "./window-golden.ts";
 import { injectorBinaryPath, windowBinaryPath } from "./e2e-processes.ts";
-import { spawn, spawnSync } from "node:child_process";
 import type { Rig } from "./fixture-window.ts";
 import type { WindowRun } from "./e2e/t3code.ts";
-import { driveHeader } from "./t3code-header.ts";
+import { exerciseThreads } from "./t3code-threads.ts";
 import path from "node:path";
+import { promisify } from "node:util";
 import { runFixtureWindow } from "./fixture-window.ts";
+import { seedThreads } from "./e2e/t3code-threads.ts";
 import { tmpdir } from "node:os";
 import { waitUntil } from "./e2e/discovery.ts";
 
@@ -32,6 +35,8 @@ const EMPTY_LENGTH = 0;
 const SCENARIO_NAME = "t3code-main-screen";
 const SERVER_TIMEOUT_MS = 60_000;
 const SERVER_STOP_GRACE_MS = 5000;
+/** Nothing listens there. A server with a dev URL offers `devReplay`, which answers with recorded turns. */
+const UNUSED_DEV_URL = "http://127.0.0.1:1/";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const artifactsDirectory = path.join(repositoryRoot, "build", "e2e", SCENARIO_NAME);
@@ -46,6 +51,8 @@ const serverEntry = path.join(checkout, "apps", "server", "src", "bin.ts");
 const serverLogPath = path.join(artifactsDirectory, "server.log");
 const screenshotPath = path.join(artifactsDirectory, "screenshot.png");
 const goldensDirectory = path.join(repositoryRoot, "packages", "test-harness", "e2e", "goldens");
+
+const t3Environment = { ...env, NO_COLOR: "1", T3CODE_DISABLE_AUTO_UPDATE: "true", T3CODE_TELEMETRY_ENABLED: "false" };
 
 interface Server {
   readonly child: ReturnType<typeof spawn>;
@@ -96,11 +103,11 @@ const startServer = (baseDirectory: string): Server => {
   const log = openSync(serverLogPath, "w");
 
   try {
-    const child = spawn(execPath, [serverEntry, "serve", "--base-dir", baseDirectory, "--host", "127.0.0.1"], {
-      cwd: checkout,
-      env: { ...env, NO_COLOR: "1", T3CODE_DISABLE_AUTO_UPDATE: "true", T3CODE_TELEMETRY_ENABLED: "false" },
-      stdio: ["ignore", log, log],
-    });
+    const child = spawn(
+      execPath,
+      [serverEntry, "serve", "--base-dir", baseDirectory, "--host", "127.0.0.1", "--dev-url", UNUSED_DEV_URL],
+      { cwd: checkout, env: t3Environment, stdio: ["ignore", log, log] },
+    );
     const state = { hasEnded: false };
     const end = (): void => {
       state.hasEnded = true;
@@ -113,6 +120,10 @@ const startServer = (baseDirectory: string): Server => {
   } finally {
     closeSync(log);
   }
+};
+
+const runT3 = async (cliArguments: readonly string[]): Promise<void> => {
+  await promisify(execFile)(execPath, [serverEntry, ...cliArguments], { cwd: checkout, env: t3Environment });
 };
 
 const stopServer = async ({ child, state }: Server): Promise<void> => {
@@ -146,7 +157,7 @@ const reportRun = (run: WindowRun): void => {
   }
 };
 
-const runWithServer = async (server: Server, rig: Rig): Promise<void> => {
+const runWithServer = async (server: Server, baseDirectory: string, rig: Rig): Promise<void> => {
   const pairingUrl = await waitForPairingUrl(server);
 
   if (pairingUrl === null) {
@@ -163,7 +174,12 @@ const runWithServer = async (server: Server, rig: Rig): Promise<void> => {
     await runFixtureWindow({
       bundle: bundlePath,
       buttonName: MAIN_SCREEN_BUTTON_NAME,
-      drive: (read, display) => driveHeader(read, screenshotPath, display),
+      drive: (read, display) =>
+        driveSidebar(read, { ...display, artifacts: artifactsDirectory }, async (session) => {
+          await exerciseSidebar(session, screenshotPath);
+          await seedThreads(baseDirectory, runT3);
+          await exerciseThreads(session);
+        }),
       rig,
       scenario: { env: {}, name: SCENARIO_NAME, windowFlags: ["--no-decorations", link] },
       screenshotPath: path.join(artifactsDirectory, "restored.png"),
@@ -178,7 +194,7 @@ const runAgainstServer = async (rig: Rig): Promise<void> => {
     const server = startServer(baseDirectory);
 
     try {
-      await runWithServer(server, rig);
+      await runWithServer(server, baseDirectory, rig);
     } finally {
       await stopServer(server);
     }

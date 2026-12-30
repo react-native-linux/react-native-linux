@@ -33,12 +33,11 @@ const read = async ({ socket }: Session, command: string, file?: string): Promis
   return result;
 };
 
-const retry = async (check: () => Promise<void>): Promise<void> => {
-  const deadline = Date.now() + TIMEOUT_MS;
+const retry = async <Result>(check: () => Promise<Result>, timeoutMs = TIMEOUT_MS): Promise<Result> => {
+  const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
-      await check();
-      return;
+      return await check();
     } catch (error) {
       if (!(error instanceof AssertionError) || Date.now() >= deadline) {
         throw error;
@@ -171,23 +170,23 @@ const exerciseSidebar = async (session: Session, screenshot: string): Promise<vo
   await checkResize(session);
 };
 
-const driveHeader = async (
+const driveSidebar = async (
   readTrace: () => string,
-  screenshot: string,
-  display: { runtimeDirectory: string; wayland: string },
+  { artifacts, runtimeDirectory, wayland }: { artifacts: string; runtimeDirectory: string; wayland: string },
+  exercise: (session: Session) => Promise<void>,
 ): Promise<void> => {
   const socket = findAutomationSocketPath(readTrace());
   assert.ok(socket !== null, "Missing T3 automation socket");
-  const input = startInjector(display.runtimeDirectory, display.wayland);
-  const session = { artifacts: path.dirname(screenshot), input, socket };
+  const input = startInjector(runtimeDirectory, wayland);
   let failure: string | null = null;
   try {
     assert.ok(await waitUntil(() => isInputReady(readTrace()), TIMEOUT_MS), "Pointer binding and keyboard focus");
-    await exerciseSidebar(session, screenshot);
+    await exercise({ artifacts, input, socket });
   } finally {
     ({ failure } = await input.finish());
   }
   assert.equal(failure, null);
 };
 
-export { driveHeader };
+export { DEFAULT_WIDTH, NARROW_WIDTH, driveSidebar, exerciseSidebar, read, resize, retry };
+export type { Session };
