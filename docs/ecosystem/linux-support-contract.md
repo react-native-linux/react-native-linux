@@ -121,10 +121,9 @@ The [matrix test](../../packages/cli/src/ecosystem-matrix.spec.ts) checks that t
 
 Order open work by the pinned app's dependency graph.
 
-1. Complete shared unblockers first. For T3 Code, land Nitro's
-   [runtime](https://github.com/react-native-linux/react-native-linux/issues/152) and
-   [registration](https://github.com/react-native-linux/react-native-linux/issues/153) before replacing the
-   highlights workaround.
+1. Complete shared unblockers first. The [Nitro 0.37.2 runtime](https://github.com/react-native-linux/react-native-linux/issues/152)
+   works on Linux. T3 Code's highlights workaround still needs
+   [hybrid object registration](https://github.com/react-native-linux/react-native-linux/issues/153) before it can be removed.
 2. Finish the paired workspace's
    [navigation header](https://github.com/react-native-linux/react-native-linux/issues/891),
    [SVG icon coverage](https://github.com/react-native-linux/react-native-linux/issues/167) and

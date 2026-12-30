@@ -1,0 +1,16 @@
+{
+  "name": "nitro-reload",
+  "bundle": "nitro-reload.tsx",
+  "harnessAutolinking": true,
+  "ready": "nitro: Before Reload 8 bytes",
+  "expect": ["nitro: Before Reload 8 bytes", "[rnl-reload] reloaded", "nitro: After Reload 8 bytes"],
+  "frames": 1800,
+  "steps": ["sleep 100"],
+  "fastRefresh": {
+    "file": "packages/test-harness/test-bundles/reload-title.ts",
+    "find": "export const reloadTitle = \"Before Reload\";",
+    "replace": "export const reloadTitle = \"After Reload\";",
+    "expect": "nitro: After Reload 8 bytes",
+    "maxEditToVisibleMs": 30000
+  }
+}

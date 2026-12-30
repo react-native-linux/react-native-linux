@@ -28,6 +28,13 @@
 #include "SerialWorker.h"
 #include "WorkletsModule.h"
 
+#ifdef RNL_ENABLE_NITRO
+#include "LinuxUIScheduler.h"
+
+#include <NitroModules/CallInvokerDispatcher.hpp>
+#include <NitroModules/InstallNitro.hpp>
+#endif
+
 #ifdef RNL_ENABLE_OP_SQLITE
 #include "OpSQLiteModule.h"
 #endif
@@ -92,6 +99,27 @@
 extern char** environ;
 
 namespace react_native_linux {
+
+#ifdef RNL_ENABLE_NITRO
+class NitroModules final : public facebook::react::TurboModule {
+public:
+    explicit NitroModules(std::shared_ptr<facebook::react::CallInvoker> jsInvoker)
+        : TurboModule("NitroModules", std::move(jsInvoker)) {
+        methodMap_["install"] = {0,
+                                 [](facebook::jsi::Runtime& runtime, TurboModule& module, const facebook::jsi::Value*,
+                                    size_t) -> facebook::jsi::Value {
+                                     try {
+                                         auto& invoker = static_cast<NitroModules&>(module).jsInvoker_;
+                                         margelo::nitro::install(
+                                             runtime, std::make_shared<margelo::nitro::CallInvokerDispatcher>(invoker));
+                                         return facebook::jsi::Value::undefined();
+                                     } catch (const std::exception& error) {
+                                         return facebook::jsi::String::createFromUtf8(runtime, error.what());
+                                     }
+                                 }};
+    }
+};
+#endif
 
 /**
  * `NativeDeviceInfo` answered from this surface's `DimensionsSource` instead of from a platform-wide lookup, which
@@ -1364,6 +1392,11 @@ TurboModuleRegistry::TurboModuleRegistry(
                                                                                           animatedNodesManagerProvider);
                              });
 
+#ifdef RNL_ENABLE_NITRO
+    bindNitroUIScheduler(workletsModule_->uiScheduler());
+    moduleFactories_.emplace("NitroModules", [jsInvoker]() { return std::make_shared<NitroModules>(jsInvoker); });
+#endif
+
 #ifdef RNL_ENABLE_OP_SQLITE
     opSQLiteModule_ = std::make_shared<OpSQLiteModule>(jsInvoker, fileSystemHost_->applicationDirectory);
     moduleFactories_.emplace("OPSQLite", [module = opSQLiteModule_]() { return module; });
@@ -1377,6 +1410,10 @@ TurboModuleRegistry::TurboModuleRegistry(
 }
 
 TurboModuleRegistry::~TurboModuleRegistry() noexcept {
+#ifdef RNL_ENABLE_NITRO
+    bindNitroUIScheduler({});
+    workletsModule_->uiScheduler()->discardPendingJobs();
+#endif
 #ifdef RNL_ENABLE_OP_SQLITE
     opSQLiteModule_->invalidate();
 #endif

@@ -181,6 +181,11 @@ if(RNL_DOCUMENT_SCANNER)
     target_sources(rnl_core_hermes_tests PRIVATE DocumentScannerTest.cpp)
 endif()
 
+if(TARGET NitroModules)
+    target_sources(rnl_core_hermes_tests PRIVATE NitroModulesTest.cpp)
+    target_link_libraries(rnl_core_hermes_tests PRIVATE NitroModules)
+endif()
+
 if(RNL_OP_SQLITE_ROOT)
     target_sources(rnl_core_hermes_tests PRIVATE OpSQLiteModuleTest.cpp)
 endif()

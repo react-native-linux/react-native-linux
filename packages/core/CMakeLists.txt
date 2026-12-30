@@ -800,6 +800,18 @@ target_link_libraries(rnl_textinput
         rrc_view
         yoga)
 
+set(RNL_WORKLETS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../node_modules/react-native-worklets)
+set(RNL_NITRO_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/nitro/include")
+
+function(rnl_stage_nitro_headers cpp)
+    file(GLOB headers CONFIGURE_DEPENDS "${cpp}/core/*/*.hpp" "${cpp}/threading/*.hpp")
+    file(MAKE_DIRECTORY "${RNL_NITRO_INCLUDE}/NitroModules")
+    foreach(header IN LISTS headers)
+        get_filename_component(name "${header}" NAME)
+        file(CREATE_LINK "${header}" "${RNL_NITRO_INCLUDE}/NitroModules/${name}" SYMBOLIC)
+    endforeach()
+endfunction()
+
 # The test configure stops here: everything below links hermesvm, and the reason this build
 # exists at all is that Hermes cannot share a configure with googletest.
 if(RNL_BUILD_TESTS)
@@ -1481,8 +1493,6 @@ endif()
 # installed only in Bundle Mode, which is off on Linux, so the host gives it no NetworkingBackend.
 # ---------------------------------------------------------------------------
 
-set(RNL_WORKLETS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../node_modules/react-native-worklets)
-
 if(NOT EXISTS ${RNL_WORKLETS_DIR}/Common/cpp/worklets)
     message(FATAL_ERROR "react-native-worklets is not installed. Run: bun install")
 endif()
@@ -1604,6 +1614,27 @@ if(RNL_AUTOLINKING_CMAKE)
             target_link_libraries(${host} PRIVATE ${RNL_AUTOLINKED_TARGETS})
         endif()
     endforeach()
+endif()
+
+if(RNL_NITRO_ROOT)
+    set(RNL_NITRO_CPP "${RNL_NITRO_ROOT}/cpp")
+    file(GLOB RNL_NITRO_SOURCES CONFIGURE_DEPENDS "${RNL_NITRO_CPP}/core/*/*.cpp")
+    if(NOT RNL_NITRO_SOURCES)
+        message(FATAL_ERROR "No Nitro core sources found in ${RNL_NITRO_ROOT}. Use react-native-nitro-modules 0.37.2 "
+            "or opt out with platforms.linux = null in react-native.config.js.")
+    endif()
+    rnl_stage_nitro_headers("${RNL_NITRO_CPP}")
+    add_library(NitroModules OBJECT ${RNL_NITRO_SOURCES})
+    # https://unpkg.com/react-native-nitro-modules@0.37.2/cpp/core/utils/NitroTypeInfo.cpp omits <unordered_map>.
+    set_source_files_properties("${RNL_NITRO_CPP}/core/utils/NitroTypeInfo.cpp" PROPERTIES
+        COMPILE_OPTIONS "-include;unordered_map")
+    target_include_directories(NitroModules PUBLIC "${RNL_NITRO_INCLUDE}" PRIVATE "${RNL_NITRO_INCLUDE}/NitroModules")
+    target_compile_definitions(NitroModules PUBLIC $<$<CONFIG:Debug>:NITRO_DEBUG>)
+    target_compile_options(NitroModules PUBLIC -fexceptions -frtti)
+    target_link_libraries(NitroModules PUBLIC jsi callinvoker)
+    target_sources(rnl_react_core PRIVATE src/NitroPlatform.cpp)
+    target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_NITRO)
+    target_link_libraries(rnl_react_core PRIVATE NitroModules)
 endif()
 
 if(RNL_OP_SQLITE_ROOT)

@@ -122,8 +122,10 @@ const libraryLines = (library: AutolinkedLibrary): readonly string[] => {
   if (library.rule === "document-scanner") {
     return ["", "set(RNL_DOCUMENT_SCANNER ON)"];
   }
-  if (library.rule === "op-sqlite") {
-    return ["", `# ${library.packageName}: ${library.rule}`, `set(RNL_OP_SQLITE_ROOT "${library.root}")`];
+  if ("root" in library) {
+    const variable = library.rule === "nitro" ? "RNL_NITRO_ROOT" : "RNL_OP_SQLITE_ROOT";
+
+    return ["", `# ${library.packageName}: ${library.rule}`, `set(${variable} "${library.root}")`];
   }
 
   return [

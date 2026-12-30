@@ -422,6 +422,14 @@ target_sources(rnl_core_tests
         SerialWorkerTest.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/ExpoFileSystem.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/SerialWorker.cpp)
+
+rnl_stage_nitro_headers("${CMAKE_SOURCE_DIR}/packages/test-harness/node_modules/react-native-nitro-modules/cpp")
+target_sources(rnl_core_tests PRIVATE NitroTest.cpp ../src/NitroPlatform.cpp ../src/LinuxUIScheduler.cpp
+    ${RNL_WORKLETS_DIR}/Common/cpp/worklets/Tools/UIScheduler.cpp)
+target_include_directories(rnl_core_tests PRIVATE ${RNL_WORKLETS_DIR}/Common/cpp "${RNL_NITRO_INCLUDE}")
+set_property(SOURCE NitroTest.cpp ../src/NitroPlatform.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    $<$<CONFIG:Debug>:NITRO_DEBUG>)
+
 target_compile_options(rnl_core_tests PRIVATE -Wall -Wextra -fexceptions -frtti)
 target_include_directories(rnl_core_tests
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src ${RNL_UPSTREAM_ANIMATED_TESTS_DIR})

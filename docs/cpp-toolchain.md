@@ -1599,7 +1599,7 @@ RFC 1321 and FIPS 180-2. libcurl already loads libcrypto at run time, so a built
 
 `packages/test-harness/modules/t3-highlights/linux` is the same layout for T3 Code's Nitro module (#684). Its
 `T3Highlights` TurboModule keeps the Nitro method's contract, `tokenize(source, language) → ArrayBuffer |
-undefined`, over the module's own `t3_highlights_tokenize`, until Nitro runs on Linux (#152, #153). The fixture holds
+undefined`, over the module's own `t3_highlights_tokenize`, until hybrid libraries autolink (#153). The fixture holds
 only `linux/` and copies of the lexer's header and of T3 Code's `Utf16ToUtf8`, each under T3 Code's MIT notice,
 because the lexer is T3 Code's 6 MB of wasm2c output. `Utf16ToUtf8` reads the source through `getStringData`, as
 T3 Code's Nitro binding does: on a 2,000-line file in the Debug build it takes about 0.1 ms where Hermes' `utf8()`
