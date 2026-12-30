@@ -1,0 +1,88 @@
+#pragma once
+
+#include "Appearance.h"
+#include "DimensionsSource.h"
+#include "I18n.h"
+
+#include <HybridNativePlatformSpec.hpp>
+#include <memory>
+
+namespace react_native_linux {
+
+namespace unistyles = margelo::nitro::unistyles;
+
+/** The host registers listeners before frame and JS delivery starts and clears them after both stop.
+ * Both threads may invoke the same listener concurrently. Only the listener schedules JS work. */
+class NativePlatform final : public unistyles::HybridNativePlatformSpec {
+    using Snapshot = unistyles::UnistylesNativeMiniRuntime;
+    using enum unistyles::UnistyleDependency;
+    using PlatformListener = std::function<void(const std::vector<unistyles::UnistyleDependency>&, const Snapshot&)>;
+    using ImeListener = std::function<void(const Snapshot&)>;
+
+public:
+    NativePlatform(const std::shared_ptr<DimensionsSource>& dimensions,
+                   const std::shared_ptr<AppearanceModel>& appearance, const std::shared_ptr<I18nModel>& direction)
+        : HybridObject(TAG), dimensions_(dimensions), appearance_(appearance), direction_(direction) {}
+
+    unistyles::Insets getInsets() override { return {}; }
+
+    unistyles::ColorScheme getColorScheme() override {
+        using enum unistyles::ColorScheme;
+        return appearance_->colorScheme() == ColorScheme::Dark ? DARK : LIGHT;
+    }
+
+    double getFontScale() override { return dimensions_->metrics().fontScale; }
+
+    double getPixelRatio() override { return dimensions_->metrics().scale; }
+
+    unistyles::Orientation getOrientation() override {
+        const auto size = getScreenDimensions();
+        return size.width > size.height ? unistyles::Orientation::LANDSCAPE : unistyles::Orientation::PORTRAIT;
+    }
+
+    std::string getContentSizeCategory() override { return "Default"; }
+
+    unistyles::Dimensions getScreenDimensions() override {
+        const auto metrics = dimensions_->metrics();
+        return unistyles::Dimensions(metrics.width, metrics.height);
+    }
+
+    unistyles::Dimensions getStatusBarDimensions() override { return {}; }
+
+    unistyles::Dimensions getNavigationBarDimensions() override { return {}; }
+
+    bool getPrefersRtlDirection() override { return direction_->isRightToLeft(); }
+
+    void setRootViewBackgroundColor(double) override {}
+
+    void setNavigationBarHidden(bool) override {}
+
+    void setStatusBarHidden(bool) override {}
+
+    void setImmersiveMode(bool) override {}
+
+    Snapshot getMiniRuntime() override;
+
+    void registerPlatformListener(const PlatformListener& listener) override { platformListener_ = listener; }
+
+    void registerImeListener(const ImeListener& listener) override { imeListener_ = listener; }
+
+    void unregisterPlatformListeners() override {
+        platformListener_ = {};
+        imeListener_ = {};
+    }
+
+    void dimensionsChanged() { notify({DIMENSIONS, BREAKPOINTS, ORIENTATION, PIXELRATIO}); }
+
+    void appearanceChanged() { notify({COLORSCHEME}); }
+
+private:
+    void notify(const std::vector<unistyles::UnistyleDependency>& dependencies);
+    const std::shared_ptr<DimensionsSource> dimensions_;
+    const std::shared_ptr<AppearanceModel> appearance_;
+    const std::shared_ptr<I18nModel> direction_;
+    PlatformListener platformListener_;
+    ImeListener imeListener_;
+};
+
+} // namespace react_native_linux
