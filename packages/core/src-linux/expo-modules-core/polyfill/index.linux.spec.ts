@@ -11,6 +11,16 @@ describe("the linux globalThis.expo", () => {
     expect(globalThis.expo.getViewConfig("T3NativeControls", "FrostedCutout")).toBeNull();
   });
 
+  it("reports unavailable image imports without opening a device", async () => {
+    const { ExpoImageManipulator, ExponentImagePicker: picker } = desktopServices;
+    expect(() => ExpoImageManipulator.manipulate()).toThrow("ImageManipulator.manipulate is not available on Linux");
+    const denied = { canAskAgain: false, granted: false, status: "denied" };
+    await expect(picker.requestCameraPermissionsAsync()).resolves.toMatchObject(denied);
+    await expect(picker.requestMediaLibraryPermissionsAsync()).resolves.toMatchObject(denied);
+    const actions = [picker.launchCameraAsync, picker.launchImageLibraryAsync];
+    await Promise.all(actions.map((action) => expect(action()).rejects.toMatchObject({ code: "ERR_UNAVAILABLE" })));
+  });
+
   it("registers desktop services under the native names", async () => {
     expect(globalThis.expo.modules).toMatchObject(desktopServices);
     expect(desktopServices.ExpoScreenCapture).toBeInstanceOf(globalThis.expo.NativeModule);

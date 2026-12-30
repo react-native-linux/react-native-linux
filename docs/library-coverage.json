@@ -937,5 +937,73 @@
         "issue": "#874"
       }
     ]
+  },
+  "expo-image-picker": {
+    "version": "58.0.10",
+    "entries": [
+      {
+        "owners": ["expo-image-picker"],
+        "members": [
+          "export.CameraType",
+          "export.MediaTypeOptions",
+          "export.PermissionStatus",
+          "export.UIImagePickerControllerQualityType",
+          "export.UIImagePickerPreferredAssetRepresentationMode",
+          "export.UIImagePickerPresentationStyle",
+          "export.VideoExportPreset",
+          "export.getPendingResultAsync"
+        ],
+        "state": "implemented",
+        "test": "packages/expo/test-bundles/image-imports.tsx"
+      },
+      {
+        "owners": ["expo-image-picker"],
+        "members": ["export.launchCameraAsync", "export.launchImageLibraryAsync"],
+        "state": "not-implemented",
+        "issue": "#275"
+      },
+      {
+        "owners": ["expo-image-picker"],
+        "members": [
+          "export.getCameraPermissionsAsync",
+          "export.getMediaLibraryPermissionsAsync",
+          "export.requestCameraPermissionsAsync",
+          "export.requestMediaLibraryPermissionsAsync",
+          "export.useCameraPermissions",
+          "export.useMediaLibraryPermissions"
+        ],
+        "state": "deviating",
+        "issue": "#275",
+        "reason": "Queries, requests and hooks report denied without consulting a camera or gallery."
+      }
+    ]
+  },
+  "expo-image-manipulator": {
+    "version": "58.0.16",
+    "entries": [
+      {
+        "owners": ["expo-image-manipulator"],
+        "members": ["export.FlipType", "export.SaveFormat"],
+        "state": "implemented",
+        "test": "packages/expo/test-bundles/image-imports.tsx"
+      },
+      {
+        "owners": ["expo-image-manipulator"],
+        "members": ["export.ImageManipulator", "export.manipulateAsync", "export.useImageManipulator"],
+        "state": "not-implemented",
+        "issue": "#650"
+      }
+    ]
+  },
+  "react-native-document-scanner-plugin": {
+    "version": "2.0.4",
+    "entries": [
+      {
+        "owners": ["DocumentScanner"],
+        "members": ["method.scanDocument"],
+        "state": "not-implemented",
+        "issue": "#922"
+      }
+    ]
   }
 }

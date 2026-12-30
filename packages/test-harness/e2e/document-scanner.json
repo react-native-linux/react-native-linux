@@ -1,0 +1,13 @@
+{
+  "name": "document-scanner",
+  "bundle": "document-scanner.tsx",
+  "harnessAutolinking": true,
+  "ready": "scan rejected",
+  "frames": 600,
+  "steps": ["sleep 100"],
+  "automation": { "listErrorsMustBeEmpty": true },
+  "expect": [
+    "scanner enums base64 imageFilePath cancel success",
+    "scan rejected ERR_UNAVAILABLE DocumentScanner.scanDocument is not available on Linux"
+  ]
+}

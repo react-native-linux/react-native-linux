@@ -30,7 +30,17 @@ interface LinkedLibrary {
   readonly moduleName: string | null;
 }
 
+const documentScanner = {
+  kind: "linked",
+  message: "react-native-document-scanner-plugin: linked the Linux DocumentScanner module",
+  moduleHeaderName: "DocumentScanner",
+  moduleName: null,
+  packageName: "react-native-document-scanner-plugin",
+  rule: "document-scanner",
+} as const;
+
 type AutolinkingVerdict =
+  | typeof documentScanner
   | ({ readonly kind: "linked"; readonly rule: "cxx-fallback" | "explicit" } & LinkedLibrary & VerdictMessage)
   | ({
       readonly kind: "linked";
@@ -75,3 +85,5 @@ export type {
   AutolinkingVerdict,
   NativeBuildDescriptor,
 };
+
+export { documentScanner };

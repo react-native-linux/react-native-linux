@@ -119,6 +119,9 @@ const codegenTargetLines = (
 ];
 
 const libraryLines = (library: AutolinkedLibrary): readonly string[] => {
+  if (library.rule === "document-scanner") {
+    return ["", "set(RNL_DOCUMENT_SCANNER ON)"];
+  }
   if (library.rule === "op-sqlite") {
     return ["", `# ${library.packageName}: ${library.rule}`, `set(RNL_OP_SQLITE_ROOT "${library.root}")`];
   }

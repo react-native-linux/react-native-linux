@@ -247,7 +247,7 @@ transitive package.
 | `react-native-webview` | `14.0.1` | tracked | #272 | previews, PDFs, MCP apps and legal pages |
 | `expo-image` | `~58.0.18` | tracked | #273 | 14 files: favicons, avatars and attachments; imports over `ExpoImage`, whose view and static methods (`loadAsync` and the cache methods, which T3 Code's favicon thumbnails call) are left |
 | `expo-notifications` | `~58.1.8` | works | `packages/expo/e2e/expo-notifications.json` | agent-awareness notifications: permissions, the handler, the response listener and the last response; no push token on a desktop |
-| `expo-image-picker` | `~58.0.10` | tracked | #275 | composer photos |
+| `expo-image-picker` | `~58.0.10` | shimmed | `packages/expo/e2e/image-imports.json` | Imports, but opening the camera or gallery rejects (#275). |
 | `expo-crypto` | `~58.0.7` | works | `packages/expo/e2e/expo-startup-modules.json` | DPoP proofs, share fingerprints and UUIDs: `digest`, `digestStringAsync`, `getRandomBytes` and `randomUUID` |
 | `expo-device` | `~58.0.5` | works | `packages/expo/e2e/expo-startup-modules.json` | appearance defaults; `ExpoDevice` answers the machine |
 | `expo-clipboard` | `~58.0.4` | tracked | #278 | 8 files: copying codes and commands, terminal paste; `ExpoClipboard` answers strings in-process until #754, and its change listener is left |
@@ -263,7 +263,7 @@ transitive package.
 | `expo-application` | `~58.1.2` | tracked | #648 | diagnostics screen; imports over `ExpoApplication`, whose identity is `null` until a `linux` build embeds it |
 | `expo-paste-input` | `^0.2.2` | tracked | #649 | both composer variants |
 | `expo-document-picker` | `~58.0.4` | tracked | #650 | composer attachments, imported lazily |
-| `expo-image-manipulator` | `~58.0.16` | tracked | #650 | fits images under the upload limit |
+| `expo-image-manipulator` | `~58.0.16` | shimmed | `packages/expo/e2e/image-imports.json` | Imports, but resizing for upload fails (#650). |
 | `expo-image-loader` | `58.0.3` | tracked | #650 | from expo-image-manipulator and expo-image-picker |
 | `@clerk/expo-native-components` | `0.4.4` | declined | #635 | native sign-in UI |
 | `@react-native-ai/apple` | `0.12.0` | declined | #635 | Apple Intelligence; reached only from iOS files |

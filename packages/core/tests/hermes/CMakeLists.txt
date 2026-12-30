@@ -176,6 +176,10 @@ target_compile_definitions(rnl_core_hermes_tests
     PRIVATE "RNL_WORKLETS_PACKAGE_JSON=\"${RNL_WORKLETS_DIR}/package.json\""
             "RNL_CORE_PACKAGE_DIR=\"${CMAKE_SOURCE_DIR}/packages/core\"")
 
+if(RNL_DOCUMENT_SCANNER)
+    target_sources(rnl_core_hermes_tests PRIVATE DocumentScannerTest.cpp)
+endif()
+
 if(RNL_OP_SQLITE_ROOT)
     target_sources(rnl_core_hermes_tests PRIVATE OpSQLiteModuleTest.cpp)
 endif()
