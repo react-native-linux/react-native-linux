@@ -14,6 +14,7 @@ namespace react_native_linux {
 namespace {
 
 TEST(RuntimeSchedulerErrorTest, ReportsBundleErrorAndRunsCleanupOnceBeforeShutdown) {
+    automationErrorLog().clear();
     int cleanupCount = 0;
     ReactHost host;
     auto& scheduler = *host.reactInstance().getRuntimeScheduler();
