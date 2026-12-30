@@ -9,12 +9,11 @@ import path from "node:path";
 
 const NO_ENTRIES = 0;
 const ONE_METHOD = 1;
-const methodPattern = /^[ \t]*virtual[ \t]+.+?[ \t]+(?<method>[A-Za-z_]\w*)[ \t]*\(.*\)[ \t]*=[ \t]*0[ \t]*;[ \t]*$/gmu;
+const methodPattern = /(?<=^[ \t]*virtual[ \t]+.+?[ \t]+)[A-Za-z_]\w*(?=[ \t]*\(.*\)[ \t]*=[ \t]*0[ \t]*;[ \t]*$)/gmu;
 
 const isIdentifier = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z_]\w*$/u.test(value);
 
-const readNitroMethods = (contents: string): string[] =>
-  [...contents.matchAll(methodPattern)].flatMap(([, ...methods]) => methods);
+const readNitroMethods = (contents: string): string[] => contents.match(methodPattern) ?? [];
 
 const describeSpec = (request: AutolinkingRequest, spec: string): string => {
   const contents = request.readFile(spec);
@@ -35,17 +34,23 @@ const readHybrid = (
   if (!isIdentifier(name)) {
     throw new TypeError(`${packageName}: invalid Nitro hybrid object name ${name}`);
   }
-  const all = isRecord(entry) ? entry["all"] : null;
-
-  if (!isRecord(all) || all["language"] !== "c++") {
+  if (!isRecord(entry)) {
     return null;
   }
 
-  const { implementationClassName } = all;
+  const { all, cpp } = entry;
+  const portable = isRecord(all) && all["language"] === "c++";
+
+  if (!portable && cpp === undefined) {
+    return null;
+  }
+
+  const implementationClassName = portable ? all["implementationClassName"] : cpp;
 
   if (
     !isIdentifier(implementationClassName) ||
     !Array.isArray(cxxNamespace) ||
+    cxxNamespace.length === NO_ENTRIES ||
     !cxxNamespace.every((part) => isIdentifier(part))
   ) {
     throw new TypeError(`${packageName}: invalid implementationClassName or cxxNamespace for ${name} in nitro.json`);
@@ -92,8 +97,14 @@ const classifyNitro = (
 
       details.push(`no C++ "all" implementation for ${name}: ${describeSpec(request, spec)}`);
     } else {
-      hybrids.push(hybrid);
-      details.push(`linked Nitro hybrid ${name}`);
+      const header = path.join(root, "cpp", hybrid.header);
+
+      if (request.readFile(header) === null) {
+        details.push(`${name}: missing ${header}; declare a custom build under platforms.linux`);
+      } else {
+        hybrids.push(hybrid);
+        details.push(`linked Nitro hybrid ${name}`);
+      }
     }
   }
 
@@ -110,11 +121,13 @@ const classifyNitro = (
 
 const validateNitro = (verdicts: readonly AutolinkingVerdict[]): void => {
   const owners = new Map<string, string>();
-  const runtime = verdicts.some((verdict) => verdict.kind === "linked" && verdict.rule === "nitro");
+  const runtime = verdicts.some(
+    ({ kind, packageName }) => kind === "linked" && packageName === "react-native-nitro-modules",
+  );
 
   for (const { hybrids, packageName, root } of verdicts.filter((verdict) => "hybrids" in verdict)) {
-    if (/["$;\\\r\n*?[\]]/u.test(root) || /[\r\n]/u.test(packageName)) {
-      throw new TypeError(`Unsafe Nitro package path or name for ${packageName}`);
+    if (/["$;\\\r\n*?[\]]/u.test(root)) {
+      throw new TypeError(`Unsafe Nitro package path for ${packageName}`);
     }
     if (!runtime) {
       throw new Error(`${packageName}: Nitro hybrids require react-native-nitro-modules to be linked`);

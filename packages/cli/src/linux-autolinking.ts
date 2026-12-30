@@ -4,7 +4,7 @@ import type {
   AutolinkingVerdict,
   NativeBuildDescriptor,
 } from "./linux-autolinking-types.ts";
-import { classifyNitro, readNitroMethods, validateNitro } from "./nitro-autolinking.ts";
+import { classifyNitro, validateNitro } from "./nitro-autolinking.ts";
 import { documentScanner, isRecord } from "./linux-autolinking-types.ts";
 import path from "node:path";
 
@@ -65,16 +65,7 @@ const linkExplicitly = (dependency: AutolinkingDependency, linux: NativeBuildDes
 const lacksLinuxPlatform = ({ platforms }: Record<string, unknown>): boolean =>
   !Array.isArray(platforms) || !platforms.includes(linuxPlatformName);
 
-const classifyByConfigFile = (
-  request: AutolinkingRequest,
-  dependency: AutolinkingDependency,
-): AutolinkingVerdict | null => {
-  const nitro = classifyNitro(request, dependency, readJsonObject(request, path.join(dependency.root, "nitro.json")));
-
-  if (nitro !== null) {
-    return nitro;
-  }
-
+const classifyExpo = (request: AutolinkingRequest, dependency: AutolinkingDependency): AutolinkingVerdict | null => {
   const expoConfigPath = path.join(dependency.root, "expo-module.config.json");
   const expoConfig = readJsonObject(request, expoConfigPath);
 
@@ -177,7 +168,18 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
     };
   }
 
-  return classifyByConfigFile(request, dependency) ?? classifyByPlatforms(request, dependency);
+  const config = readJsonObject(request, path.join(dependency.root, "nitro.json"));
+  const nitro = classifyNitro(request, dependency, config);
+
+  if (config === null && nitro !== null) {
+    const fallback = classifyByPlatforms(request, dependency);
+
+    if ("cmakeListsPath" in fallback || fallback.kind === "rejected") {
+      return { ...fallback, message: `${fallback.message}; ${nitro.message}` };
+    }
+  }
+
+  return nitro ?? classifyExpo(request, dependency) ?? classifyByPlatforms(request, dependency);
 };
 
 const descriptorKeys = [
@@ -264,4 +266,4 @@ const discoverLinuxAutolinking = (request: AutolinkingRequest): readonly Autolin
   return verdicts;
 };
 
-export { discoverLinuxAutolinking, parseReactNativeConfig, readNitroMethods, readOptedOutDependencyNames };
+export { discoverLinuxAutolinking, parseReactNativeConfig, readOptedOutDependencyNames };
