@@ -891,6 +891,7 @@ add_library(rnl_react_core STATIC
     src/ExpoFileSystem.cpp
     src/ExpoFileSystemModule.cpp
     src/ExpoLinkingModule.cpp
+    src/ExpoLocalizationModule.cpp
     src/ExpoNetworkModule.cpp
     src/ExpoNotificationsModule.cpp
     src/ExpoSQLite.cpp

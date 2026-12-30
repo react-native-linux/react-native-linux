@@ -119,10 +119,10 @@ const readExpoMembers = (packageRoot: string, packageName: string, types: unknow
     if (form === "ExportAllDeclaration") {
       const source = field(field(statement, "source"), "value");
       assert.ok(
-        source === "./Localization.types" && !file.endsWith("Localization.types.d.ts"),
+        nonemptyText(source) && /^\.[/]\w+\.types$/u.test(source) && !file.endsWith(".types.d.ts"),
         `unsupported Expo export * from ${String(source)}`,
       );
-      return readExpoMembers(path.dirname(file), packageName, "Localization.types.d.ts");
+      return readExpoMembers(path.dirname(file), packageName, `${source}.d.ts`);
     }
     assert.equal(form, "ExportNamedDeclaration", `unsupported Expo declaration: ${String(form)}`);
     return expoExportNames(statement).map((name) => {

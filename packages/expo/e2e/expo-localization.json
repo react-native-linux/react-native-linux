@@ -1,0 +1,10 @@
+{
+  "name": "expo-localization",
+  "bundle": "expo-localization.tsx",
+  "env": { "LC_MESSAGES": "ar_EG.UTF-8", "LANG": "de_AT.UTF-8", "LC_MONETARY": "", "LC_TIME": "", "LC_ALL": "" },
+  "ready": "locale subscriptions removed",
+  "frames": 600,
+  "steps": ["sleep 100"],
+  "automation": { "listErrorsMustBeEmpty": true },
+  "expect": ["locale ar-EG ar AT rtl", "calendar true gregory 2 true true", "locale subscriptions removed"]
+}

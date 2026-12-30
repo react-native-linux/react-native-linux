@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <locale>
 #include <ranges>
+#include <unicode/uloc.h>
 #include <utility>
 #include <vector>
 
@@ -21,11 +22,23 @@ constexpr std::string_view kAllowRightToLeftKey = "allowRTL";
 constexpr std::string_view kForceRightToLeftKey = "forceRTL";
 constexpr std::string_view kSwapLeftAndRightKey = "swapLeftAndRightInRTL";
 
-std::string withoutCodesetOrModifier(std::string_view locale) {
-    return std::string(locale.substr(0, locale.find_first_of(".@")));
-}
-
 bool isPortableLocale(std::string_view locale) { return locale == "C" || locale == "POSIX"; }
+
+std::string localeIdentifier(std::string_view locale) {
+    std::string name(locale.substr(0, locale.find_first_of(".@")));
+    if (name.empty() || isPortableLocale(name)) {
+        return name;
+    }
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 3> kScripts{
+        {{"@latin", "_Latn"}, {"@cyrillic", "_Cyrl"}, {"@devanagari", "_Deva"}}};
+    for (const auto& [modifier, script] : kScripts) {
+        if (locale.ends_with(modifier)) {
+            name.insert(std::min(name.find('_'), name.size()), script);
+            break;
+        }
+    }
+    return name;
+}
 
 /** BCP 47's shape, which is all `getNativeLocales` promises: subtags of one to eight ASCII letters and digits. */
 bool isLanguageTag(std::string_view tag) {
@@ -50,12 +63,12 @@ void appendLanguageTag(std::vector<std::string>& tags, std::string locale) {
 
 } // namespace
 
-std::string localeFromEnvironment() {
-    for (const char* variable : {"LC_ALL", "LC_MESSAGES", "LANG"}) {
+std::string localeFromEnvironment(const char* category) {
+    for (const char* variable : {"LC_ALL", category, "LANG"}) {
         const char* value = std::getenv(variable);
 
         if (value != nullptr && *value != '\0') {
-            return withoutCodesetOrModifier(value);
+            return localeIdentifier(value);
         }
     }
 
@@ -73,7 +86,7 @@ std::vector<std::string> preferredLanguageTags() {
     std::vector<std::string> tags;
 
     for (const auto entry : std::views::split(std::string_view(languageList == nullptr ? "" : languageList), ':')) {
-        std::string language = withoutCodesetOrModifier(std::string_view(entry.begin(), entry.end()));
+        std::string language = localeIdentifier(std::string_view(entry.begin(), entry.end()));
 
         // glibc's DCIGETTEXT ends its walk at a `C` or `POSIX` entry and leaves the message untranslated
         // (intl/dcigettext.c), so the locale is not tried after it.
@@ -89,12 +102,8 @@ std::vector<std::string> preferredLanguageTags() {
     return tags;
 }
 
-bool isRightToLeftLanguage(std::string_view localeIdentifier) noexcept {
-    constexpr std::array<std::string_view, 11> kRightToLeftLanguages{"ar", "he", "iw", "fa", "ur", "ps",
-                                                                     "sd", "ug", "yi", "dv", "ckb"};
-    const std::string_view language = localeIdentifier.substr(0, localeIdentifier.find_first_of("_-.@"));
-
-    return std::ranges::find(kRightToLeftLanguages, language) != kRightToLeftLanguages.end();
+bool isRightToLeftLanguage(const std::string& localeIdentifier) noexcept {
+    return uloc_isRightToLeft(localeIdentifier.c_str());
 }
 
 I18nModel::I18nModel(std::string localeIdentifier, std::shared_ptr<KeyValueStore> store)

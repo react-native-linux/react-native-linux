@@ -1,25 +1,15 @@
 /**
- * The flagship's native dependency ledger (#87): every dependency of Suuudokuuu that needs a Linux implementation,
- * with where it stands. M4 is measured against this file, so a row changes in the same PR as the work it records.
- *
- * Read from `packages/app/package.json` of https://github.com/vitalyiegorov/suuudokuuu at commit `17357d6d9188`
- * (version 2.18.1); each row's `flagshipVersion` is the range that file declares. Left out because they need nothing from a platform:
- * the pure JavaScript dependencies (`effect`, `@lingui/*`, `zod`, `date-fns`, `@rnw-community/*`, the flagship's
- * own `@suuudokuuu/*` workspaces), web-only ones (`react-native-web`, `@effect/wa-sqlite`, `@effect/sql-sqlite-wasm`)
- * and build-time ones (`expo-build-properties`, `@expo/fingerprint`). A row that is pure JavaScript over a native
- * library is listed, blocked on that library's issue. The per-library research behind each state is
- * docs/research/ecosystem-compatibility.md §1.
+ * Suuudokuuu's native dependency ledger (#87). Each M4 change updates its row in the same PR.
+ * `flagshipVersion` comes from `packages/app/package.json` (2.18.1) at vitalyiegorov/suuudokuuu@17357d6d9188.
+ * Omit pure JavaScript, web-only and build-time packages. A JavaScript wrapper over a native library is
+ * blocked on that library's issue. See docs/research/ecosystem-compatibility.md §1 for the research.
  *
  * The second flagship, T3 Code (#634), adds every package with native code that `apps/mobile` reaches, direct or
  * transitive, read from `pnpm-lock.yaml` of https://github.com/pingdotgg/t3code at commit `238678951ac4`. A row only
  * T3 Code needs carries its range, or the locked version for a transitive one; a shared row keeps Suuudokuuu's.
- * docs/research/t3code-linux.md lists T3 Code's range for every row, its desktop feature profile, and the reasoning
- * behind each `declined` row that names #635.
- */
-/**
- * `works` and `shimmed` name the test that proves it, a path from the repository root. `in progress` and `blocked`
- * name the issue that owns the work: `blocked` when that issue is waiting on another decision or issue, `in
- * progress` otherwise. `declined` names the decision issue and what the flagship uses on Linux instead.
+ * docs/research/t3code-linux.md lists T3 Code's ranges, desktop profile and #635 decisions.
+ * `works` and `shimmed` cite a test. `in progress` has an issue. `blocked` waits on an issue or decision.
+ * `declined` names the decision issue and the Linux substitute.
  */
 type EcosystemStanding =
   | { readonly state: "works" | "shimmed"; readonly test: string }
@@ -31,6 +21,8 @@ type EcosystemRow = EcosystemStanding & {
   readonly flagshipVersion: string;
 };
 
+const imageTest = "packages/expo/e2e/image-imports.json";
+const scanTest = "packages/test-harness/e2e/document-scanner.json";
 const expoDesktopServicesTest = "packages/expo/e2e/expo-desktop-services.json";
 const expoRouterTest = "packages/test-harness/e2e/expo-router.json";
 const opSQLiteTest = "packages/test-harness/e2e/op-sqlite-reload.json";
@@ -57,7 +49,12 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "~58.0.7", packageName: "expo-haptics", state: "shimmed", test: expoDesktopServicesTest },
   { flagshipVersion: "~58.0.3", issue: 165, packageName: "expo-linear-gradient", state: "blocked" },
   { flagshipVersion: "~58.0.10", issue: 156, packageName: "expo-linking", state: "in progress" },
-  { flagshipVersion: "~58.0.3", issue: 156, packageName: "expo-localization", state: "blocked" },
+  {
+    flagshipVersion: "~58.0.3",
+    packageName: "expo-localization",
+    state: "works",
+    test: "packages/expo/e2e/expo-localization.json",
+  },
   { flagshipVersion: "~58.0.12", packageName: "expo-router", state: "shimmed", test: expoRouterTest },
   { flagshipVersion: "~58.0.6", packageName: "expo-screen-capture", state: "shimmed", test: expoDesktopServicesTest },
   {
@@ -103,7 +100,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
     state: "works",
     test: "packages/expo/e2e/expo-notifications.json",
   },
-  { flagshipVersion: "~58.0.10", issue: 275, packageName: "expo-image-picker", state: "blocked" },
+  { flagshipVersion: "~58.0.10", packageName: "expo-image-picker", state: "shimmed", test: imageTest },
   {
     flagshipVersion: "~58.0.7",
     packageName: "expo-crypto",
@@ -164,7 +161,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "~58.1.2", issue: 648, packageName: "expo-application", state: "in progress" },
   { flagshipVersion: "^0.2.2", issue: 649, packageName: "expo-paste-input", state: "blocked" },
   { flagshipVersion: "~58.0.4", issue: 650, packageName: "expo-document-picker", state: "blocked" },
-  { flagshipVersion: "~58.0.16", issue: 650, packageName: "expo-image-manipulator", state: "blocked" },
+  { flagshipVersion: "~58.0.16", packageName: "expo-image-manipulator", state: "shimmed", test: imageTest },
   { flagshipVersion: "58.0.3", issue: 650, packageName: "expo-image-loader", state: "blocked" },
   {
     flagshipVersion: "0.4.4",
@@ -290,6 +287,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "4.0.0", packageName: "@effect/sql-sqlite-react-native", state: "works", test: opSQLiteTest },
   { flagshipVersion: "0.3.2", issue: 164, packageName: "@react-native-masked-view/masked-view", state: "blocked" },
   { flagshipVersion: "2.13.1", issue: 169, packageName: "@shopify/react-native-skia", state: "blocked" },
+  { flagshipVersion: "2.0.4", packageName: "react-native-document-scanner-plugin", state: "shimmed", test: scanTest },
   { flagshipVersion: "4.7.0", issue: 144, packageName: "react-native-reanimated", state: "blocked" },
   { flagshipVersion: "15.15.5", issue: 167, packageName: "react-native-svg", state: "in progress" },
   { flagshipVersion: "3.3.0", issue: 162, packageName: "react-native-unistyles", state: "blocked" },

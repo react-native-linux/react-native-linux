@@ -23,8 +23,9 @@ contract for the app.
 6. **Patch or fork.** Record the concrete blocker and when the patch or fork can be removed.
 7. **Decline.** Record why and name the substitute the app can use.
 
-Compile new library-specific native code only when an application links that library. The existing
-core builds of Worklets, Reanimated, Expo modules, `gt-react-native` and the SVG painter predate this rule. Native libraries
+Compile new library-specific native code only when an application links that library. Expo's React Native
+config can omit Expo modules, so build their factories into the registry as specified in ADR-0004.
+The existing core builds of Worklets, Reanimated, `gt-react-native` and the SVG painter predate this rule. Native libraries
 need both a complete contract list and a real-package test to earn `works`. CI compares the declared native
 surface of pinned packages with the [coverage inventory](../library-coverage.json) and fails on unclassified
 members. The [View list](../prop-coverage.md) covers inherited `ViewProps`. Eight earlier `works` rows are exempt

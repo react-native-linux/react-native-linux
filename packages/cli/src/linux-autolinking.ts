@@ -4,6 +4,7 @@ import type {
   AutolinkingVerdict,
   NativeBuildDescriptor,
 } from "./linux-autolinking-types.ts";
+import { documentScanner } from "./linux-autolinking-types.ts";
 import path from "node:path";
 
 const linuxPlatformName = "linux";
@@ -194,6 +195,10 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
     return linkExplicitly(dependency, linux);
   }
 
+  if (dependency.name === documentScanner.packageName) {
+    return documentScanner;
+  }
+
   if (dependency.name === "@op-engineering/op-sqlite") {
     return {
       kind: "linked",
@@ -258,10 +263,7 @@ const toDependency = ([name, value]: readonly [string, unknown]): readonly Autol
   ];
 };
 
-/**
- * The part of the community CLI's `react-native config` JSON discovery reads: the application root and, per
- * dependency, its root and its Android and Linux descriptors. Anything else, and any malformed entry, is ignored.
- */
+/** Read roots and Android and Linux descriptors from `react-native config`, ignoring malformed entries. */
 const parseReactNativeConfig = (
   contents: string,
 ): { readonly dependencies: readonly AutolinkingDependency[]; readonly root: string } => {
@@ -286,12 +288,7 @@ const readOptedOutDependencyNames = (applicationConfig: unknown): ReadonlySet<st
   return new Set(Object.keys(dependencies).filter((name) => optsOut(dependencies[name])));
 };
 
-/**
- * Issue #146: every dependency the community CLI's `config` resolved gets exactly one verdict, by the rules of
- * docs/research/ecosystem-compatibility.md §4.1, in that section's order except that the opt-out is decided first,
- * because it wins over every other rule. File access goes through the request, so discovery is a pure function of
- * the dependency tree and the files it names.
- */
+/** #146: one verdict per dependency (docs/research/ecosystem-compatibility.md §4.1), with opt-out first. */
 const discoverLinuxAutolinking = (request: AutolinkingRequest): readonly AutolinkingVerdict[] =>
   request.dependencies
     .toSorted((left, right) => left.name.localeCompare(right.name))

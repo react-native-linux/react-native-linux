@@ -35,6 +35,7 @@ it("checks runtime exports, including the enums in Localization.types", () => {
 });
 
 it.each([
+  ["export * from '../Other.types';", "export * from ../Other.types"],
   ["export * from './unknown';", "export * from ./unknown"],
   ["export declare class View {}", "ClassDeclaration"],
   ["export default controller;", "ExportDefaultDeclaration"],
