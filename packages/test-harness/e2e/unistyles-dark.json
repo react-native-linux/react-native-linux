@@ -1,0 +1,13 @@
+{
+  "name": "unistyles-dark",
+  "bundle": "unistyles.tsx",
+  "harnessAutolinking": true,
+  "windowFlags": ["--no-decorations"],
+  "ready": "unistyles: light #146862 1280x720 xl button y=260 h=56",
+  "frames": 300,
+  "steps": ["click 640 490", "await unistyles: dark #ffc873 1280x720 xl button y=260 h=56"],
+  "expect": [
+    "unistyles: light #146862 1280x720 xl button y=260 h=56",
+    "unistyles: dark #ffc873 1280x720 xl button y=260 h=56"
+  ]
+}
