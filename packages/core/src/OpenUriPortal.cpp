@@ -87,6 +87,12 @@ void OpenUriPortal::openFile(const std::filesystem::path& file) {
         throw std::runtime_error("cannot share " + file.string() + ": not a regular file");
     }
 
+    request(nullptr, descriptor);
+}
+
+void OpenUriPortal::openUri(const std::string& uri) { request(uri.c_str(), -1); }
+
+void OpenUriPortal::request(const char* uri, int descriptor) {
     int result = 0;
     sd_bus* const bus = connection(result);
 
@@ -96,8 +102,10 @@ void OpenUriPortal::openFile(const std::filesystem::path& file) {
 
     SdBusError error;
 
-    result = sd_bus_call_method(bus, kDestination, kPath, kInterface, "OpenFile", &error.value, nullptr, "sha{sv}", "",
-                                descriptor, 1, "ask", "b", 1);
+    result = uri == nullptr ? sd_bus_call_method(bus, kDestination, kPath, kInterface, "OpenFile", &error.value,
+                                                 nullptr, "sha{sv}", "", descriptor, 1, "ask", "b", 1)
+                            : sd_bus_call_method(bus, kDestination, kPath, kInterface, "OpenURI", &error.value, nullptr,
+                                                 "ssa{sv}", "", uri, 1, "ask", "b", 1);
 
     if (result < 0) {
         sd_bus_error_set_errno(&error.value, result);

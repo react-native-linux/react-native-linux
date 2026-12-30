@@ -5,6 +5,7 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <systemd/sd-bus.h>
 
 namespace react_native_linux {
@@ -44,8 +45,11 @@ public:
      * cannot be reached, or the portal refuses or does not answer within `timeout`.
      */
     void openFile(const std::filesystem::path& file);
+    void openUri(const std::string& uri);
 
 private:
+    void request(const char* uri, int descriptor);
+
     struct BusClose {
         void operator()(sd_bus* bus) const noexcept;
     };

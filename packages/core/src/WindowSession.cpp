@@ -88,6 +88,7 @@ WindowSession::WindowSession(const std::string& bundlePath, std::optional<std::s
 #ifdef RNL_ENABLE_OPEN_URI_PORTAL
     auto portal = std::make_shared<OpenUriPortal>();
 
+    reactHost_.fileSharing().openUri = [portal](const std::string& uri) { portal->openUri(uri); };
     reactHost_.fileSharing().isAvailable = [portal] { return portal->isAvailable(); };
     reactHost_.fileSharing().share = [portal](const std::filesystem::path& file) { portal->openFile(file); };
 #endif

@@ -26,6 +26,7 @@ const HARNESS_LIBRARIES = [
   "react-native-document-scanner-plugin",
   "react-native-nitro-modules",
   "react-native-safe-area-context",
+  "react-native-share",
   "react-native-svg",
 ];
 

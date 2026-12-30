@@ -82,6 +82,12 @@ public:
         return lastOpenFile_;
     }
 
+    [[nodiscard]] std::string lastUri() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+
+        return lastUri_;
+    }
+
     /** How many connections callers opened. */
     [[nodiscard]] std::size_t connections() {
         const std::lock_guard<std::mutex> lock(mutex_);
@@ -138,6 +144,19 @@ private:
             return behavior_ != Behavior::StopsReadingAfterVersion;
         } else if (sd_bus_message_is_method_call(message, "org.freedesktop.portal.OpenURI", "OpenFile") > 0) {
             answerOpenFile(message);
+        } else if (sd_bus_message_is_method_call(message, "org.freedesktop.portal.OpenURI", "OpenURI") > 0) {
+            const char* parentWindow = nullptr;
+            const char* uri = nullptr;
+            const char* option = nullptr;
+            int ask = 0;
+
+            if (sd_bus_message_read(message, "ssa{sv}", &parentWindow, &uri, 1, &option, "b", &ask) > 0) {
+                EXPECT_STREQ(parentWindow, "");
+                EXPECT_STREQ(option, "ask");
+                EXPECT_EQ(ask, 1);
+                lastUri_ = uri;
+            }
+            sd_bus_reply_method_return(message, "o", "/org/freedesktop/portal/desktop/request/1_1/rnl");
         } else {
             sd_bus_reply_method_errorf(message, SD_BUS_ERROR_UNKNOWN_METHOD, "unexpected call");
         }
@@ -181,6 +200,7 @@ private:
     Behavior behavior_;
     std::mutex mutex_;
     std::optional<OpenFileCall> lastOpenFile_;
+    std::string lastUri_;
     std::vector<std::unique_ptr<sd_bus, BusUnref>> clients_;
     // Last, so its thread stops before anything `answer` reads goes.
     PeerBus peer_;
@@ -218,6 +238,27 @@ TEST_F(OpenUriPortalTest, NoBusAFailingPortalOrASilentOneIsUnavailableWithoutHan
     EXPECT_FALSE(OpenUriPortal(failing.opener()).isAvailable());
     EXPECT_FALSE(OpenUriPortal(silent.opener(), kShortTimeout).isAvailable());
     EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(2));
+}
+
+TEST_F(OpenUriPortalTest, TheChooserGetsTheUnchangedLinkOnTheSameConnectionAsFiles) {
+    FakeOpenUriPortal portal(FakeOpenUriPortal::Behavior::Serves);
+    const std::string link = "https://example.org/shared/a%2Fb?c=d#e";
+    {
+        OpenUriPortal client(portal.opener());
+        client.openFile(file_);
+        client.openUri(link);
+        EXPECT_EQ(portal.lastUri(), link);
+        EXPECT_EQ(portal.connections(), 1);
+        EXPECT_EQ(portal.connectedClients(), 1);
+    }
+    EXPECT_EQ(portal.connectedClients(), 0);
+}
+
+TEST_F(OpenUriPortalTest, ARefusedLinkOrMissingBusFailsTheRequest) {
+    FakeOpenUriPortal refusing(FakeOpenUriPortal::Behavior::Fails);
+
+    EXPECT_THROW(OpenUriPortal(refusing.opener()).openUri("https://example.org"), std::runtime_error);
+    EXPECT_THROW(OpenUriPortal(failingWith(-ENOENT)).openUri("https://example.org"), std::system_error);
 }
 
 /** The file reaches the portal as a read-only descriptor, with no parent window and the chooser asked for. */

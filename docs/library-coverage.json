@@ -1005,5 +1005,29 @@
         "issue": "#922"
       }
     ]
+  },
+  "react-native-share": {
+    "version": "12.3.1",
+    "entries": [
+      {
+        "owners": ["RNShare"],
+        "members": ["method.getConstants"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/ExpoStartupModulesTest.cpp"
+      },
+      {
+        "owners": ["RNShare"],
+        "members": ["method.open"],
+        "state": "deviating",
+        "reason": "The portal accepts one HTTP(S) link or local file. Only that resource is sent. Acceptance does not report a later dismissal.",
+        "issue": "#170"
+      },
+      {
+        "owners": ["RNShare"],
+        "members": ["method.isBase64File", "method.isPackageInstalled", "method.shareSingle"],
+        "state": "not-implemented",
+        "issue": "#170"
+      }
+    ]
   }
 }

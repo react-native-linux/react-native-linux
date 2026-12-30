@@ -91,6 +91,10 @@ if(NOT IS_SYMLINK ${RNL_TURBO_MODULE_FIXTURE_INCLUDE_DIR}/ReactCommon)
         ${RNL_TURBO_MODULE_FIXTURE_INCLUDE_DIR}/ReactCommon SYMBOLIC)
 endif()
 
+if(TARGET react_codegen_RNShareSpec)
+    set_property(SOURCE ExpoStartupModulesTest.cpp APPEND PROPERTY COMPILE_DEFINITIONS RNL_HAS_SHARE)
+endif()
+
 # The upstream suites, each compiled unmodified from its upstream path — link, don't copy — so a version bump
 # re-runs them at the new SHA. jsi/jsi/test/testlib.cpp is upstream's JSI conformance suite; the only source of
 # ours in this binary is HermesRuntimeFactory.cpp, which supplies the runtimeGenerators() it declares but does

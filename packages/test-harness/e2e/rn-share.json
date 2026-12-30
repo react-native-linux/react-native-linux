@@ -1,0 +1,10 @@
+{
+  "name": "rn-share",
+  "bundle": "rn-share.tsx",
+  "harnessAutolinking": true,
+  "ready": "share rejected",
+  "frames": 600,
+  "steps": ["sleep 100"],
+  "automation": { "listErrorsMustBeEmpty": true },
+  "expect": ["share social email", "share rejected not_available"]
+}
