@@ -11,6 +11,7 @@ import { workspaceListFilterIcon, type WorkspaceListHeaderProps } from "./Worksp
 export function WorkspaceListHeader({ sidebar, filter, onOpenSettings, onOpenEnvironments }: WorkspaceListHeaderProps) {
   const [open, setOpen] = useState(false);
   const { width } = useWindowDimensions();
+  // The compact stack renders WorkspaceRootTitle outside its workspace tabs provider, where useWorkspaceTabs() returns null (#906).
   if (!sidebar) {
     return (
       <NativeStackScreenOptions

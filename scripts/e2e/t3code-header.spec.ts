@@ -1,4 +1,4 @@
-import { checkSidebar, isInputReady } from "./t3code-header.ts";
+import { checkCompact, checkSidebar, isInputReady } from "./t3code-header.ts";
 import { describe, expect, it } from "vitest";
 
 const SIDEBAR_WIDTH = 280;
@@ -21,6 +21,9 @@ const tree = (...children: readonly unknown[]): unknown[] => [
 
 const detail = { frame: { height: 720, width: 520, [LEFT]: SIDEBAR_WIDTH, [TOP]: 0 } };
 const workspace = (...children: readonly unknown[]): unknown[] => tree(...children, detail);
+const compact = (...children: readonly unknown[]): unknown[] => [
+  { children, frame: { height: 720, width: 500, [LEFT]: 0, [TOP]: 0 } },
+];
 
 describe("the paired T3 Code sidebar", () => {
   it("requires both pointer binding and keyboard focus", () => {
@@ -33,6 +36,14 @@ describe("the paired T3 Code sidebar", () => {
 
   it("measures nested actions and list content in window coordinates", () => {
     expect(() => checkSidebar(workspace(title, actions, list), SIDEBAR_WIDTH)).not.toThrow();
+  });
+
+  it("requires the compact window and a visible title inside its header", () => {
+    expect(() => checkCompact(compact(title))).not.toThrow();
+    expect(() => checkCompact(tree(title))).toThrow();
+    expect(() => checkCompact(compact())).toThrow();
+    expect(() => checkCompact(compact({ ...title, frame: { ...title.frame, [TOP]: HEADER_HEIGHT } }))).toThrow();
+    expect(() => checkCompact(compact({ ...title, frame: { ...title.frame, [LEFT]: 410 } }))).toThrow();
   });
 
   it.each([

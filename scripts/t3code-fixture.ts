@@ -151,7 +151,7 @@ const driveWindow = async (
   compositor: Compositor,
   trace: { isClosed: boolean; launchedAt: number; text: string },
   runtimeDirectory: string,
-): Promise<WindowRun | null> => {
+): Promise<WindowRun> => {
   const wayland = await waitForSocketName(runtimeDirectory);
   const startup =
     wayland === null
@@ -168,12 +168,9 @@ const driveWindow = async (
       : null;
   compositor.stdin?.end();
   const isTraceClosed = wayland !== null && (await waitUntil(() => trace.isClosed, EXIT_TIMEOUT_MS));
-  if (typeof failure === "string") {
-    fail(`${failure}\ntrace tail:\n${tailLines(trace.text)}`);
-    return null;
-  }
   return {
     ...startup,
+    ...(typeof failure === "string" ? { driverFailure: failure } : {}),
     exitCode: compositor.exitCode,
     hasSocket: wayland !== null,
     isTraceClosed,
@@ -183,7 +180,7 @@ const driveWindow = async (
 };
 
 /** The window, handed the link as a bare argument: the activation URL `Linking.getInitialURL` answers (#363). */
-const runWindow = async (link: string, rig: Rig): Promise<WindowRun | null> => {
+const runWindow = async (link: string, rig: Rig): Promise<WindowRun> => {
   const runtimeDirectory = mkdtempSync(path.join(tmpdir(), "rnl-t3code-"));
 
   try {
@@ -242,10 +239,7 @@ const runWithServer = async (server: Server, rig: Rig): Promise<void> => {
   }
 
   rmSync(screenshotPath, { force: true });
-  const run = await runWindow(buildPairingLink(pairingUrl), rig);
-  if (run !== null) {
-    reportRun(run);
-  }
+  reportRun(await runWindow(buildPairingLink(pairingUrl), rig));
 };
 
 const runAgainstServer = async (rig: Rig): Promise<void> => {

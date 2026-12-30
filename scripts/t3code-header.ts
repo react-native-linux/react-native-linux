@@ -1,5 +1,5 @@
 import { AssertionError, strict as assert } from "node:assert";
-import { checkSidebar, isInputReady } from "./e2e/t3code-header.ts";
+import { checkCompact, checkSidebar, isInputReady } from "./e2e/t3code-header.ts";
 import { findAutomationSocketPath, requestAutomation } from "./e2e/automation.ts";
 import { flattenAccessibilityNodes, isMainScreenButton } from "./e2e/t3code-startup.ts";
 import { setTimeout as delay } from "node:timers/promises";
@@ -27,7 +27,9 @@ interface Session {
 const read = async ({ socket }: Session, command: string, file?: string): Promise<Node> => {
   const request = typeof file === "string" ? { command, path: file } : { command };
   const { result, failure } = await requestAutomation(socket, request, TIMEOUT_MS);
-  assert.ok(result, String(failure));
+  if (result === null) {
+    throw new Error(`${command}: ${String(failure)}`);
+  }
   return result;
 };
 
@@ -58,6 +60,7 @@ const settingsOpen = (nodes: Nodes): boolean =>
   nodes.some(({ name, role }) => name === "Settings" && role === "heading");
 const hasTitle = (nodes: Nodes): boolean =>
   nodes.some(({ name, role }) => name === "T3 Code, Threads" && role === "heading");
+const workspaceOpen = (nodes: Nodes): boolean => hasTitle(nodes) && nodes.some((node) => isMainScreenButton(node));
 
 const checkLayout = async (session: Session, width: number): Promise<void> => {
   await retry(async () => {
@@ -68,10 +71,9 @@ const checkLayout = async (session: Session, width: number): Promise<void> => {
     session,
     "sidebar controls and New thread",
     (nodes) =>
-      hasTitle(nodes) &&
+      workspaceOpen(nodes) &&
       nodes.some(({ name, role }) => name === "Filter threads" && role === "button") &&
-      nodes.some(({ name, role }) => name === "Open settings" && role === "button") &&
-      nodes.some((node) => isMainScreenButton(node)),
+      nodes.some(({ name, role }) => name === "Open settings" && role === "button"),
   );
 };
 
@@ -120,13 +122,45 @@ const checkSettings = async (session: Session, steps: string[]): Promise<void> =
     (nodes) => settingsOpen(nodes) && nodes.some(({ name, role }) => name === "General" && role === "button"),
   );
   session.input.send(key("Escape"));
-  await waitFor(session, "return to workspace", (nodes) => !settingsOpen(nodes));
+  await waitFor(session, "return to workspace", (nodes) => !settingsOpen(nodes) && workspaceOpen(nodes));
 };
 
 const resize = (session: Session, modeWidth: string): void => {
   for (const mode of [["--off"], ["--on", "--custom-mode", `${modeWidth}x720@60Hz`]]) {
-    execFileSync("wlr-randr", ["--output", "HEADLESS-1", ...mode], { env: session.input.environment });
+    execFileSync("wlr-randr", ["--output", "HEADLESS-1", ...mode], {
+      env: session.input.environment,
+      timeout: TIMEOUT_MS,
+    });
   }
+};
+
+const checkNarrow = async (session: Session): Promise<void> => {
+  resize(session, "800");
+  await checkLayout(session, NARROW_WIDTH);
+  await read(session, "TakeScreenshot", path.join(session.artifacts, "sidebar-280.png"));
+  session.input.send(key("space"));
+  await waitFor(session, "narrow filter", menuOpen);
+  session.input.send(key("Escape"));
+  await waitFor(session, "narrow filter dismissal", (nodes) => !menuOpen(nodes) && workspaceOpen(nodes));
+  await checkSettings(session, [...key("Tab"), ...key("Return")]);
+};
+
+const checkResize = async (session: Session): Promise<void> => {
+  await checkNarrow(session);
+  resize(session, "500");
+  await retry(async () => {
+    const { roots } = await read(session, "DumpVisualTree");
+    checkCompact(roots);
+  });
+  await waitFor(
+    session,
+    "compact title",
+    (nodes) => hasTitle(nodes) && !nodes.some(({ name }) => name === "Filter threads" || name === "Open settings"),
+  );
+  await read(session, "TakeScreenshot", path.join(session.artifacts, "compact.png"));
+  resize(session, "1280");
+  await checkLayout(session, DEFAULT_WIDTH);
+  await checkSettings(session, ["click 355 32"]);
 };
 
 const exerciseSidebar = async (session: Session, screenshot: string): Promise<void> => {
@@ -134,22 +168,7 @@ const exerciseSidebar = async (session: Session, screenshot: string): Promise<vo
   await read(session, "TakeScreenshot", screenshot);
   await checkSettings(session, ["click 355 32"]);
   await checkFilter(session);
-};
-
-const checkResize = async (session: Session): Promise<void> => {
-  resize(session, "800");
-  await checkLayout(session, NARROW_WIDTH);
-  await read(session, "TakeScreenshot", path.join(session.artifacts, "sidebar-280.png"));
-  await checkSettings(session, [...key("Tab"), ...key("Return")]);
-  resize(session, "500");
-  await waitFor(
-    session,
-    "compact title",
-    (nodes) => hasTitle(nodes) && !nodes.some((node) => isMainScreenButton(node)),
-  );
-  resize(session, "1280");
-  await checkLayout(session, DEFAULT_WIDTH);
-  await checkSettings(session, ["click 355 32"]);
+  await checkResize(session);
 };
 
 const driveHeader = async (
@@ -161,14 +180,14 @@ const driveHeader = async (
   assert.ok(socket !== null, "Missing T3 automation socket");
   const input = startInjector(display.runtimeDirectory, display.wayland);
   const session = { artifacts: path.dirname(screenshot), input, socket };
+  let failure: string | null = null;
   try {
     assert.ok(await waitUntil(() => isInputReady(readTrace()), TIMEOUT_MS), "Pointer binding and keyboard focus");
     await exerciseSidebar(session, screenshot);
-    await checkResize(session);
   } finally {
-    const { failure } = await input.finish();
-    assert.equal(failure, null);
+    ({ failure } = await input.finish());
   }
+  assert.equal(failure, null);
 };
 
 export { driveHeader };

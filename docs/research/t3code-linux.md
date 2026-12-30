@@ -179,12 +179,14 @@ The original dependency order for epic #634, with the current fixture command be
    We require the `t3code` CI job before merging so a runtime or rendering regression in the real app cannot
    pass on the strength of the smaller test bundles alone (#821). The maintainer updating the pin changes
    `T3CODE_REVISION` in a dedicated PR, reruns the fixture, and reviews any golden changes.
-   The paired fixture captures the empty workspace before input. It checks the Filter and Settings actions
-   by pointer and keyboard at 1280 and 800 px (#906). The sidebar shrinks from 380 to 280 px. Its header
-   stays 64 px high with a 16 px title inset and 4 px list margins. The fixture checks the compact title
-   at 500 px and reopens Settings after restoring the 1280 px window.
-   A separate `native-stack` scenario measures a representative first row. Mounting T3’s populated list
-   currently triggers a rejected screen reader query (#907).
+   The paired fixture captures the empty workspace at 1280 px. It clicks Settings and Filter, dismisses
+   the menu with an outside click, then uses the keyboard to select and verify a filter. At 800 px it
+   reopens Filter with Space, dismisses it with Escape and opens Settings with Tab and Enter (#906).
+   The sidebar shrinks from 380 to 280 px. Its header stays 64 px high with a 16 px title inset and 4 px
+   list margins. At 500 px the fixture checks the compact title and the absence of both sidebar actions.
+   After restoring the 1280 px window, it clicks Settings again.
+   A separate `native-stack` scenario measures a representative first row. The T3 fixture uses an empty
+   workspace, so it does not exercise a populated list (#907).
 8. **The measurement**: against the Electron build (#642), with frame pacing (#20) and the trace surface (#90).
 
 Secondary screens come after the fixture: attachments (#650), webviews (#272), notifications (#274), the image

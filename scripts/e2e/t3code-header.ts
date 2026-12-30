@@ -7,6 +7,7 @@ const ORIGIN = 0;
 const UNIQUE = 1;
 
 const HEADER_HEIGHT = 64;
+const COMPACT_WIDTH = 500;
 const TITLE_INSET = 16;
 const LIST_MARGIN = 4;
 const DIVIDER = 1;
@@ -47,18 +48,28 @@ const unique = (elements: readonly ElementBounds[], name: string): ElementBounds
   return match;
 };
 
+const checkHeaderBounds = (item: ElementBounds, width: number): void => {
+  assert.ok(item.left >= ORIGIN && item.right <= width && item.right > item.left, String(item.label));
+  assert.ok(item.top >= ORIGIN && item.bottom <= HEADER_HEIGHT && item.bottom > item.top, String(item.label));
+};
+
+const checkCompact = (roots: unknown): void => {
+  const elements = bounds(roots);
+  const [window] = elements;
+  assert.ok(window);
+  assert.equal(window.right - window.left, COMPACT_WIDTH);
+  checkHeaderBounds(unique(elements, "T3 Code, Threads"), COMPACT_WIDTH);
+};
+
 const checkHeader = (elements: readonly ElementBounds[], width: number): void => {
   const title = unique(elements, "T3 Code, Threads");
   const filter = unique(elements, "Filter threads");
   const settings = unique(elements, "Open settings");
 
   assert.equal(title.left, TITLE_INSET);
-  assert.ok(title.right <= filter.left && filter.right <= settings.left && settings.right <= width, "Header overlap");
+  assert.ok(title.right <= filter.left && filter.right <= settings.left, "Header overlap");
   for (const item of [title, filter, settings]) {
-    assert.ok(
-      item.top >= ORIGIN && item.bottom <= HEADER_HEIGHT && item.bottom > item.top && item.right > item.left,
-      String(item.label),
-    );
+    checkHeaderBounds(item, width);
   }
 };
 
@@ -80,4 +91,4 @@ const checkSidebar = (roots: unknown, width: number): void => {
 
 const isInputReady = (trace: string): boolean => trace.includes(POINTER_BOUND_TRACE_LINE) && isKeyboardFocused(trace);
 
-export { checkSidebar, isInputReady };
+export { checkCompact, checkSidebar, isInputReady };

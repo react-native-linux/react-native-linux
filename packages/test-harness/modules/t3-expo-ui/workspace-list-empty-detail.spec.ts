@@ -9,21 +9,22 @@ const { WorkspaceListEmptyDetail: renderDetail } = await vi.importActual<{
     hasConnections: boolean;
     onAddConnection: () => void;
     onStartNewTask: () => void;
-  }) => unknown;
+  }) => { props: { children: readonly { props: Record<string, unknown> }[] } };
 }>("./src/features/layout/workspace/WorkspaceListEmptyDetail.linux.tsx");
 
 describe("the Linux workspace detail", () => {
   it.each([false, true])("offers an environment only when unpaired (hasConnections=%s)", (hasConnections) => {
     const onAddConnection = vi.fn();
     const onStartNewTask = vi.fn();
-    const detail = renderDetail({ hasConnections, onAddConnection, onStartNewTask });
+    const [header, detail] = renderDetail({ hasConnections, onAddConnection, onStartNewTask }).props.children;
 
-    expect(detail).toHaveProperty("props.children[1].props.onStartNewTask", onStartNewTask);
-    const addConnection = "props.children[1].props.onAddConnection";
+    expect(header?.props).toMatchObject({ options: { headerShown: false }, optionsVersion: 800 });
+    expect(detail?.props["onStartNewTask"]).toBe(onStartNewTask);
+    const addConnection = detail?.props["onAddConnection"];
     if (hasConnections) {
-      expect(detail).not.toHaveProperty(addConnection, onAddConnection);
+      expect(addConnection).toBeUndefined();
     } else {
-      expect(detail).toHaveProperty(addConnection, onAddConnection);
+      expect(addConnection).toBe(onAddConnection);
     }
   });
 });
