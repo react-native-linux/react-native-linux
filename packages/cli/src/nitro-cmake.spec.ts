@@ -49,7 +49,7 @@ it("builds the shared and implementation sources and registers only Math from th
   expect(registration).not.toContain("Camera");
 });
 
-it("isolates each package's HybridCounter.hpp and Configuration.hpp from the host and the other package", () => {
+const generateCounters = (): { readonly cmake: string; readonly registration: string } => {
   const all = { implementationClassName: "HybridCounter", language: "c++" };
   const rounds = { all: { implementationClassName: "HybridRounds", language: "c++" } };
   const files: Readonly<Record<string, string>> = {
@@ -73,29 +73,41 @@ it("isolates each package's HybridCounter.hpp and Configuration.hpp from the hos
     readFile: (file) => files[file] ?? null,
   }).filter((verdict) => verdict.kind === "linked");
 
-  const cmake = generateAutolinkingCMake(libraries, [], "/app/build");
-  const registration = generateAutolinkingRegistration(libraries, []);
+  return {
+    cmake: generateAutolinkingCMake(libraries, [], "/app/build"),
+    registration: generateAutolinkingRegistration(libraries, []),
+  };
+};
+
+it.each(["Laps", "Steps"])("isolates %s's HybridCounter.hpp and Configuration.hpp from the other package", (name) => {
+  const { cmake } = generateCounters();
+  const target = `rnl_nitro_${name}`;
+  const directory = `/app/${name.toLowerCase()}`;
+  const source = `"${binaryDirectory}/${target}.cpp"`;
+
+  expect(cmake).toContain(
+    [
+      `file(GENERATE OUTPUT ${source} CONTENT [=[`,
+      "#include <memory>",
+      "#include <NitroModules/HybridObjectRegistry.hpp>",
+      "#include <HybridCounter.hpp>",
+    ].join("\n"),
+  );
+  expect(cmake).toContain(`add_library(${target} OBJECT \${${target}_SOURCES} ${source})`);
+  expect(cmake).toContain(`void register_${target}() {`);
+  expect(cmake).toContain(`std::make_shared<::margelo::nitro::${name.toLowerCase()}::HybridCounter>()`);
+  expect(cmake).toContain(
+    `target_include_directories(${target} PRIVATE "${directory}/cpp" "${directory}/nitrogen/generated/shared/c++")`,
+  );
+  expect(cmake).toContain(`target_link_libraries(${target} PRIVATE NitroModules)`);
+});
+
+it("registers both packages without exposing their headers or adding a target per hybrid", () => {
+  const { cmake, registration } = generateCounters();
 
   for (const name of ["Laps", "Steps"]) {
     const target = `rnl_nitro_${name}`;
-    const directory = `/app/${name.toLowerCase()}`;
-    const source = `"${binaryDirectory}/${target}.cpp"`;
 
-    expect(cmake).toContain(
-      [
-        `file(GENERATE OUTPUT ${source} CONTENT [=[`,
-        "#include <memory>",
-        "#include <NitroModules/HybridObjectRegistry.hpp>",
-        "#include <HybridCounter.hpp>",
-      ].join("\n"),
-    );
-    expect(cmake).toContain(`add_library(${target} OBJECT \${${target}_SOURCES} ${source})`);
-    expect(cmake).toContain(`void register_${target}() {`);
-    expect(cmake).toContain(`std::make_shared<::margelo::nitro::${name.toLowerCase()}::HybridCounter>()`);
-    expect(cmake).toContain(
-      `target_include_directories(${target} PRIVATE "${directory}/cpp" "${directory}/nitrogen/generated/shared/c++")`,
-    );
-    expect(cmake).toContain(`target_link_libraries(${target} PRIVATE NitroModules)`);
     expect(registration).toContain(`void register_${target}();`);
     expect(registration).toContain(`    register_${target}();`);
   }

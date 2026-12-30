@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { discoverLinuxAutolinking, parseReactNativeConfig } from "./linux-autolinking.ts";
-import { readFileSync } from "node:fs";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 
 const snapshotIndentation = 2;
 const unistylesShared = "/flagship/node_modules/react-native-unistyles/nitrogen/generated/shared/c++";
@@ -17,7 +17,7 @@ const files: Readonly<Record<string, string>> = {
   ...Object.fromEntries(
     Object.entries(recordedUnistylesMethodCounts).map(([name, length]) => [
       `${unistylesShared}/Hybrid${name}Spec.hpp`,
-      Array.from({ length }, (_, index) => `virtual void method${index}() = 0;`).join("\n"),
+      Array.from({ length }, (_unused, index) => `virtual void method${index}() = 0;`).join("\n"),
     ]),
   ),
   "/flagship/node_modules/expo/expo-module.config.json":

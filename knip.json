@@ -53,6 +53,7 @@
         "react-native-keyboard-controller",
         "react-native-safe-area-context",
         "react-native-svg",
+        "react-native-unistyles",
         "tinybench"
       ]
     },

@@ -172,45 +172,28 @@ describe("discoverLinuxAutolinking, an explicit platforms.linux descriptor", () 
 describe("discoverLinuxAutolinking, Nitro", () => {
   const header = `${cppLibrary.root}/nitrogen/generated/shared/c++/HybridCameraSpec.hpp`;
   const hybridFiles = { ...cppLibraryFiles, [header]: "virtual void capture() = 0;" };
-  const expoConfig = `${cppLibrary.root}/expo-module.config.json`;
+  const withExpo = { ...hybridFiles, [`${cppLibrary.root}/expo-module.config.json`]: "{}" };
+  const withJni = { ...hybridFiles, [cppLibrarySourcePath]: "#include <jni.h>" };
+  const spec = `${header} (1 pure virtual method)`;
+  const moduleFields = { cmakeListsPath: cppLibraryCMakeListsPath, moduleHeaderName: "CppLibraryImpl" };
 
-  it("keeps the C++ TurboModule fallback when only Nitro headers are present", () => {
-    const verdict = discoverOne(cppLibrary, hybridFiles);
+  it.each([
+    [{ ...moduleFields, rule: "cxx-fallback" }, hybridFiles, "missing nitro.json", spec],
+    [{ kind: "expo-module" }, withExpo, "does not list linux", spec],
+    [{ kind: "rejected" }, withJni, "includes <jni.h>", "missing nitro.json"],
+  ])("keeps %j alongside Nitro diagnostics without a manifest", (expected, files, reason, detail) => {
+    const verdict = discoverOne(cppLibrary, files);
 
-    expect(verdict).toMatchObject({
-      cmakeListsPath: cppLibraryCMakeListsPath,
-      moduleHeaderName: "CppLibraryImpl",
-      rule: "cxx-fallback",
-    });
-    expect(verdict?.message).toContain("missing nitro.json");
-    expect(verdict?.message).toContain(`${header} (1 pure virtual method)`);
+    expect(verdict).toMatchObject(expected);
+    expect(verdict?.message).toContain(reason);
+    expect(verdict?.message).toContain(detail);
   });
 
   it("prefers Nitro with a manifest even when Expo and Android descriptors exist", () => {
-    const verdict = discoverOne(cppLibrary, {
-      ...hybridFiles,
-      [expoConfig]: "{}",
-      [`${cppLibrary.root}/nitro.json`]: "{}",
-    });
+    const verdict = discoverOne(cppLibrary, { ...withExpo, [`${cppLibrary.root}/nitro.json`]: "{}" });
 
     expect(verdict).toMatchObject({ kind: "nitro" });
     expect(verdict?.message).toContain("no registrations in nitro.json");
-  });
-
-  it("preserves Expo precedence over Android and appends the Nitro diagnostic without a manifest", () => {
-    const verdict = discoverOne(cppLibrary, { ...hybridFiles, [expoConfig]: "{}" });
-
-    expect(verdict).toMatchObject({ kind: "expo-module" });
-    expect(verdict?.message).toContain("does not list linux");
-    expect(verdict?.message).toContain(`${header} (1 pure virtual method)`);
-  });
-
-  it("keeps the reason for rejecting Android alongside the missing manifest", () => {
-    const verdict = discoverOne(cppLibrary, { ...hybridFiles, [cppLibrarySourcePath]: "#include <jni.h>" });
-
-    expect(verdict).toMatchObject({ kind: "rejected" });
-    expect(verdict?.message).toContain("includes <jni.h>");
-    expect(verdict?.message).toContain("missing nitro.json");
   });
 
   it("fails loudly, naming the file, when a config is not a JSON object", () => {

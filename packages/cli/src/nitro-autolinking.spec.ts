@@ -1,7 +1,7 @@
 import type { AutolinkingDependency, AutolinkingVerdict } from "./linux-autolinking-types.ts";
 import { assert, describe, expect, it } from "vitest";
-import { discoverLinuxAutolinking } from "./linux-autolinking.ts";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { discoverLinuxAutolinking } from "./linux-autolinking.ts";
 import { generateAutolinkingCMake } from "./autolinking-cmake.ts";
 import path from "node:path";
 import { readNitroMethods } from "./nitro-autolinking.ts";
@@ -111,7 +111,9 @@ describe("Nitro hybrid discovery", () => {
     });
     expect(verdict?.message).toContain('no C++ "all" implementation for Camera');
   });
+});
 
+describe("Nitro package eligibility", () => {
   it("skips the entire package when Multiply has a source file but no implementation header", () => {
     const autolinking = { Add: { cpp: "Adder" }, Multiply: { all: { ...all, implementationClassName: "Multiplier" } } };
     const add = path.join(math.root, shared, "HybridAddSpec.hpp");
@@ -150,7 +152,9 @@ describe("Nitro hybrid discovery", () => {
     expect(discover([explicit])).toMatchObject([{ rule: "explicit" }]);
     expect(discover([math], new Set([math.name]))).toMatchObject([{ kind: "opted-out" }]);
   });
+});
 
+describe("Nitro spec diagnostics", () => {
   it("reports all six Unistyles specs without assuming a registration from a generated header", () => {
     const packageName = "react-native-unistyles";
     const directory = path.join(harness, "node_modules", packageName);
@@ -189,18 +193,18 @@ describe("Nitro hybrid discovery", () => {
       expect(verdict.message).toContain(`${object}: missing ${spec}`);
     }
   });
+});
 
-  it("extracts pure virtual methods in declaration order, including callbacks", () => {
-    const declarations = [
-      "  virtual void observe(const std::function<void(int, int)>& callback) = 0;",
-      "  virtual void inherited();",
-      "  void loadHybridMethods() override;",
-      "  virtual double add(double left, double right)=0;",
-      "  virtual std::function<void()> subscribe() = 0; ",
-    ];
+it("extracts pure virtual methods in declaration order, including callbacks", () => {
+  const declarations = [
+    "  virtual void observe(const std::function<void(int, int)>& callback) = 0;",
+    "  virtual void inherited();",
+    "  void loadHybridMethods() override;",
+    "  virtual double add(double left, double right)=0;",
+    "  virtual std::function<void()> subscribe() = 0; ",
+  ];
 
-    expect(readNitroMethods(declarations.join("\r\n"))).toStrictEqual(["observe", "add", "subscribe"]);
-  });
+  expect(readNitroMethods(declarations.join("\r\n"))).toStrictEqual(["observe", "add", "subscribe"]);
 });
 
 describe("Nitro registration validation", () => {
