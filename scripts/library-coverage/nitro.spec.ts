@@ -14,7 +14,7 @@ it("classifies every shared Nitro method in the pinned Unistyles package", () =>
   assert.ok(typeof inventory === "object" && inventory !== null && UNISTYLES in inventory);
   expect(checkLibraryCoverage(root, { [UNISTYLES]: inventory[UNISTYLES] }, matrix)).toStrictEqual({
     problems: [],
-    summaries: ["react-native-unistyles 3.3.0: 0 implemented, 0 deviating, 45 not-implemented"],
+    summaries: ["react-native-unistyles 3.8.1: 0 implemented, 0 deviating, 45 not-implemented"],
   });
 });
 

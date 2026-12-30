@@ -291,7 +291,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "2.0.4", packageName: "react-native-document-scanner-plugin", state: "shimmed", test: scanTest },
   { flagshipVersion: "4.7.0", issue: 144, packageName: "react-native-reanimated", state: "blocked" },
   { flagshipVersion: "15.15.5", issue: 167, packageName: "react-native-svg", state: "in progress" },
-  { flagshipVersion: "3.3.0", issue: 162, packageName: "react-native-unistyles", state: "blocked" },
+  { flagshipVersion: "3.8.1", issue: 162, packageName: "react-native-unistyles", state: "blocked" },
   { flagshipVersion: "0.13.0", issue: 135, packageName: "react-native-worklets", state: "blocked" },
 ];
 
