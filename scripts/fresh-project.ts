@@ -32,6 +32,7 @@ const FRAME_COUNT = "120";
 const UPDATE_FLAG = "--update";
 const COMMAND_ARGUMENTS_START = 2;
 const ACTIVATION_URL = "fresh://open";
+const HERMES_BYTECODE_MAGIC = "c61fbc03c103191f";
 const LAUNCH_SCRIPT = "launch:linux";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
@@ -155,6 +156,10 @@ const unpackBundle = (name: string): void => {
   const archive = path.join(scratchDirectory, `${name}.tgz`);
   run("pnpm", ["pack", "--out", archive], directory);
   run("tar", ["-xzf", archive], directory);
+  const bundle = readFileSync(path.join(directory, "package", "build", "index.linux.bundle.js"));
+  if (!bundle.toString("hex").startsWith(HERMES_BYTECODE_MAGIC)) {
+    throw new Error("the packed app's bundle is not Hermes bytecode");
+  }
   if (!readFileSync(path.join(directory, "package", "build", "assets", "logo.png")).equals(readFileSync(image))) {
     throw new Error("the packed app did not preserve logo.png");
   }
