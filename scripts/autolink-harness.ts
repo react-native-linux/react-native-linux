@@ -34,7 +34,7 @@ const harnessRoot = path.join(repositoryRoot, "packages", "test-harness");
 
 const dependencyConfigOf = async (libraryRoot: string): Promise<DependencyConfig> => {
   const configPath = path.join(libraryRoot, "react-native.config.js");
-  if (path.basename(libraryRoot) === "react-native-nitro-modules" || existsSync(configPath) === false) {
+  if (path.basename(libraryRoot) === "react-native-nitro-modules" || !existsSync(configPath)) {
     return { platforms: {}, root: libraryRoot };
   }
   const module: unknown = await import(pathToFileURL(configPath).href);
