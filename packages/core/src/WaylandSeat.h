@@ -20,6 +20,7 @@ struct wl_pointer_listener;
 struct wl_seat;
 struct wl_seat_listener;
 struct wl_surface;
+struct wl_touch;
 struct xkb_context;
 struct xkb_keymap;
 struct xkb_state;
@@ -37,11 +38,7 @@ class TextInputClient;
 constexpr uint32_t kMinimumSeatVersion = 5;
 
 /**
- * One `wl_seat`: a mouse pointer, a keyboard, and the queue of platform-neutral events they produce.
- *
- * Scope is ADR-0001's minimal surface for M1 and nothing else — pointer motion, buttons, and keys with modifiers.
- * Touch is not bound, axis events are queued raw for the scroll pipeline to interpret, and key repeat is not
- * synthesised from `wl_keyboard.repeat_info`.
+ * One `wl_seat` and its frame-thread queue of pointer, touchscreen and keyboard events.
  *
  * Text composition hangs off the same seat, because `zwp_text_input_v3` is created for one: `attachTextInput`
  * builds a `TextInputClient` when the compositor advertises the manager, and its events land on this queue in
@@ -80,6 +77,7 @@ public:
     /** The `wl_seat` every request that names one — `xdg_toplevel.move`, `.resize`, `.show_window_menu` — sends. */
     wl_seat* seat() const noexcept;
     std::vector<InputEvent> takeEvents();
+    void pushTouch(InputEvent event);
     bool hasPendingEvents() const noexcept;
     size_t droppedEventCount() const noexcept;
     /**
@@ -158,6 +156,7 @@ private:
 
     wl_display* display_{nullptr};
     wl_seat* seat_{nullptr};
+    wl_touch* touch_{nullptr};
     wl_pointer* pointer_{nullptr};
     wl_callback* pointerSync_{nullptr};
     bool hasPointer_{false};

@@ -55,8 +55,17 @@ The [E2E scenarios](e2e) cover [hook gestures](e2e/hook-gestures.json),
 [swipeable rows](e2e/reanimated-swipeable.json), [pointer ownership](e2e/pan-over-pressable.json),
 [long presses](e2e/long-press.json), [native controls](e2e/native-view.json) and
 [gesture composition](e2e/compositions.json). They use virtual Wayland input.
-Physical touchpad and touchscreen verification, other controls, `shouldActivateOnStart` and the
-flagship board remain tracked in [#168](https://github.com/react-native-linux/react-native-linux/issues/168).
+
+The [touchscreen scenario](e2e/touchscreen.json) checks cancellation, ID reuse, a single Pressable tap and
+a pan over the same button. Cage has no virtual touchscreen. The window replays decoded contacts at the
+same queue the `wl_touch` listener uses. [TouchWireTest](../core/tests/WaylandSeatTest.cpp) exercises
+the Wayland connection separately over a socket pair.
+
+Dragging a finger does not scroll a `ScrollView` yet. Lifting inside a row can accidentally fire its
+`onPress` ([#942](https://github.com/react-native-linux/react-native-linux/issues/942)).
+Touchscreen pinch and rotation remain deferred. Physical touchpad and touchscreen verification, other controls,
+`shouldActivateOnStart` and the flagship board remain tracked in
+[#168](https://github.com/react-native-linux/react-native-linux/issues/168).
 
 ## Patches
 

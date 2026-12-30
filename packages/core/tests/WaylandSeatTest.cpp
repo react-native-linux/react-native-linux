@@ -9,6 +9,7 @@
 
 namespace {
 
+using react_native_linux::InputEventKind;
 using react_native_linux::WaylandSeat;
 using react_native_linux::WaylandSerialLedger;
 
@@ -125,7 +126,56 @@ TEST_F(TouchWireTest, BindsAndCancelsWithoutAFrame) {
     wl_touch_send_frame(touch);
     wl_touch_send_cancel(touch);
     pump();
-    EXPECT_EQ(seat->takeEvents().size(), 2U);
+    const auto cancelled = seat->takeEvents();
+    ASSERT_EQ(cancelled.size(), 2U);
+    EXPECT_EQ(cancelled[0].kind, InputEventKind::TouchDown);
+    EXPECT_EQ(cancelled[0].touchId, 2);
+    EXPECT_FLOAT_EQ(cancelled[0].surfacePoint.x, 10.5F);
+    EXPECT_EQ(cancelled[1].kind, InputEventKind::TouchCancel);
+
+    wl_touch_send_down(touch, 21, 101, boundSurface, -7, 0, 0);
+    wl_touch_send_down(touch, 22, 102, boundSurface, 94, 0, 0);
+    wl_touch_send_motion(touch, 103, -7, wl_fixed_from_int(8), wl_fixed_from_double(6.75));
+    wl_touch_send_up(touch, 23, 104, 94);
+    wl_touch_send_up(touch, 24, 105, -7);
+    wl_touch_send_frame(touch);
+    pump();
+    const auto events = seat->takeEvents();
+    ASSERT_EQ(events.size(), 5U);
+    EXPECT_EQ(events[0].touchId, 2);
+    EXPECT_EQ(events[1].touchId, 3);
+    EXPECT_EQ(events[2].kind, InputEventKind::TouchMove);
+    EXPECT_EQ(events[2].touchId, 2);
+    EXPECT_FLOAT_EQ(events[2].surfacePoint.y, 6.75F);
+    EXPECT_EQ(events[3].kind, InputEventKind::TouchUp);
+    EXPECT_EQ(events[3].touchId, 3);
+    EXPECT_EQ(events[4].touchId, 2);
+    EXPECT_EQ(events[4].eventTimeMilliseconds, 105U);
+    EXPECT_EQ(ledger.serial(react_native_linux::WaylandSerialKind::TouchDown), 22U);
+}
+
+TEST_F(TouchWireTest, LosingTouchCancelsOnceAndRebindingStartsClean) {
+    ASSERT_NE(touch, nullptr);
+    wl_touch_send_down(touch, 9, 100, boundSurface, 3, 0, 0);
+    wl_seat_send_capabilities(boundSeat, 0);
+    pump();
+    pump();
+    EXPECT_EQ(touch, nullptr);
+    const auto events = seat->takeEvents();
+    ASSERT_EQ(events.size(), 2U);
+    EXPECT_EQ(events.back().kind, InputEventKind::TouchCancel);
+
+    wl_seat_send_capabilities(boundSeat, 0);
+    wl_seat_send_capabilities(boundSeat, WL_SEAT_CAPABILITY_TOUCH);
+    pump();
+    pump();
+    ASSERT_NE(touch, nullptr);
+    wl_touch_send_down(touch, 10, 102, boundSurface, 3, 0, 0);
+    pump();
+    const auto rebound = seat->takeEvents();
+    ASSERT_EQ(rebound.size(), 1U);
+    EXPECT_EQ(rebound.front().kind, InputEventKind::TouchDown);
+    EXPECT_EQ(rebound.front().touchId, 2);
 }
 
 } // namespace

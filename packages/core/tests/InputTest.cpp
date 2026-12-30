@@ -1039,4 +1039,87 @@ TEST(KeyRepeatTest, ReleaseStopsRepeatingUntilTheNextPress) {
     EXPECT_EQ(repeat.advance(2050), 1U);
 }
 
+TEST(TouchInputTest, MapsWireIdsAndCoalescesOnlyAdjacentMotionForOneContact) {
+    InputQueue queue;
+    for (const InputEvent& event :
+         parseKeySequence("{TouchMove:9 7 3}{TouchUp:9}{TouchDown:-1 1 2}{TouchDown:-1 4 5}{TouchDown:2147483647 3 4}"
+                          "{TouchMove:-1 5 6}{TouchMove:-1 8 9}{TouchMove:2147483647 7 4}{TouchUp:-1}"
+                          "{TouchDown:8 9 10}{TouchCancel}{TouchUp:8}{TouchDown:2147483647 11 12}")) {
+        queue.pushTouch(event);
+    }
+    const auto events = queue.drain();
+    ASSERT_EQ(events.size(), 8U);
+    EXPECT_EQ(events[0].touchId, 2);
+    EXPECT_EQ(events[0].surfacePoint, makePoint(1, 2));
+    EXPECT_EQ(events[1].touchId, 3);
+    EXPECT_EQ(events[2].touchId, 2);
+    EXPECT_EQ(events[2].surfacePoint, makePoint(8, 9));
+    EXPECT_EQ(events[3].touchId, 3);
+    EXPECT_EQ(events[4].kind, InputEventKind::TouchUp);
+    EXPECT_EQ(events[4].touchId, 2);
+    EXPECT_EQ(events[5].touchId, 2);
+    EXPECT_EQ(events[6].kind, InputEventKind::TouchCancel);
+    EXPECT_EQ(events[7].touchId, 2);
+    EXPECT_TRUE(parseKeySequence("{TouchDown:1}{TouchMove:bad}{TouchUp:bad}{TouchUp:1 junk}").empty());
+}
+
+TEST(TouchInputTest, TouchEventsNeverBecomeMouseDispatches) {
+    PointerRouter router;
+    EXPECT_FALSE(react_native_linux::isTouchEvent(makeMotion(10, 20)));
+    for (const auto kind :
+         {InputEventKind::TouchDown, InputEventKind::TouchMove, InputEventKind::TouchUp, InputEventKind::TouchCancel}) {
+        const InputEvent event{.kind = kind, .touchId = 2};
+        EXPECT_TRUE(react_native_linux::isTouchEvent(event));
+        EXPECT_TRUE(router.route(event, kBoxTag, {}).empty());
+    }
+}
+
+TEST(TouchInputTest, AFullQueueStillDeliversBothWaysToEndAContact) {
+    InputQueue queue;
+    for (size_t index = 0; index < kInputQueueCapacity; ++index) {
+        queue.push(InputEvent{.kind = InputEventKind::KeyPress});
+    }
+    queue.push(InputEvent{.kind = InputEventKind::TouchUp});
+    queue.push(InputEvent{.kind = InputEventKind::TouchCancel});
+    EXPECT_EQ(queue.drain().size(), kInputQueueCapacity + 2);
+    EXPECT_EQ(queue.droppedEventCount(), 0U);
+}
+
+TEST(TouchInputTest, ResponderSetsContainOnlyLiveContactsAndKeepTheLastPointOfTheChangedOne) {
+    const facebook::react::Touch changed{
+        .pagePoint = makePoint(42, 18), .offsetPoint = makePoint(2, 8), .identifier = 2, .target = kBoxTag};
+    const facebook::react::Touch same{.identifier = 3, .target = kBoxTag};
+    const facebook::react::Touch other{.identifier = 4, .target = kOtherTag};
+    const auto moving = react_native_linux::makeTouchEvent(changed, {changed, same, other}, true);
+    EXPECT_EQ(moving.touches.size(), 3U);
+    EXPECT_EQ(moving.targetTouches.size(), 2U);
+    EXPECT_TRUE(moving.targetTouches.contains(same));
+    const auto ended = react_native_linux::makeTouchEvent(changed, {changed, same, other}, false);
+    ASSERT_EQ(ended.changedTouches.size(), 1U);
+    EXPECT_EQ(ended.changedTouches.begin()->identifier, 2);
+    EXPECT_EQ(ended.changedTouches.begin()->pagePoint, makePoint(42, 18));
+    EXPECT_EQ(ended.changedTouches.begin()->offsetPoint, makePoint(2, 8));
+    EXPECT_FALSE(ended.touches.contains(changed));
+    EXPECT_TRUE(ended.touches.contains(other));
+    EXPECT_EQ(ended.targetTouches.size(), 1U);
+    EXPECT_TRUE(ended.targetTouches.contains(same));
+}
+
+TEST(TouchInputTest, PointerPayloadDistinguishesContactFromMouseAndReleasesPressure) {
+    for (const auto kind :
+         {InputEventKind::TouchDown, InputEventKind::TouchMove, InputEventKind::TouchUp, InputEventKind::TouchCancel}) {
+        const InputEvent event{.kind = kind, .surfacePoint = makePoint(61, 43), .touchId = 3};
+        const auto pointer = react_native_linux::makeTouchPointer(event, makePoint(1, 3), false);
+        EXPECT_EQ(pointer.pointerId, 3);
+        EXPECT_EQ(pointer.pointerType, "touch");
+        EXPECT_FALSE(pointer.isPrimary);
+        EXPECT_EQ(pointer.offsetPoint, makePoint(1, 3));
+        EXPECT_EQ(pointer.clientPoint, event.surfacePoint);
+        const bool active = kind == InputEventKind::TouchDown || kind == InputEventKind::TouchMove;
+        EXPECT_EQ(pointer.buttons, active ? 1 : 0);
+        EXPECT_EQ(pointer.pressure, active ? 0.5F : 0.0F);
+        EXPECT_EQ(pointer.button, kind == InputEventKind::TouchDown || kind == InputEventKind::TouchUp ? 0 : -1);
+    }
+}
+
 } // namespace

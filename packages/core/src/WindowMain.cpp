@@ -919,7 +919,9 @@ uint64_t steadyMilliseconds() {
 }
 
 bool carriesSurfacePoint(react_native_linux::InputEventKind kind) {
-    return kind == react_native_linux::InputEventKind::PointerMotion ||
+    return kind == react_native_linux::InputEventKind::TouchDown ||
+           kind == react_native_linux::InputEventKind::TouchMove ||
+           kind == react_native_linux::InputEventKind::PointerMotion ||
            kind == react_native_linux::InputEventKind::PointerButtonPress ||
            kind == react_native_linux::InputEventKind::PointerButtonRelease ||
            kind == react_native_linux::InputEventKind::PointerScrollContinuous ||
@@ -1031,10 +1033,13 @@ routeDecorationInput(react_native_linux::WaylandWindow& window, WindowChrome& ch
                                       event.button == kSecondaryPointerButton;
         const bool isPrimaryRelease = event.kind == react_native_linux::InputEventKind::PointerButtonRelease &&
                                       event.button == kPrimaryPointerButton;
-        const bool routedToContent = chrome.pointerCapture.routeToContent(hit, isPrimaryPress, isPrimaryRelease);
+        const bool touchDown = event.kind == react_native_linux::InputEventKind::TouchDown;
+        const bool routedToContent = react_native_linux::isTouchEvent(event)
+                                         ? !touchDown || hit == react_native_linux::DecorationHit::Content
+                                         : chrome.pointerCapture.routeToContent(hit, isPrimaryPress, isPrimaryRelease);
 
         if (!routedToContent) {
-            if (isPrimaryPress) {
+            if (isPrimaryPress || touchDown) {
                 activateDecoration(window, chrome, hit);
             } else if (isSecondaryPress && hit == react_native_linux::DecorationHit::Drag) {
                 std::cout << "[rnl-decorations] window-menu " << event.surfacePoint.x << "," << event.surfacePoint.y
@@ -1590,7 +1595,9 @@ int main(int argc, char** argv) {
                             }
                         }
 
-                        if (!routedToSession) {
+                        if (!step->events.empty() && react_native_linux::isTouchEvent(step->events.front())) {
+                            window.injectTouch(step->events.front());
+                        } else if (!routedToSession) {
                             frameEvents.insert(frameEvents.end(), step->events.begin(), step->events.end());
                         }
                     }

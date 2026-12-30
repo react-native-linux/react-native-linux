@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #include <react/renderer/components/modal/ModalHostViewShadowNode.h>
@@ -22,18 +23,10 @@
 
 namespace react_native_linux {
 
-/**
- * The node a pointer event is delivered to, and where inside its own local box the event lands.
- *
- * `offset` is already `pointerOffsetWithinTarget`'s answer — this platform's `locationX/Y` — rather than an
- * absolute origin a caller would have to invert a transform against later. The two travel together because one
- * hit test produces both: an origin looked up separately would come from the shadow tree's `LayoutMetrics`, which
- * is exactly the stale geometry the scene hit test exists to avoid, and it would carry no matrix to invert a
- * rotated or scaled target's offset against either.
- */
+/** The tag and transform must come from the same scene hit, even when the target is animated. */
 struct PointerTarget {
     std::shared_ptr<const facebook::react::ShadowNode> shadowNode;
-    facebook::react::Point offset{};
+    PointerTargetTransform transform{};
 };
 
 /**
@@ -144,14 +137,21 @@ public:
     bool advanceCaretBlink(double frameMilliseconds);
 
 private:
+    struct Contact {
+        facebook::react::Touch touch{};
+        std::shared_ptr<const facebook::react::TouchEventEmitter> emitter;
+        PointerTargetTransform transform;
+        bool primary;
+    };
+
     std::shared_ptr<const facebook::react::ShadowNode> rootShadowNode() const;
     PointerTarget resolveTarget(const InputEvent& event) const;
     facebook::react::Point absoluteOrigin(const facebook::react::ShadowNode& shadowNode) const;
 
     void dispatchPointerEvent(const InputEvent& event);
-    void dispatchTouch(const InputEvent& event, const PointerTarget& target,
-                       const std::shared_ptr<const facebook::react::TouchEventEmitter>& emitter);
-    void cancelTouch(const InputEvent& event);
+    void dispatchContact(InputEvent event, const PointerTarget& downTarget = {});
+    void cancelTouches();
+    void finishTouch(const InputEvent& event, const Contact& contact, facebook::react::PointerEvent pointer);
     void dispatchKeyEvent(const InputEvent& event);
     void emitKeyEvent(const InputEvent& event, bool isComposing) const;
     void emitActivation(const InputEvent& event) const;
@@ -205,15 +205,7 @@ private:
      */
     std::shared_ptr<const facebook::react::TouchEventEmitter> hoveredEmitter_;
 
-    /**
-     * The one touch the primary button is, from its press to its release (#578). React's responder system, and so
-     * every `Pressable`, presses only through touch events, which Android sends beside every pointer gesture. A
-     * touch keeps the node it started on as its target until it ends, so its moves and its end go to that node's
-     * emitter, with `touchOrigin_` the surface point of that node's origin for `locationX`/`locationY`.
-     */
-    std::shared_ptr<const facebook::react::TouchEventEmitter> touchEmitter_;
-    facebook::react::Tag touchTarget_{0};
-    facebook::react::Point touchOrigin_{};
+    std::unordered_map<int, Contact> contacts_;
 
     /**
      * The field tag and content purpose the last frame told the compositor's text input, so a trace line is

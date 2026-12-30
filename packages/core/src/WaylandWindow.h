@@ -345,6 +345,7 @@ public:
      */
     void skipFrame() noexcept;
     std::vector<InputEvent> takeInputEvents();
+    void injectTouch(const InputEvent& event);
     TextInputClient* textInput() const noexcept;
     /** The serial ledger every request that needs one — set_selection, an interactive move, ack_configure — reads
      * from. See #330 and *The serial ledger* in docs/cpp-toolchain.md. */

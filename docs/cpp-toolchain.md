@@ -202,7 +202,7 @@ linked into `rnl_core_tests`, so the only build change is the source file itself
   buffer; `vkQueuePresentKHR` does that. `xdg_toplevel.close` sets the exit flag, `xdg_toplevel.configure`
   records a resize, `xdg_wm_base.ping` is answered, and `zxdg_decoration_manager_v1` is negotiated. See
   *Decorations and app_id (#329)*.
-- `WaylandSeat` owns the `wl_seat` the window binds, and turns pointer and keyboard events into a queue of
+- `WaylandSeat` owns the `wl_seat` the window binds, and turns pointer, keyboard and touch events into a queue of
   platform-neutral ones. See *Input*.
 - `SkiaVulkanRenderer` owns the `VkInstance` (`VK_KHR_surface` + `VK_KHR_wayland_surface`), the device, the FIFO
   swapchain, and the `GrDirectContext`. It is the top three rungs of the ladder below; `SharedMemoryRasterRenderer`
@@ -867,10 +867,8 @@ keyboard listeners feed `PointerEnter`, `PointerButtonPress`, `KeyboardEnter` an
 the same dispatch that fills its `InputEvent` queue. `WaylandWindow::handleSurfaceConfigure` records `Configure`
 and then acks the serial it just read back out of the ledger rather than the raw listener argument a second
 time, which is what keeps this the one `ack_configure` call site a future edit could otherwise point at the
-wrong event's serial. `wl_touch` is not bound (`WaylandSeat`'s scope is pointer, keyboard and text composition
-only, per *Window host* above), so `recordTouchDown` has no call site yet; the ledger still carries the kind
-because the unit suite proves it independently of any binding, and it is what #60's drag-and-drop scope picks up
-without adding a second ledger.
+wrong event's serial. The seat records each `wl_touch.down` serial with `recordTouchDown` so a title-bar touch
+can start an interactive move or resize.
 
 **`WaylandClipboard` is the first request built from it**: `set_selection` reads `Selection` (#60, below). #62,
 #63 and #40 are each still open, and `WaylandWindow::serialLedger()` is the seam each of them reads from when it
@@ -5521,7 +5519,7 @@ test for those.
   needs the React Native JavaScript runtime that arrives with the flagship bring-up (#24). The cadence itself is
   asserted — see below — and the bounded mounted-row count is not.
 - **Zoom.** `zoomScale`, `minimumZoomScale`, `maximumZoomScale` and `pinchGestureEnabled` do nothing;
-  `ScrollEvent::zoomScale` is always 1. A pinch needs `wl_touch` or a gesture protocol neither of which is bound.
+  `ScrollEvent::zoomScale` is always 1. Touchscreen pinch and rotation remain deferred (#168).
 - **`horizontal`, `directionalLockEnabled` and RTL.** Both axes are always live and clamp independently, so a
   `horizontal` ScrollView works because its vertical axis has nothing to scroll rather than because the prop was
   read. Directional lock and a right-to-left origin are not modelled.
@@ -5909,9 +5907,11 @@ order.
 
 ### Deferrals, with owners
 
-- **Touch and gestures.** `TouchEventEmitter::onTouchStart` and the responder system are untouched. Nothing on a
-  desktop Wayland seat produces them without `wl_touch`, and a `PanResponder` needs the responder negotiation as
-  well as the events. Not in M1.
+- **Touch and gestures.** Each `wl_touch` contact keeps its down target and last point. A cancel ends all
+  active contacts without waiting for a frame. `TouchWireTest` sends Wayland messages over a socket pair.
+  Cage has no virtual touchscreen, so `gesture-touchscreen` replays decoded contacts at the seat queue through
+  `--inject-key-sequence` and checks gesture and responder events in the running app. A finger drag does
+  not scroll a `ScrollView` yet. Lifting inside a row can accidentally fire its `onPress` (#942).
 - **Scroll** is no longer a deferral. `wl_pointer.axis`, `axis_stop` and `axis_discrete` are queued and routed to
   a `<ScrollView>` rather than to the pointer state machine, because a wheel moves a container and a click hits a
   node. `axis_source` is still ignored, and *ScrollView* says why.

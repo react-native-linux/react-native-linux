@@ -189,9 +189,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The test preset never touches Hermes or Skia: RNL_BUILD_TESTS stops the configure before
-      # either is reached, so this job needs only the ReactCommon/folly prerequisites and LLVM's
-      # coverage tools, not freetype, fontconfig, Wayland or Vulkan.
+      # The seat tests use a Wayland socket pair. They need no running compositor or graphics stack.
       - name: Install build prerequisites
         run: |
           set -euo pipefail
@@ -211,6 +209,8 @@ jobs:
             libsqlite3-dev \
             libssl-dev \
             libsystemd-dev \
+            libwayland-dev \
+            wayland-protocols \
             libxkbcommon-dev \
             libicu-dev \
             llvm-18 \
@@ -572,7 +572,9 @@ jobs:
       # (build/asan-tests, build/tsan-tests) so this configure's Hermes-linked targets are untouched.
       - name: Configure rnl_core_tests under the sanitizer
         if: matrix.preset != 'dev'
-        run: cmake --preset "${{ matrix.preset }}-tests"
+        run: |
+          bash .github/install-packages.sh --skip-update libwayland-dev wayland-protocols
+          cmake --preset "${{ matrix.preset }}-tests"
 
       - name: Build rnl_core_tests under the sanitizer
         if: matrix.preset != 'dev'

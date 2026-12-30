@@ -31,6 +31,8 @@ const anchoredHandlerTag = 8;
 const toastHandlerTag = 9;
 const scrollHandlerTag = 10;
 const siblingHandlerTag = 11;
+const touchPanHandlerTag = 12;
+const touchTapHandlerTag = 13;
 const firstPointerId = 1;
 const secondPointerId = 2;
 const dragDistance = 50;
@@ -337,7 +339,7 @@ it("releases a cancelled touch for a tap and a fresh pan with the same identifie
   ];
   const down = touch("pointerdown", pressPoint);
   const move = touch("pointermove", releasePoint);
-  const pan = await routeToHandler({ element: target, handlerTag: 12 }, [
+  const pan = await routeToHandler({ element: target, handlerTag: touchPanHandlerTag }, [
     down,
     move,
     touch("pointercancel", releasePoint),
@@ -362,7 +364,7 @@ it("releases a cancelled touch for a tap and a fresh pan with the same identifie
   for (const [event] of pan.mock.calls) {
     expect(propertyOf(propertyOf(event, "nativeEvent"), "pointerType")).toBe(touchType);
   }
-  const tap = await routeToHandler({ element: target, handlerTag: 13, name: "TapGestureHandler" }, [
+  const tap = await routeToHandler({ element: target, handlerTag: touchTapHandlerTag, name: "TapGestureHandler" }, [
     down,
     touch("pointerup", pressPoint),
   ]);

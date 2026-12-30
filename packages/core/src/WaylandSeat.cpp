@@ -67,6 +67,10 @@ uint64_t monotonicMilliseconds() {
             .count());
 }
 
+facebook::react::Point surfacePoint(wl_fixed_t x, wl_fixed_t y) {
+    return {.x = static_cast<float>(wl_fixed_to_double(x)), .y = static_cast<float>(wl_fixed_to_double(y))};
+}
+
 } // namespace
 
 wl_seat_listener WaylandSeat::makeSeatListener() {
@@ -130,6 +134,9 @@ WaylandSeat::~WaylandSeat() noexcept {
     textInput_.reset();
     releasePointer();
     releaseKeyboard();
+    if (touch_ != nullptr) {
+        wl_touch_release(touch_);
+    }
 
     if (keyboardState_ != nullptr) {
         xkb_state_unref(keyboardState_);
@@ -171,9 +178,57 @@ void WaylandSeat::advanceKeyRepeat() {
     }
 }
 
+void WaylandSeat::pushTouch(InputEvent event) {
+    event.modifiers = modifiers_;
+    queue_.pushTouch(event);
+}
+
 void WaylandSeat::updateCapabilities(uint32_t capabilities) {
     const bool hasPointer = (capabilities & WL_SEAT_CAPABILITY_POINTER) != 0;
     const bool hasKeyboard = (capabilities & WL_SEAT_CAPABILITY_KEYBOARD) != 0;
+
+    const bool hasTouch = (capabilities & WL_SEAT_CAPABILITY_TOUCH) != 0;
+    if (hasTouch && touch_ == nullptr) {
+        static const wl_touch_listener listener{
+            .down =
+                [](void* data, wl_touch*, uint32_t serial, uint32_t time, wl_surface*, int32_t id, wl_fixed_t x,
+                   wl_fixed_t y) {
+                    auto& seat = *static_cast<WaylandSeat*>(data);
+                    seat.serialLedger_.recordTouchDown(serial);
+                    seat.pushTouch({.kind = InputEventKind::TouchDown,
+                                    .surfacePoint = surfacePoint(x, y),
+                                    .touchId = id,
+                                    .eventTimeMilliseconds = seat.recordEventTime(time)});
+                },
+            .up =
+                [](void* data, wl_touch*, uint32_t, uint32_t time, int32_t id) {
+                    auto& seat = *static_cast<WaylandSeat*>(data);
+                    seat.pushTouch({.kind = InputEventKind::TouchUp,
+                                    .touchId = id,
+                                    .eventTimeMilliseconds = seat.recordEventTime(time)});
+                },
+            .motion =
+                [](void* data, wl_touch*, uint32_t time, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+                    auto& seat = *static_cast<WaylandSeat*>(data);
+                    seat.pushTouch({.kind = InputEventKind::TouchMove,
+                                    .surfacePoint = surfacePoint(x, y),
+                                    .touchId = id,
+                                    .eventTimeMilliseconds = seat.recordEventTime(time)});
+                },
+            .frame = [](void*, wl_touch*) {},
+            .cancel =
+                [](void* data, wl_touch*) {
+                    static_cast<WaylandSeat*>(data)->pushTouch({.kind = InputEventKind::TouchCancel});
+                },
+            .shape = nullptr,
+            .orientation = nullptr};
+        touch_ = wl_seat_get_touch(seat_);
+        wl_touch_add_listener(touch_, &listener, this);
+    } else if (!hasTouch && touch_ != nullptr) {
+        pushTouch({.kind = InputEventKind::TouchCancel});
+        wl_touch_release(touch_);
+        touch_ = nullptr;
+    }
 
     if (hasPointer && pointer_ == nullptr) {
         pointer_ = wl_seat_get_pointer(seat_);
@@ -247,8 +302,7 @@ uint32_t WaylandSeat::recordEventTime(uint32_t timeMilliseconds) {
 
 void WaylandSeat::pushPointerPosition(InputEventKind kind, int32_t surfaceX, int32_t surfaceY,
                                       uint32_t timeMilliseconds) {
-    pointerPosition_ = facebook::react::Point{.x = static_cast<facebook::react::Float>(wl_fixed_to_double(surfaceX)),
-                                              .y = static_cast<facebook::react::Float>(wl_fixed_to_double(surfaceY))};
+    pointerPosition_ = surfacePoint(surfaceX, surfaceY);
 
     queue_.push(InputEvent{.kind = kind,
                            .surfacePoint = pointerPosition_,

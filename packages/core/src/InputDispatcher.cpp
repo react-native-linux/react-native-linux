@@ -284,29 +284,6 @@ PointerTargetTransform identityTransformAt(facebook::react::Point origin) {
 
 constexpr int kTouchButton = 0;
 
-/** The primary button's touch at `event`'s point: `changedTouches` always, and `touches` while it is still down. */
-facebook::react::TouchEvent touchEventAt(const InputEvent& event, facebook::react::Tag target,
-                                         facebook::react::Point origin, bool isDown) {
-    facebook::react::Touch touch{};
-
-    touch.pagePoint = event.surfacePoint;
-    touch.screenPoint = event.surfacePoint;
-    touch.offsetPoint = {.x = event.surfacePoint.x - origin.x, .y = event.surfacePoint.y - origin.y};
-    touch.target = target;
-    touch.timeStamp = event.eventTime.value_or(facebook::react::HighResTimeStamp::now());
-
-    facebook::react::TouchEvent touchEvent{};
-
-    touchEvent.changedTouches.insert(touch);
-
-    if (isDown) {
-        touchEvent.touches.insert(touch);
-        touchEvent.targetTouches.insert(touch);
-    }
-
-    return touchEvent;
-}
-
 void emitPointerDispatch(const facebook::react::TouchEventEmitter& emitter, const PointerDispatch& dispatch) {
     switch (dispatch.type) {
     case PointerDispatchType::Move:
@@ -361,13 +338,21 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
         // see *Inner scrolling* in docs/cpp-toolchain.md.
         if (isScrollEvent(event)) {
             router_.cancelPressForScroll(event);
-            cancelTouch(event);
+            if (event.scrollAmount != 0.0) {
+                dispatchContact({.kind = InputEventKind::TouchCancel});
+            }
             textInputController_.handleScroll(event);
 
             continue;
         }
 
-        dispatchPointerEvent(event);
+        if (event.kind == InputEventKind::TouchCancel) {
+            cancelTouches();
+        } else if (isTouchEvent(event)) {
+            dispatchContact(event, event.kind == InputEventKind::TouchDown ? resolveTarget(event) : PointerTarget{});
+        } else {
+            dispatchPointerEvent(event);
+        }
     }
 
     textInputController_.reconcileFields();
@@ -452,23 +437,18 @@ PointerTarget InputDispatcher::resolveTarget(const InputEvent& event) const {
         const std::shared_ptr<const facebook::react::ShadowNode> painted = shadowNodeWithTag(root, paintedHit.tag);
 
         if (painted != nullptr) {
-            return PointerTarget{.shadowNode = painted,
-                                 .offset = pointerOffsetWithinTarget(transformOfHit(paintedHit), event.surfacePoint)};
+            return PointerTarget{.shadowNode = painted, .transform = transformOfHit(paintedHit)};
         }
 
         const std::shared_ptr<const facebook::react::ShadowNode> hit =
             uiManager_->findNodeAtPoint(root, event.surfacePoint);
 
         if (hit != nullptr) {
-            return PointerTarget{
-                .shadowNode = hit,
-                .offset = pointerOffsetWithinTarget(identityTransformAt(absoluteOrigin(*hit)), event.surfacePoint)};
+            return PointerTarget{.shadowNode = hit, .transform = identityTransformAt(absoluteOrigin(*hit))};
         }
     }
 
-    return PointerTarget{.shadowNode = root,
-                         .offset =
-                             pointerOffsetWithinTarget(identityTransformAt(absoluteOrigin(*root)), event.surfacePoint)};
+    return PointerTarget{.shadowNode = root, .transform = identityTransformAt(absoluteOrigin(*root))};
 }
 
 facebook::react::Point InputDispatcher::absoluteOrigin(const facebook::react::ShadowNode& shadowNode) const {
@@ -499,7 +479,8 @@ void InputDispatcher::dispatchPointerEvent(const InputEvent& event) {
     // frame whose new target happens to carry no `TouchEventEmitter`, and the state a real button-up already
     // cleared on every other target would be left set for the gesture after it. `route` itself already forgets a
     // press whose release lands on a different tag — this only makes sure it is always asked to.
-    const std::vector<PointerDispatch> dispatches = router_.route(event, target.shadowNode->getTag(), target.offset);
+    const std::vector<PointerDispatch> dispatches = router_.route(
+        event, target.shadowNode->getTag(), pointerOffsetWithinTarget(target.transform, event.surfacePoint));
 
     const std::shared_ptr<const facebook::react::TouchEventEmitter> emitter =
         std::dynamic_pointer_cast<const facebook::react::TouchEventEmitter>(target.shadowNode->getEventEmitter());
@@ -522,42 +503,118 @@ void InputDispatcher::dispatchPointerEvent(const InputEvent& event) {
 
     // After the pointer events, as Android's ReactRootView sends them: a gesture the pointer move activates has
     // claimed the responder before the touch move that would otherwise keep a Pressable pressed (#168).
-    dispatchTouch(event, target, emitter);
-}
-
-void InputDispatcher::dispatchTouch(const InputEvent& event, const PointerTarget& target,
-                                    const std::shared_ptr<const facebook::react::TouchEventEmitter>& emitter) {
-    if (event.kind == InputEventKind::PointerButtonPress && event.button == kTouchButton && emitter != nullptr) {
-        touchEmitter_ = emitter;
-        touchTarget_ = target.shadowNode->getTag();
-        touchOrigin_ = {.x = event.surfacePoint.x - target.offset.x, .y = event.surfacePoint.y - target.offset.y};
-        touchEmitter_->onTouchStart(touchEventAt(event, touchTarget_, touchOrigin_, true));
-
-        return;
-    }
-
-    if (touchEmitter_ == nullptr) {
-        return;
-    }
-
-    if (event.kind == InputEventKind::PointerMotion) {
-        touchEmitter_->onTouchMove(touchEventAt(event, touchTarget_, touchOrigin_, true));
+    InputEvent mouse = event;
+    if (event.kind == InputEventKind::PointerButtonPress && event.button == kTouchButton) {
+        mouse.kind = InputEventKind::TouchDown;
+    } else if (event.kind == InputEventKind::PointerMotion) {
+        mouse.kind = InputEventKind::TouchMove;
     } else if (event.kind == InputEventKind::PointerButtonRelease && event.button == kTouchButton) {
-        touchEmitter_->onTouchEnd(touchEventAt(event, touchTarget_, touchOrigin_, false));
-        touchEmitter_ = nullptr;
+        mouse.kind = InputEventKind::TouchUp;
     } else if (event.kind == InputEventKind::PointerLeave) {
-        cancelTouch(event);
+        mouse.kind = InputEventKind::TouchCancel;
+    } else {
+        return;
+    }
+    dispatchContact(mouse, target);
+}
+
+void InputDispatcher::cancelTouches() {
+    for (auto current = contacts_.begin(); current != contacts_.end();) {
+        const int id = current++->first;
+        if (id != 0) {
+            dispatchContact({.kind = InputEventKind::TouchCancel, .touchId = id});
+        }
     }
 }
 
-/** A touch the pointer left the surface during, or a wheel scrolled out from under, ends as a cancel (#578). */
-void InputDispatcher::cancelTouch(const InputEvent& event) {
-    if (touchEmitter_ == nullptr || (isScrollEvent(event) && event.scrollAmount == 0.0)) {
+void InputDispatcher::dispatchContact(InputEvent event, const PointerTarget& downTarget) {
+    const bool mouse = event.touchId == 0;
+    const bool down = event.kind == InputEventKind::TouchDown;
+    const bool move = event.kind == InputEventKind::TouchMove;
+    const bool cancel = event.kind == InputEventKind::TouchCancel;
+    if (down) {
+        if (downTarget.shadowNode == nullptr) {
+            return;
+        }
+        auto emitter = std::dynamic_pointer_cast<const facebook::react::TouchEventEmitter>(
+            downTarget.shadowNode->getEventEmitter());
+        if (emitter == nullptr) {
+            return;
+        }
+        const bool primary = mouse || contacts_.size() == contacts_.count(0);
+        contacts_[event.touchId] =
+            Contact{.touch = {.identifier = event.touchId, .target = downTarget.shadowNode->getTag()},
+                    .emitter = emitter,
+                    .transform = downTarget.transform,
+                    .primary = primary};
+    }
+
+    const auto found = contacts_.find(event.touchId);
+    if (found == contacts_.end()) {
+        return;
+    }
+    auto& [touch, emitter, transform, primary] = found->second;
+    if (cancel || (!mouse && !down && !move)) {
+        event.surfacePoint = touch.pagePoint;
+    }
+    touch.pagePoint = touch.screenPoint = event.surfacePoint;
+    touch.offsetPoint = pointerOffsetWithinTarget(transform, event.surfacePoint);
+    touch.timeStamp = event.eventTime.value_or(facebook::react::HighResTimeStamp::now());
+
+    if (!mouse) {
+        auto pointer = makeTouchPointer(event, touch.offsetPoint, primary);
+        if (down) {
+            emitter->onPointerDown(pointer);
+        } else if (move) {
+            emitter->onPointerMove(pointer);
+        } else if (cancel) {
+            emitter->onPointerCancel(pointer);
+        } else {
+            finishTouch(event, found->second, pointer);
+        }
+    }
+
+    facebook::react::Touches active;
+    for (const auto& [id, contact] : contacts_) {
+        if (!cancel || mouse || id == 0) {
+            active.insert(contact.touch);
+        }
+    }
+    auto payload = makeTouchEvent(touch, active, down || move);
+    if (down) {
+        emitter->onTouchStart(payload);
+    } else if (move) {
+        emitter->onTouchMove(payload);
+    } else {
+        if (cancel) {
+            emitter->onTouchCancel(payload);
+        } else {
+            emitter->onTouchEnd(payload);
+        }
+        contacts_.erase(found);
+    }
+}
+
+void InputDispatcher::finishTouch(const InputEvent& event, const Contact& contact,
+                                  facebook::react::PointerEvent pointer) {
+    contact.emitter->onPointerUp(pointer);
+    if (!contact.primary) {
+        return;
+    }
+    const auto released = resolveTarget(event).shadowNode;
+    if (released == nullptr || released->getTag() != contact.touch.target) {
         return;
     }
 
-    touchEmitter_->onTouchCancel(touchEventAt(event, touchTarget_, touchOrigin_, false));
-    touchEmitter_ = nullptr;
+    applyFocusTransition(focusModel_.focusTag(focusableAncestorTag(*released), FocusOrigin::Pointer));
+    if (focusedNode_ != nullptr && isTextInputComponent(focusedNode_->getComponentName())) {
+        textInputController_.handlePointer(
+            {.kind = InputEventKind::PointerButtonPress, .surfacePoint = event.surfacePoint});
+        textInputController_.handlePointer({.kind = InputEventKind::PointerButtonRelease});
+    }
+    pointer.detail = 1;
+    contact.emitter->onClick(pointer);
+    emitSwitchChange(*released);
 }
 
 void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
@@ -737,7 +794,8 @@ void InputDispatcher::syncFocusables() {
     // even if the modal is dismissed before the button is released over the node it started on. An overlay
     // uncovered by a dismissal above it is not presenting.
     if (overlay != nullptr && !focusModel_.isPresented(overlayTag)) {
-        cancelTouch(InputEvent{.kind = InputEventKind::PointerLeave, .surfacePoint = touchOrigin_});
+        cancelTouches();
+        dispatchContact({.kind = InputEventKind::TouchCancel});
         router_.cancelPress();
     }
 
