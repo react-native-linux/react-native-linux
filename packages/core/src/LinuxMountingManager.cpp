@@ -19,6 +19,7 @@
 #include "WebGPUReadback.h"
 
 #include <iostream>
+#include <limits>
 #endif
 
 namespace react_native_linux {
@@ -48,8 +49,10 @@ std::string supportedAnimatedPropNames() {
 
 #ifdef RNL_ENABLE_WEBGPU
 void resizeCanvas(const facebook::react::ShadowView& view) {
+    constexpr double maximumDimension = std::numeric_limits<int>::max();
     const auto size = view.layoutMetrics.frame.size;
-    if (const auto contextId = webGPUContextId(view); contextId && size.width >= 0 && size.height >= 0) {
+    if (const auto contextId = webGPUContextId(view); contextId && size.width >= 0 && size.width <= maximumDimension &&
+                                                      size.height >= 0 && size.height <= maximumDimension) {
         resizeWebGPUCanvas(*contextId, static_cast<int>(size.width), static_cast<int>(size.height));
     }
 }
