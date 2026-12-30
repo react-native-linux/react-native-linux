@@ -81,7 +81,9 @@ dependency alone cannot add native code to a packed binary.
 List the complete native contract from the installed package at its pinned version. Include TurboModule
 methods and events, and Fabric component props, events and commands. For modules without React Native
 codegen specs, use a source in the package that describes the surface or explain why the list is maintained
-by hand. Give every entry one classification.
+by hand. Give every entry one classification. Today the [checker](../../scripts/library-coverage/check.ts) reads
+Codegen specs and op-sqlite's named JSI types and direct calls. For the first library of another kind, such as
+an Expo module or a Nitro library, extend the checker in the same PR.
 The [View coverage list](../prop-coverage.md) covers props inherited from `ViewProps`.
 
 | Classification | What to record |
@@ -91,8 +93,7 @@ The [View coverage list](../prop-coverage.md) covers props inherited from `ViewP
 | `not-implemented` | The issue that tracks the gap |
 
 Grouped inventory entries apply every listed member to every listed owner. Run `bun run library-coverage:check`
-to compare the [inventory](../library-coverage.json) with Codegen props, events, commands, native methods
-and native events, plus op-sqlite's named JSI types and direct calls.
+to compare the [inventory](../library-coverage.json) with the pinned packages.
 Each `implemented` entry must name a repository file under `tests/`, `test-bundles/` or `e2e/`, or a `*.spec.ts`
 file, containing each member's final identifier or the component name. The check finds the name even in a comment
 or a test that expects the opposite behavior. Review verifies the assertion and covers signature-only changes
