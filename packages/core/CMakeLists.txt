@@ -1617,6 +1617,9 @@ if(RNL_NITRO_ROOT)
         file(CREATE_LINK "${header}" "${RNL_NITRO_INCLUDE}/NitroModules/${name}" SYMBOLIC)
     endforeach()
     add_library(NitroModules OBJECT ${RNL_NITRO_SOURCES})
+    # https://unpkg.com/react-native-nitro-modules@0.37.2/cpp/core/utils/NitroTypeInfo.cpp omits <unordered_map>.
+    set_source_files_properties("${RNL_NITRO_CPP}/core/utils/NitroTypeInfo.cpp" PROPERTIES
+        COMPILE_OPTIONS "-include;unordered_map")
     target_include_directories(NitroModules PUBLIC "${RNL_NITRO_INCLUDE}" "${RNL_NITRO_INCLUDE}/NitroModules")
     target_compile_definitions(NitroModules PUBLIC $<$<CONFIG:Debug>:DEBUG>)
     target_compile_options(NitroModules PUBLIC -fexceptions -frtti)
