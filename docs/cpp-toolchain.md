@@ -8306,11 +8306,11 @@ Apply the no-readback check only to normal runs without injected device loss.
 
 ```sh
 VK_DRIVER_FILES="$RADV_ICD" VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 \
-  build/dev/bin/rnl_window --fabric "$WEBGPU_BUNDLE" --window-debug --frames 600 --frame-log frames.jsonl --screenshot canvas.png >gate.log 2>&1
+  build/dev/bin/rnl_window --fabric "$WEBGPU_BUNDLE" --frames 600 --frame-log frames.jsonl --screenshot canvas.png >gate.log 2>&1
 grep -F '[WebGPU] route=shared' gate.log && ! grep -F '[WebGPU] route=readback' gate.log
 ```
 
-Check validation output and the three canvases against the golden. The second acquire under `--window-debug` may precede publication.
+Check validation output and the three canvases against the golden.
 Repeat with loss injected after first publication to verify clearing and redraw. See #925 and #918 for remaining hardware runs.
 
 ### Fast Refresh (#81)
