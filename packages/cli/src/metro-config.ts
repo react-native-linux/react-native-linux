@@ -114,6 +114,7 @@ const linuxUpstreamVariantIndex: Readonly<Record<string, "android" | "ios">> = {
 };
 
 const NOT_FOUND = -1;
+const PATH_START = 0;
 const reactNativePackageSegment = `${path.sep}react-native${path.sep}`;
 const nodeModulesSegment = `${path.sep}node_modules${path.sep}`;
 const screensPackageSegment = `${nodeModulesSegment}react-native-screens${path.sep}`;
@@ -148,10 +149,10 @@ interface SourceFileResolution {
   readonly type: "sourceFile";
 }
 
-interface LinuxResolutionContext<Resolution> {
+interface LinuxResolutionContext<Context, Resolution> {
   readonly originModulePath?: string;
   readonly resolveRequest: (
-    context: LinuxResolutionContext<Resolution>,
+    context: Context,
     moduleName: string,
     platform: string | null,
   ) => Resolution | SourceFileResolution;
@@ -176,7 +177,7 @@ const baselessVariantSpecifier = (
 
   if (
     originModulePath.startsWith(screensPackageSegment, packageStart) &&
-    target.startsWith(originModulePath.slice(0, packageStart + screensPackageSegment.length)) &&
+    target.startsWith(originModulePath.slice(PATH_START, packageStart + screensPackageSegment.length)) &&
     target.lastIndexOf(nodeModulesSegment) === packageStart
   ) {
     return `${moduleName}.android`;
@@ -235,8 +236,8 @@ const createLinuxResolveRequest = (isPackageResolvable: (packageName: string) =>
     return overlayPath;
   };
 
-  return <Resolution>(
-    context: LinuxResolutionContext<Resolution>,
+  return <Context, Resolution>(
+    context: Context & LinuxResolutionContext<Context, Resolution>,
     moduleName: string,
     platform: string | null,
   ): Resolution | SourceFileResolution => {

@@ -200,7 +200,7 @@ const resolveOnly =
     return { filePath: name, type: "sourceFile" };
   };
 
-describe("createLinuxResolveRequest for an upstream pair with no base file", () => {
+describe("createLinuxResolveRequest for Screens pairs without a base file", () => {
   const screens = "/app/node_modules/react-native-screens/src/index.ts";
   const resolve = createLinuxResolveRequest(() => false);
 
@@ -232,7 +232,9 @@ describe("createLinuxResolveRequest for an upstream pair with no base file", () 
 
     expect(() => resolve(context, "./Missing", "linux")).toThrow(/^cannot resolve \.\/Missing$/u);
   });
+});
 
+describe("createLinuxResolveRequest for an upstream pair with no base file", () => {
   it("retries the specifier as the variant the index names", () => {
     const context = { originModulePath: devToolsOrigin, resolveRequest: resolveOnly(`${devToolsSpecifier}.android`) };
 
