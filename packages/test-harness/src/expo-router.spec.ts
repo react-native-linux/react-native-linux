@@ -25,7 +25,7 @@ it(
         },
       }),
       {
-        customTransformOptions: expoRouterTransformOptions(config),
+        customTransformOptions: expoRouterTransformOptions(config.projectRoot),
         dev: true,
         entry: path.join(projectRoot, "index.tsx"),
         minify: false,

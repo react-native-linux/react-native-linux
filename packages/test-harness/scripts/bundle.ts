@@ -14,15 +14,14 @@ const [outputPath = path.join(repositoryRoot, "build", "test-harness", "index.li
   commandArguments.filter((argument) => argument !== RELEASE_FLAG);
 
 const cwd = path.dirname(entry);
-const hasConfig = existsSync(path.join(cwd, "metro.config.cjs"));
-const config = hasConfig
+const config = existsSync(path.join(cwd, "metro.config.cjs"))
   ? Metro.mergeConfig(await Metro.loadConfig({ cwd }), {
       resolver: linuxResolverConfig(harnessMetroConfig.projectRoot),
     })
   : await Metro.loadConfig({}, harnessMetroConfig);
 const { assets = [] } = await Metro.runBuild(config, {
   assets: true,
-  customTransformOptions: hasConfig ? expoRouterTransformOptions(config) : {},
+  customTransformOptions: expoRouterTransformOptions(config.projectRoot),
   dev: false,
   entry,
   // #82: `--release` is the production bundle a shipped app runs, minified as `react-native bundle --dev false` is.

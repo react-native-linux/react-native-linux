@@ -154,35 +154,36 @@ const embedExpoAppAssets = async (projectDirectory: string, assetsDirectory: str
   embedFonts(path.join(destination, "fonts"), await resolveFonts(expoDirectory, projectRoot, declaredFonts(appConfig)));
 };
 
+const incompatibleRouter = (expo: NodeJS.Require, cause: unknown): Error => {
+  const version = String(field(expo("./package.json"), "version"));
+  const fallback = "Pass customTransformOptions.routerRoot to Metro.runBuild in bundle-linux.mts.";
+  return new Error(`Expo ${version} could not provide a router root. ${fallback}`, { cause });
+};
+
 const loadRouterRoot = (expo: NodeJS.Require): ReturnType<typeof requireFunction> => {
   try {
     const modulePath = expo.resolve("@expo/cli/build/src/start/server/metro/router");
     return requireFunction(modulePath, "getRouterDirectoryModuleIdWithManifest");
   } catch (error) {
-    const version = String(field(expo("./package.json"), "version"));
-    throw new Error(`Expo ${version} has no root helper. Set customTransformOptions.routerRoot.`, { cause: error });
+    throw incompatibleRouter(expo, error);
   }
 };
 
-const expoRouterTransformOptions = (config: {
-  readonly projectRoot: string;
-  readonly customTransformOptions?: Readonly<Record<string, string>>;
-}): Readonly<Record<string, string>> | undefined => {
-  const project = createRequire(path.join(config.projectRoot, "package.json"));
-  const router = field(field(project("./package.json"), "dependencies"), "expo-router");
+const expoRouterTransformOptions = (projectRoot: string): { routerRoot: string } | undefined => {
+  const project = createRequire(path.join(projectRoot, "package.json"));
 
-  if (typeof config.customTransformOptions?.["routerRoot"] === "string" || typeof router !== "string") {
-    return config.customTransformOptions;
+  if (typeof field(field(project("./package.json"), "dependencies"), "expo-router") !== "string") {
+    return;
   }
 
   const expo = createRequire(project.resolve("expo/package.json"));
-  const app = requireFunction(expo.resolve("expo/config"), "getConfig")(config.projectRoot);
-  const routerRoot = loadRouterRoot(expo)(config.projectRoot, field(app, "exp"));
+  const app = requireFunction(expo.resolve("expo/config"), "getConfig")(projectRoot);
+  const routerRoot = loadRouterRoot(expo)(projectRoot, field(app, "exp"));
 
   if (typeof routerRoot !== "string") {
-    throw new TypeError("Expo CLI did not return a router root");
+    throw incompatibleRouter(expo, new TypeError("Expo CLI did not return a router root"));
   }
-  return { ...config.customTransformOptions, routerRoot };
+  return { routerRoot };
 };
 
 export { declaredFonts, embedExpoAppAssets, expoRouterTransformOptions, requireFunction };

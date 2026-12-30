@@ -7,7 +7,7 @@ mkdirSync("build", { recursive: true });
 const config = await Metro.loadConfig();
 const { assets = [] } = await Metro.runBuild(config, {
   assets: true,
-  customTransformOptions: expoRouterTransformOptions(config),
+  customTransformOptions: expoRouterTransformOptions(config.projectRoot),
   entry: "index.tsx",
   out: "build/index.linux.bundle.js",
   platform: "linux",
