@@ -1087,32 +1087,15 @@ jobs:
       - *window_install_cage
 
       - name: Prepare the pinned T3 Code checkout
-        id: t3code-checkout
         working-directory: build/t3code/checkout
         run: |
           set -euo pipefail
           git sparse-checkout disable
           corepack enable pnpm
-          store=$(pnpm store path)
-          printf 'store=%s\n' "$store" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the T3 Code pnpm store
-        id: t3code-store
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.t3code-checkout.outputs.store }}
-          key: t3code-pnpm-${{ runner.os }}-${{ hashFiles('build/t3code/checkout/pnpm-lock.yaml') }}
 
       - name: Install T3 Code dependencies
         working-directory: build/t3code/checkout
         run: pnpm install --frozen-lockfile --ignore-scripts --filter '@t3tools/mobile...' --filter 't3...'
-
-      - name: Save the T3 Code pnpm store
-        if: steps.t3code-store.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.t3code-checkout.outputs.store }}
-          key: ${{ steps.t3code-store.outputs.cache-primary-key }}
 
       - name: Check the T3 Code main screen
         run: |
