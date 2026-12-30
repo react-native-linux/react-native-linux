@@ -84,12 +84,10 @@ public:
 
     void send(const std::string& message);
     void ping();
-    static void closeAll(const std::string& reason);
-    static std::shared_ptr<Connection> lock(const std::weak_ptr<Connection>& connection);
 
-private:
     class IoThreads;
 
+private:
     void run();
     void prepareTls();
     void beginClose();
@@ -227,19 +225,11 @@ void BeastWebSocketClient::Connection::connect(const std::string& url, OnConnect
     IoThreads::instance().start(shared_from_this());
 }
 
-void BeastWebSocketClient::Connection::closeAll(const std::string& reason) { IoThreads::instance().closeAll(reason); }
-
-std::shared_ptr<BeastWebSocketClient::Connection>
-BeastWebSocketClient::Connection::lock(const std::weak_ptr<Connection>& connection) {
-    return IoThreads::instance().lock(connection);
-}
-
 void BeastWebSocketClient::Connection::run() {
     if (endpoint_.secure) {
         try {
             prepareTls();
         } catch (const std::exception& error) {
-            stream_.emplace<PlainStream>(tcp_);
             reportConnect(false, error.what());
             return;
         }
@@ -252,7 +242,6 @@ void BeastWebSocketClient::Connection::run() {
         });
     ioContext_.run();
     tcp_.close();
-    closeTimer_.expires_at({});
 
     // A buffered control frame can post a read that parks on Beast's write lock. Poll before
     // cancelling so that queued operations reach their locks, then drain their completions.
@@ -267,9 +256,6 @@ void BeastWebSocketClient::Connection::run() {
         cancelRead_.emit(boost::asio::cancellation_type::terminal);
         ioContext_.poll();
     }
-
-    pendingWrites_.clear();
-    stream_.emplace<PlainStream>(tcp_);
 }
 
 namespace {
@@ -430,7 +416,7 @@ void BeastWebSocketClient::Connection::onHandshake(const boost::system::error_co
     tcp_.expires_never();
 
     if (isClosing_ || error) {
-        reportConnect(false, isClosing_ ? "WebSocket closed" : error.message());
+        reportConnect(false, error.message());
         return;
     }
 
@@ -533,10 +519,10 @@ void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& o
     connection->connect(url, std::move(onConnect));
 }
 
-void BeastWebSocketClient::closeAll(const std::string& reason) { Connection::closeAll(reason); }
+void BeastWebSocketClient::closeAll(const std::string& reason) { Connection::IoThreads::instance().closeAll(reason); }
 
 void BeastWebSocketClient::close(const std::string& reason) {
-    if (const auto connection = Connection::lock(connection_)) {
+    if (const auto connection = Connection::IoThreads::instance().lock(connection_)) {
         connection->close(reason);
     }
 }

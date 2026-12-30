@@ -77,7 +77,7 @@ using namespace std::chrono_literals;
 
 constexpr std::chrono::seconds kEventBudget{10};
 
-/** What a client reported, in order, from the I/O thread its callbacks run on. */
+/** What a client reported, in order. */
 class EventLog final {
 public:
     void add(std::string event) {
