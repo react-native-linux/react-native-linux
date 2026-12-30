@@ -78,19 +78,22 @@ public:
     void setOnClosedCallback(OnClosedCallback&& callback) noexcept;
     void setOnMessageCallback(OnMessageCallback&& callback) noexcept;
     void connect(const std::string& url, OnConnectCallback&& onConnect);
-    void close(const std::string& reason);
+    void close(const std::string& reason, std::chrono::milliseconds grace);
+
+    void close(const std::string& reason) { close(reason, handshakeTimeout_); }
+
     void send(const std::string& message);
     void ping();
     static void closeAll(const std::string& reason);
+    static std::shared_ptr<Connection> lock(const std::weak_ptr<Connection>& connection);
 
 private:
     class IoThreads;
 
     void run();
-    void limitClose(std::chrono::milliseconds grace);
-    void watchPeer();
     void prepareTls();
-    bool beginClose();
+    void beginClose();
+    void shortenCloseDeadline(std::chrono::milliseconds grace);
     void onResolved(const boost::system::error_code& error,
                     const boost::asio::ip::tcp::resolver::results_type& results);
     void onConnected(const boost::system::error_code& error);
@@ -98,12 +101,11 @@ private:
     void onHandshake(const boost::system::error_code& error);
     void readNext();
     void writeNext();
-    void reportConnected();
-    void reportFailed(const std::string& reason);
+    void reportConnect(bool isConnected, const std::string& message);
     void reportMessage(const std::string& message);
     void reportClosed(const std::string& reason);
 
-    std::chrono::milliseconds handshakeTimeout_;
+    const std::chrono::milliseconds handshakeTimeout_;
     std::recursive_mutex callbackMutex_;
     OnConnectCallback onConnect_;
     OnClosedCallback onClosed_;
@@ -154,31 +156,46 @@ public:
 
     void start(const std::shared_ptr<Connection>& connection) {
         std::list<IoThread> started;
-        auto& ioThread = started.emplace_back(IoThread{.connection = connection, .thread = {}});
+        auto& ioThread = started.emplace_back(IoThread{.connection = connection, .thread = {}, .isFinished = false});
         const std::scoped_lock lock{mutex_};
         joinFinished();
         ioThread.thread = std::thread([this, &ioThread]() {
             ioThread.connection->run();
-            const auto finished = release(ioThread);
+            finish(ioThread);
         });
         ioThreads_.splice(ioThreads_.end(), started);
     }
 
     void closeAll(const std::string& reason) {
         for (const auto& connection : liveConnections()) {
-            connection->close(reason);
-            connection->limitClose(kTeardownGrace);
+            connection->close(reason, kTeardownGrace);
         }
     }
 
+    /**
+     * A failed `weak_ptr::lock` synchronizes with nothing. Taking the mutex `release` takes orders every callback of a
+     * connection that has already ended before the caller goes on.
+     */
+    std::shared_ptr<Connection> lock(const std::weak_ptr<Connection>& connection) {
+        const std::scoped_lock lock{mutex_};
+        return connection.lock();
+    }
+
 private:
-    /** Without a connection the thread has finished its work and is about to exit. */
     struct IoThread {
         std::shared_ptr<Connection> connection;
         std::thread thread;
+        bool isFinished{false};
     };
 
     IoThreads() { OPENSSL_init_ssl(0, nullptr); }
+
+    /** Destroying a connection joins Asio's resolver thread, so the record is marked only afterwards. */
+    void finish(IoThread& ioThread) {
+        release(ioThread).reset();
+        const std::scoped_lock lock{mutex_};
+        ioThread.isFinished = true;
+    }
 
     std::shared_ptr<Connection> release(IoThread& ioThread) {
         const std::scoped_lock lock{mutex_};
@@ -187,11 +204,10 @@ private:
 
     void joinFinished() {
         ioThreads_.remove_if([](IoThread& ioThread) {
-            if (ioThread.connection) {
-                return false;
+            if (ioThread.isFinished) {
+                ioThread.thread.join();
             }
-            ioThread.thread.join();
-            return true;
+            return ioThread.isFinished;
         });
     }
 
@@ -226,7 +242,7 @@ void BeastWebSocketClient::Connection::connect(const std::string& url, OnConnect
     onConnect_ = std::move(onConnect);
     auto endpoint = parseWebSocketUrl(url);
     if (!endpoint) {
-        reportFailed("Invalid WebSocket URL");
+        reportConnect(false, "Invalid WebSocket URL");
         return;
     }
     endpoint_ = std::move(*endpoint);
@@ -235,13 +251,18 @@ void BeastWebSocketClient::Connection::connect(const std::string& url, OnConnect
 
 void BeastWebSocketClient::Connection::closeAll(const std::string& reason) { IoThreads::instance().closeAll(reason); }
 
+std::shared_ptr<BeastWebSocketClient::Connection>
+BeastWebSocketClient::Connection::lock(const std::weak_ptr<Connection>& connection) {
+    return IoThreads::instance().lock(connection);
+}
+
 void BeastWebSocketClient::Connection::run() {
     if (endpoint_.secure) {
         try {
             prepareTls();
         } catch (const std::exception& error) {
             stream_.emplace<PlainStream>(tcp_);
-            reportFailed(error.what());
+            reportConnect(false, error.what());
             return;
         }
     }
@@ -253,6 +274,7 @@ void BeastWebSocketClient::Connection::run() {
         });
     ioContext_.run();
     tcp_.close();
+    closeTimer_.expires_at({});
 
     // A buffered control frame can post a read that parks on Beast's write lock. Poll before
     // cancelling so that queued operations reach their locks, then drain their completions.
@@ -307,63 +329,53 @@ void BeastWebSocketClient::Connection::prepareTls() {
     }
 }
 
-// Beast can park close and read on each other's locks with no socket I/O left to abort. It also answers a malformed
-// frame and then waits for the peer to drop TCP without completing the read or calling the control callback.
+// Beast can park close and read on each other's locks with no socket I/O left to abort.
 // https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/close.hpp#L143-L161
-// https://github.com/boostorg/beast/blob/boost-1.83.0/include/boost/beast/websocket/impl/read.hpp#L628-L698
-void BeastWebSocketClient::Connection::watchPeer() {
-    closeTimer_.expires_after(handshakeTimeout_);
-    closeTimer_.async_wait([this](const boost::system::error_code& error) {
-        if (error) {
-            return;
-        }
-        if (isOpen_ && std::visit([](const auto& stream) { return stream.is_open(); }, stream_)) {
-            watchPeer();
-            return;
-        }
-        isOpen_ = false;
-        reportClosed("WebSocket close timed out");
-        ioContext_.stop();
-    });
-}
-
-bool BeastWebSocketClient::Connection::beginClose() {
+void BeastWebSocketClient::Connection::beginClose() {
     if (!isOpen_) {
-        return false;
+        return;
     }
 
     isOpen_ = false;
-    watchPeer();
-    return true;
+    closeTimer_.expires_at(std::chrono::steady_clock::time_point::max());
+    shortenCloseDeadline(handshakeTimeout_);
 }
 
-void BeastWebSocketClient::Connection::close(const std::string& reason) {
-    {
-        const std::scoped_lock lock{callbackMutex_};
-        reportClosed(reason);
-        reportFailed("WebSocket closed");
+/** Does nothing without a close under way: the timer's expiry is then in the past. */
+void BeastWebSocketClient::Connection::shortenCloseDeadline(std::chrono::milliseconds grace) {
+    const auto deadline = std::chrono::steady_clock::now() + grace;
+    if (deadline >= closeTimer_.expiry()) {
+        return;
     }
 
-    boost::asio::post(ioContext_, [this]() {
-        if (std::exchange(isClosing_, true)) {
-            return;
-        }
-        resolver_.cancel();
-
-        if (beginClose()) {
-            writeNext();
-        } else {
-            tcp_.close();
+    closeTimer_.expires_at(deadline);
+    closeTimer_.async_wait([this](const boost::system::error_code& error) {
+        if (!error) {
+            reportClosed("WebSocket close timed out");
+            ioContext_.stop();
         }
     });
 }
 
-void BeastWebSocketClient::Connection::limitClose(std::chrono::milliseconds grace) {
+void BeastWebSocketClient::Connection::close(const std::string& reason, std::chrono::milliseconds grace) {
+    {
+        const std::scoped_lock lock{callbackMutex_};
+        reportClosed(reason);
+        reportConnect(false, "WebSocket closed");
+    }
+
     boost::asio::post(ioContext_, [this, grace]() {
-        handshakeTimeout_ = grace;
-        if (closeTimer_.cancel() != 0) {
-            watchPeer();
+        if (!std::exchange(isClosing_, true)) {
+            resolver_.cancel();
+            // After a malformed frame Beast has left the open state and only waits for the peer to drop TCP.
+            if (isOpen_ && std::visit([](const auto& stream) { return stream.is_open(); }, stream_)) {
+                beginClose();
+                writeNext();
+            } else {
+                tcp_.close();
+            }
         }
+        shortenCloseDeadline(grace);
     });
 }
 
@@ -392,7 +404,7 @@ void BeastWebSocketClient::Connection::ping() {
 void BeastWebSocketClient::Connection::onResolved(const boost::system::error_code& error,
                                                   const boost::asio::ip::tcp::resolver::results_type& results) {
     if (isClosing_ || error) {
-        reportFailed(isClosing_ ? "WebSocket closed" : error.message());
+        reportConnect(false, isClosing_ ? "WebSocket closed" : error.message());
         return;
     }
 
@@ -403,7 +415,7 @@ void BeastWebSocketClient::Connection::onResolved(const boost::system::error_cod
 
 void BeastWebSocketClient::Connection::onConnected(const boost::system::error_code& error) {
     if (error) {
-        reportFailed(error.message());
+        reportConnect(false, error.message());
         return;
     }
 
@@ -418,7 +430,7 @@ void BeastWebSocketClient::Connection::onConnected(const boost::system::error_co
 
 void BeastWebSocketClient::Connection::startWebSocketHandshake(const boost::system::error_code& error) {
     if (error) {
-        reportFailed(error.message());
+        reportConnect(false, error.message());
         return;
     }
 
@@ -440,13 +452,12 @@ void BeastWebSocketClient::Connection::onHandshake(const boost::system::error_co
     tcp_.expires_never();
 
     if (isClosing_ || error) {
-        reportFailed(isClosing_ ? "WebSocket closed" : error.message());
+        reportConnect(false, isClosing_ ? "WebSocket closed" : error.message());
         return;
     }
 
     isOpen_ = true;
-    watchPeer();
-    reportConnected();
+    reportConnect(true, "Connected");
     readNext();
     writeNext();
 }
@@ -454,7 +465,7 @@ void BeastWebSocketClient::Connection::onHandshake(const boost::system::error_co
 void BeastWebSocketClient::Connection::readNext() {
     auto onRead = [this](const boost::system::error_code& error, std::size_t) {
         if (error) {
-            closeTimer_.cancel();
+            closeTimer_.expires_at({});
             tcp_.close();
             isOpen_ = false;
             reportClosed(error.message());
@@ -486,7 +497,11 @@ void BeastWebSocketClient::Connection::writeNext() {
     }
 
     isWriting_ = true;
-    const auto onWrite = [this](const boost::system::error_code&, std::size_t) {
+    const auto onWrite = [this](const boost::system::error_code& error, std::size_t) {
+        if (error) {
+            pendingWrites_.clear();
+            return;
+        }
         pendingWrites_.pop_front();
         isWriting_ = false;
         writeNext();
@@ -500,17 +515,11 @@ void BeastWebSocketClient::Connection::writeNext() {
         stream_);
 }
 
-void BeastWebSocketClient::Connection::reportConnected() {
+void BeastWebSocketClient::Connection::reportConnect(bool isConnected, const std::string& message) {
     const std::scoped_lock lock{callbackMutex_};
+    hasReportedClose_ = hasReportedClose_ || !isConnected;
     if (const auto onConnect = std::exchange(onConnect_, nullptr)) {
-        onConnect(true, "Connected");
-    }
-}
-
-void BeastWebSocketClient::Connection::reportFailed(const std::string& reason) {
-    const std::scoped_lock lock{callbackMutex_};
-    if (const auto onConnect = std::exchange(onConnect_, nullptr)) {
-        onConnect(false, reason);
+        onConnect(isConnected, message);
     }
 }
 
@@ -529,28 +538,41 @@ void BeastWebSocketClient::Connection::reportClosed(const std::string& reason) {
 }
 
 BeastWebSocketClient::BeastWebSocketClient(std::chrono::milliseconds handshakeTimeout)
-    : connection_(std::make_shared<Connection>(handshakeTimeout)) {}
+    : unstarted_(std::make_shared<Connection>(handshakeTimeout)), connection_(unstarted_) {}
 
-BeastWebSocketClient::~BeastWebSocketClient() { connection_->close("the WebSocket client was destroyed"); }
+BeastWebSocketClient::~BeastWebSocketClient() { close("the WebSocket client was destroyed"); }
 
 void BeastWebSocketClient::setOnClosedCallback(OnClosedCallback&& callback) noexcept {
-    connection_->setOnClosedCallback(std::move(callback));
+    unstarted_->setOnClosedCallback(std::move(callback));
 }
 
 void BeastWebSocketClient::setOnMessageCallback(OnMessageCallback&& callback) noexcept {
-    connection_->setOnMessageCallback(std::move(callback));
+    unstarted_->setOnMessageCallback(std::move(callback));
 }
 
 void BeastWebSocketClient::connect(const std::string& url, OnConnectCallback&& onConnect) {
-    connection_->connect(url, std::move(onConnect));
+    const auto connection = std::exchange(unstarted_, nullptr);
+    connection->connect(url, std::move(onConnect));
 }
 
 void BeastWebSocketClient::closeAll(const std::string& reason) { Connection::closeAll(reason); }
 
-void BeastWebSocketClient::close(const std::string& reason) { connection_->close(reason); }
+void BeastWebSocketClient::close(const std::string& reason) {
+    if (const auto connection = Connection::lock(connection_)) {
+        connection->close(reason);
+    }
+}
 
-void BeastWebSocketClient::send(const std::string& message) { connection_->send(message); }
+void BeastWebSocketClient::send(const std::string& message) {
+    if (const auto connection = Connection::lock(connection_)) {
+        connection->send(message);
+    }
+}
 
-void BeastWebSocketClient::ping() { connection_->ping(); }
+void BeastWebSocketClient::ping() {
+    if (const auto connection = Connection::lock(connection_)) {
+        connection->ping();
+    }
+}
 
 } // namespace react_native_linux
