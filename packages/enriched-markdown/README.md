@@ -4,10 +4,9 @@ The Linux `EnrichedMarkdownText` of https://github.com/software-mansion-labs/rea
 streaming markdown view T3 Code renders every message with. A `linux` bundle resolves `react-native-enriched-markdown`
 to this package when it is installed (`packages/cli/src/package-aliases.ts`).
 
-## Why a reimplementation, not an overlay
+## Why this package reimplements the component
 
-ADR-0002 reaches a library by vendoring it and overlaying its platform files. That needs a part of the library
-Linux can run. The library has two: a native component (md4c parsing into Objective-C and Kotlin text views) and,
+The upstream library ships a native component (md4c parsing into Objective-C and Kotlin text views) and,
 for the web, md4c compiled to WebAssembly rendering into the DOM. Hermes has no WebAssembly and Linux has no DOM, so
 neither runs here (#639 has the measurements).
 

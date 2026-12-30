@@ -1,6 +1,6 @@
 # ADR-0002: Reach the ecosystem with a C++-first compatibility layer and fork-and-overlay packages
 
-- Status: Accepted
+- Status: Accepted. [ADR-0006](0006-porting-libraries-to-linux.md) amends the porting strategy and order.
 - Date: 2026-09-03
 - Deciders: Vitalii Yehorov
 - Amends: ADR-0001's M4 paragraph ("Ecosystem porting programme, not a single milestone")
@@ -31,8 +31,6 @@ anything. Every integration is ours to build, carry and prove before it can be o
 
 ## Decision
 
-Two halves, and they are not alternatives to each other.
-
 ### 1. A C++-first compatibility layer
 
 Any library whose native side is already portable C++ must run on Linux with no Linux-specific code:
@@ -48,37 +46,15 @@ ecosystem, and anyone reading this in a year should hold it to that claim rather
 
 ### 2. Fork-and-overlay packages, one per library
 
-Everything else — which is to say almost everything — is ours: `packages/<lib>` in this monorepo,
-published as `@react-native-linux/<lib>`. The library's own source is vendored at a pinned tag, our
-integration lives beside it as an ordered patch queue plus `linux/` native sources, and Metro aliases
-the upstream package name to ours on `linux`. See the [vendoring and drift checks](../ecosystem/upstream-streaming.md#commands)
-and the [package template](../ecosystem/package-template.md).
+[ADR-0006](0006-porting-libraries-to-linux.md) replaced the default overlay with the published
+upstream package and the minimum Linux integration it needs. It retains overlays as a last resort.
 
-Community catch-up comes *after* a package works: the ask upstream carries the diff, the conformance
-evidence and an explicit statement of who carries what, and it asks for a seam rather than for
-adoption. See `docs/ecosystem/community-catch-up.md`.
-
-### This reverses §6.5 of the survey, deliberately
-
-`docs/research/ecosystem-compatibility.md` §6.5 rejected "fork every library into a
-`@react-native-linux/*` scope" on the grounds that it converts twenty one-time ports into twenty
-permanent merge obligations. That reasoning was sound under an assumption that no longer holds: it
-assumed ports could be contributed upstream where a maintainer will take them, and carried as patch
-sets only where they will not. In the validation phase **no maintainer takes anything yet**, so the
-choice is not "upstream or fork" — it is "fork or nothing".
-
-Two things also changed the cost of the rejected option:
-
-- The merge obligation is now mechanised. [#179](https://github.com/react-native-linux/react-native-linux/issues/179)
-  landed a pinned-tag, patch-queue, drift-gated pipeline. A rebase is a command, a conflict is a named
-  patch and a rejected hunk, and the day a rebase stops being free is a CI failure rather than a
-  discovery. The survey did not assume that pipeline existed, because it did not.
-- A patch queue in `git apply -p1` shape against an upstream tag *is* the upstream pull request. The
-  overlay is not a detour away from contributing; it is the contribution, held until it is provable.
-
-The obligation is real and recurring, and it is now the second one this project accepts knowingly —
-the first being the `react-native` JS overrides in ADR-0001. Each package's README carries its patch
-table and each patch its deletion trigger, so the obligation stays countable.
+This ADR originally chose one vendored overlay per library that needed a port. The overlays pinned
+an upstream tag and carried Linux code and an ordered patch queue. Metro aliases selected the
+replacement package on Linux. [#179](https://github.com/react-native-linux/react-native-linux/issues/179)
+introduced the tooling to replay the patches and detect drift. That reduced the recurring rebase
+cost that the ecosystem survey (§6.5) raised. See the [overlay workflow](../ecosystem/upstream-streaming.md)
+for existing overlays and new ones that need to vendor upstream code.
 
 ## Rejected, with the evidence
 
@@ -113,12 +89,9 @@ table and each patch its deletion trigger, so the obligation stays countable.
 
 ## Consequences
 
-- The first ten ports have an execution order, cheap unblockers first: Nitro platform files,
-  `react-native-safe-area-context`, the Expo shim tier, `react-native-unistyles`, `expo-sqlite`,
-  masked-view, `expo-blur` and `expo-linear-gradient`, `react-native-screens`, `react-native-svg`,
-  `react-native-gesture-handler`. (§7)
-- Every package is a standing rebase cost. The pipeline makes it a command and the drift gate makes it
-  visible, but it does not make it zero, and the count of packages is the count of obligations.
+- [ADR-0006](0006-porting-libraries-to-linux.md) supersedes this ADR's original port order (§7 of
+  the ecosystem survey). T3 Code usage sets priorities, with shared unblockers first.
+- Each vendored overlay carries a recurring rebase cost. The drift gate makes that cost visible.
 - `packages/*/upstream` is vendored third-party code: the lint, format, typo and duplication gates
   ignore it, and our own sources never mix into it.
 - The first package is `@react-native-linux/reanimated`
