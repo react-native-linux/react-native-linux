@@ -165,8 +165,13 @@ void WebGPUReadback::configure(const wgpu::SurfaceConfiguration& config) {
 }
 
 void WebGPUReadback::stage(wgpu::Texture& texture, const wgpu::SurfaceConfiguration& config) {
-    offer(texture, [this, device = config.device, alpha = config.alphaMode](const wgpu::Texture& sourceTexture,
-                                                                            uint64_t generation) {
+    std::shared_ptr<wgpu::Texture> frame(new wgpu::Texture(std::exchange(texture, {})), [](wgpu::Texture* released) {
+        released->Destroy();
+        delete released;
+    });
+    offer(frame, [this, device = config.device, alpha = config.alphaMode](const std::shared_ptr<wgpu::Texture>& source,
+                                                                          uint64_t generation) {
+        const auto& sourceTexture = *source;
 #ifdef RNL_ENABLE_WEBGPU_SHARING
         if (share(device, sourceTexture, alpha == wgpu::CompositeAlphaMode::Opaque, generation)) {
             return finish(generation, nullptr);
@@ -186,10 +191,10 @@ void WebGPUReadback::stage(wgpu::Texture& texture, const wgpu::SurfaceConfigurat
                                           .size = uint64_t(stride) * height};
         auto buffer = device.CreateBuffer(&descriptor);
         auto encoder = device.CreateCommandEncoder();
-        wgpu::TexelCopyTextureInfo source{.texture = sourceTexture};
+        wgpu::TexelCopyTextureInfo copySource{.texture = sourceTexture};
         wgpu::TexelCopyBufferInfo destination{.layout = {.bytesPerRow = stride}, .buffer = buffer};
         wgpu::Extent3D size{width, height, 1};
-        encoder.CopyTextureToBuffer(&source, &destination, &size);
+        encoder.CopyTextureToBuffer(&copySource, &destination, &size);
         auto commands = encoder.Finish();
         device.GetQueue().Submit(1, &commands);
         auto color = sourceTexture.GetFormat() == wgpu::TextureFormat::RGBA8Unorm ? kRGBA_8888_SkColorType

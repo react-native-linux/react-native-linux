@@ -102,7 +102,7 @@ const paint = (
 };
 
 const expectMessage = (error: unknown, message: string): void => {
-  if (!(error instanceof Error) || !error.message.includes(message)) {
+  if (!(error instanceof Error || error instanceof GPUError) || !error.message.includes(message)) {
     throw new Error(`expected rejection "${message}", got ${String(error)}`);
   }
 };
@@ -141,6 +141,21 @@ const expectUnsupported = async (device: GPUDevice, context: RNCanvasContext): P
     (error: unknown) => error,
   );
   expectMessage(bitmapError, "createImageBitmap is unsupported");
+};
+
+const expectReleased = async (device: GPUDevice, texture: GPUTexture): Promise<void> => {
+  const submitClear = async (): Promise<void> => {
+    device.pushErrorScope("validation");
+    const encoder = device.createCommandEncoder();
+    const view = texture.createView();
+    encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: "clear", storeOp: "store" }] }).end();
+    device.queue.submit([encoder.finish()]);
+    expectMessage(await device.popErrorScope(), "Destroyed texture");
+  };
+
+  await submitClear();
+  texture.destroy();
+  await submitClear();
 };
 
 const nextFrame = (): Promise<number> => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -241,6 +256,7 @@ const WebGPUCanvasScene = (): React.JSX.Element => {
       await afterMount();
       setOpaqueStage("full");
       await afterMount();
+      const presented = context.getCurrentTexture();
       paint(device, context, pipeline, opaque.clear, BURST_LENGTH);
 
       const validationError = await device.popErrorScope();
@@ -252,6 +268,7 @@ const WebGPUCanvasScene = (): React.JSX.Element => {
       const contexts = [translucentContext, context, bgraContext];
       await publishPending(device, contexts);
       await publishPending(device, contexts);
+      await expectReleased(device, presented);
 
       if (isCurrent) {
         drawnDevice.current = device;

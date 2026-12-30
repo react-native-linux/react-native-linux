@@ -31,6 +31,7 @@ protected:
     void present(int width, bool inlineMap = false) {
         canvas_.poll();
         auto texture = std::make_shared<int>(width);
+        sources_[width] = texture;
         canvas_.offer(texture, [this, inlineMap](const std::shared_ptr<int>& snapshot, uint64_t generation) {
             const int width = *snapshot;
             submitted_.push_back(width);
@@ -71,6 +72,7 @@ protected:
 
     void presentShared(int value) {
         auto texture = std::make_shared<int>(value);
+        sources_[value] = texture;
         canvas_.offer(texture, [this](const std::shared_ptr<int>& snapshot, uint64_t generation) {
             submitted_.push_back(*snapshot);
             if (canvas_.route_ == WebGPUReadback::Readback) {
@@ -113,8 +115,19 @@ protected:
 
     void fallback() { canvas_.fallback("copy"); }
 
+    std::vector<int> heldSources() {
+        std::vector<int> held;
+        for (const auto& [value, source] : sources_) {
+            if (!source.expired()) {
+                held.push_back(value);
+            }
+        }
+        return held;
+    }
+
     auto freeSlot() { return canvas_.shared_.freeSlot(); }
 
+    std::map<int, std::weak_ptr<int>> sources_;
     std::map<int, Frame> frames_;
     std::map<void*, Frame*> slots_;
     WebGPUReadback canvas_;
@@ -189,6 +202,48 @@ TEST_F(WebGPUReadbackTest, RetiredImageRemainsReadableThroughTheLastSceneSnapsho
     }
     pollShared();
     EXPECT_EQ(frame.dropped, std::this_thread::get_id());
+}
+
+TEST_F(WebGPUReadbackTest, ReadbackReleasesSourcesWhenReplacedCopiedOrFailed) {
+    mount();
+    present(1);
+    present(2);
+    present(3);
+    EXPECT_EQ(heldSources(), (std::vector<int>{1, 3}));
+    complete();
+    EXPECT_EQ(heldSources(), std::vector<int>{3});
+    retry();
+    complete(false);
+    EXPECT_TRUE(heldSources().empty());
+}
+
+TEST_F(WebGPUReadbackTest, SharingKeepsOnlyTheLatestSourceUntilItIsReplayedOrUnmounted) {
+    mount();
+    presentShared(1);
+    presentShared(2);
+    EXPECT_EQ(heldSources(), std::vector<int>{2});
+    frames_.at(1).ready = true;
+    frames_.at(2).ready = true;
+    pollShared();
+    EXPECT_EQ(heldSources(), std::vector<int>{2});
+    fallback();
+    EXPECT_EQ(heldSources(), std::vector<int>{2});
+    canvas_.submit();
+    EXPECT_EQ(submitted_, (std::vector<int>{1, 2, 2}));
+    EXPECT_TRUE(heldSources().empty());
+    configure();
+    presentShared(3);
+    EXPECT_EQ(heldSources(), std::vector<int>{3});
+    canvas_.attach({});
+    EXPECT_TRUE(heldSources().empty());
+}
+
+TEST_F(WebGPUReadbackTest, UnmountedCanvasKeepsOneOwedSourceUntilRetired) {
+    present(1);
+    present(2);
+    EXPECT_EQ(heldSources(), std::vector<int>{2});
+    canvas_.retire();
+    EXPECT_TRUE(heldSources().empty());
 }
 
 TEST_F(WebGPUReadbackTest, FailedAcquireReplaysOneShotSourceExactlyOnceAsReadback) {
