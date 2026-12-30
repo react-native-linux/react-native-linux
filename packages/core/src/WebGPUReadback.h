@@ -32,6 +32,8 @@ void detachWebGPUCanvas(int contextId);
 // SurfaceInfo stages on the presenting runtime. Attach runs at mount, completion inline or on Dawn's waiter.
 // The frame thread polls and drops borrowed images. Device or publication lock precedes the canvas lock.
 // The frame thread keeps each image alive through retirement until its last scene snapshot releases the token.
+// Scenes only read copies. The thread that drops a frame's last pending, submitting or latest copy destroys its source
+// texture, and Dawn frees the memory once the GPU has finished submitted work.
 // Only the publication lock crosses into the scene so device teardown cannot clear a newer readback.
 class WebGPUReadback : public std::enable_shared_from_this<WebGPUReadback> {
 public:

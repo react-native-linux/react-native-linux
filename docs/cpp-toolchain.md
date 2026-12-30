@@ -8291,7 +8291,10 @@ A canvas restored after hiding or suspension can remain empty until the next dra
 Renderer device loss copies each shared canvas's latest frame again, so each canvas keeps that frame's source
 texture (width × height × 4 bytes) until its next draw. A frame presented before Vulkan returns can use readback
 with `reason=no-vulkan-device`. A canvas that cannot share probes again after the renderer is rebuilt or on
-`configure()`. A failed allocation or import keeps readback until the next `configure()`.
+`configure()`. After a failed allocation or import, a canvas keeps readback until the next `configure()`. Renderer loss
+also makes it probe again, but only while it still has shared images to release.
+The canvas destroys a presented texture once it needs it neither for copying nor for that replay. Work submitted with it
+later fails with a validation error, as in a browser. Copies still running on the GPU finish first.
 Worker presentation remains untested with real Dawn.
 
 Readback can stall JavaScript for the duration of GPU work. The thread waiting for the buffer map can hold
