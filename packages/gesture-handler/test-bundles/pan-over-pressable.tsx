@@ -16,6 +16,8 @@ let panStarts = 0;
 
 const styles = StyleSheet.create({
   button: { backgroundColor: "#3b82f6", height: 80, width: 200 },
+  filled: { backgroundColor: "#fff" },
+  icon: { borderColor: "#fff", borderRadius: 24, borderWidth: 3, height: 48, left: 26, top: 16, width: 48 },
   rail: { backgroundColor: "#1e293b", height: 80, left: 100, position: "absolute", top: 100, width: 400 },
   root: { flex: 1 },
 });
@@ -63,7 +65,15 @@ const App = (): React.JSX.Element => {
             onPressIn={() => log("pressIn")}
             onPressOut={() => log("pressOut")}
             style={styles.button}
-          />
+          >
+            {({ pressed }) =>
+              pressed ? (
+                <View key="filled" onLayout={() => log("filled icon mounted")} style={[styles.icon, styles.filled]} />
+              ) : (
+                <View key="outline" onPointerDown={() => log("outline icon down")} style={styles.icon} />
+              )
+            }
+          </Pressable>
         </View>
       </GestureDetector>
     </GestureHandlerRootView>

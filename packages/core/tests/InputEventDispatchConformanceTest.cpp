@@ -100,7 +100,7 @@ makeRawEventRecordingDispatcher(const std::shared_ptr<std::vector<RecordedRawEve
  * upstream's dispatching itests build with two nested `<View>`s and a handler on each.
  *
  * The retained scene is left empty on purpose, so `InputDispatcher::resolveTarget` answers from
- * `UIManager::findNodeAtPoint` over the committed tree: this file is about what a resolved target is *sent*,
+ * `LayoutableShadowNode::findNodeAtPoint` over the committed tree: this file is about what a resolved target is *sent*,
  * and the scene hit test itself is `AnimatedHitTestTest` and `HitTestDifferentialTest`'s subject.
  */
 class InputEventDispatchConformanceTest : public ::testing::Test {
@@ -397,19 +397,24 @@ TEST_F(InputEventDispatchConformanceTest, RepeatedDownCancelsTheOldTargetBeforeR
     EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
 }
 
-TEST_F(InputEventDispatchConformanceTest, RemovingThePressedChildCancelsThroughThePanelAndReleasesItsSlot) {
+TEST_F(InputEventDispatchConformanceTest, RemovingThePressedChildContinuesOnThePanelAndReleasesItsSlot) {
     const InputEvent down{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2};
     const InputEvent up{.kind = InputEventKind::TouchUp, .touchId = 2};
     dispatcher_->dispatch({down});
     recordedEvents_->clear();
 
     removeChild();
-    dispatcher_->dispatch({{.kind = InputEventKind::TouchMove, .touchId = 2}, up});
-    ASSERT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerCancel", "topTouchCancel"}));
-    EXPECT_EQ(recordedEvents_->front().tag, kPanelTag);
-    EXPECT_EQ(recordedEvents_->back().tag, kPanelTag);
-    ASSERT_NE(recordedEvents_->front().pointer, nullptr);
-    EXPECT_EQ(recordedEvents_->front().pointer->pointerId, 2);
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchMove, .surfacePoint = {80, 80}, .touchId = 2}, up});
+    ASSERT_EQ(recordedTypes(),
+              (std::vector<std::string>{"topPointerMove", "topTouchMove", "topPointerUp", "topTouchEnd"}));
+    for (const auto& event : *recordedEvents_) {
+        EXPECT_EQ(event.tag, kPanelTag);
+    }
+    const auto& release = recordedEventOfType("topPointerUp");
+    ASSERT_NE(release.pointer, nullptr);
+    EXPECT_EQ(release.pointer->pointerId, 2);
+    EXPECT_EQ(release.pointer->offsetPoint.x, 80);
+    EXPECT_EQ(release.pointer->offsetPoint.y, 80);
 
     recordedEvents_->clear();
     dispatcher_->dispatch({down, up});
@@ -418,13 +423,35 @@ TEST_F(InputEventDispatchConformanceTest, RemovingThePressedChildCancelsThroughT
     EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
 }
 
-TEST_F(InputEventDispatchConformanceTest, RemovingTheTargetCancelsTheMouseResponderOnItsParent) {
+TEST_F(InputEventDispatchConformanceTest, AContactWithoutAnySurvivingViewEndsOnceAndFreesItsSlot) {
+    const auto panel = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
+    const InputEvent down{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2};
+    const InputEvent up{.kind = InputEventKind::TouchUp, .touchId = 2};
+    dispatcher_->dispatch({down});
+    recordedEvents_->clear();
+
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>());
+    dispatcher_->dispatch({up, up});
+    ASSERT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerUp", "topTouchEnd"}));
+    EXPECT_EQ(recordedEventOfType("topPointerUp").tag, kChildTag);
+    EXPECT_EQ(recordedEventOfType("topTouchEnd").tag, kChildTag);
+
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{panel}));
+    recordedEvents_->clear();
+    dispatcher_->dispatch({down, up});
+    EXPECT_EQ(recordedEventOfType("topClick").tag, kChildTag);
+}
+
+TEST_F(InputEventDispatchConformanceTest, RemovingTheTargetContinuesTheMouseResponderOnItsParent) {
     dispatcher_->dispatch({pointerEvent(InputEventKind::PointerButtonPress, 80, 80)});
     recordedEvents_->clear();
     removeChild();
-    dispatcher_->dispatch({pointerEvent(InputEventKind::PointerButtonRelease, 80, 80)});
-    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topTouchCancel", "topPointerUp"}));
-    EXPECT_EQ(recordedEventOfType("topTouchCancel").tag, kPanelTag);
+    dispatcher_->dispatch({pointerEvent(InputEventKind::PointerMotion, 90, 90),
+                           pointerEvent(InputEventKind::PointerButtonRelease, 90, 90)});
+    EXPECT_EQ(recordedTypes(),
+              (std::vector<std::string>{"topPointerMove", "topTouchMove", "topPointerUp", "topTouchEnd"}));
+    EXPECT_EQ(recordedEventOfType("topTouchMove").tag, kPanelTag);
+    EXPECT_EQ(recordedEventOfType("topTouchEnd").tag, kPanelTag);
 }
 
 TEST_F(InputEventDispatchConformanceTest, TouchMotionKeepsTheRotatedScaledDownTransformThroughRelease) {

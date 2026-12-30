@@ -5907,11 +5907,13 @@ order.
 
 ### Deferrals, with owners
 
-- **Touch and gestures.** Each `wl_touch` contact keeps its down target and last point. A cancel ends all
+- **Touch and gestures.** Each `wl_touch` contact keeps its down target and last point. If a pressed child unmounts,
+  its nearest surviving ancestor receives the remaining events. A cancel ends all
   active contacts without waiting for a frame. `TouchWireTest` sends Wayland messages over a socket pair.
   Cage has no virtual touchscreen, so `gesture-touchscreen` replays decoded contacts at the seat queue through
   `--inject-key-sequence` and checks gesture and responder events in the running app. A finger drag does
-  not scroll a `ScrollView` yet. Lifting inside a row can accidentally fire its `onPress` (#942).
+  not scroll a `ScrollView` yet. Lifting inside a row can accidentally fire its `onPress` (#942). A pan ending on
+  its starting control can still send a click or toggle a Switch with either mouse or touch (#946).
 - **Scroll** is no longer a deferral. `wl_pointer.axis`, `axis_stop` and `axis_discrete` are queued and routed to
   a `<ScrollView>` rather than to the pointer state machine, because a wheel moves a container and a click hits a
   node. `axis_source` is still ignored, and *ScrollView* says why.

@@ -52,15 +52,8 @@ inline PointerTargetTransform transformOfHit(const SceneHit& hit) {
  * Turns a frame's worth of platform input into Fabric events: hit-test, translate, enqueue — and owns the one
  * focused node the keyboard talks to.
  *
- * Hit testing reads the retained scene, not the shadow tree. `RetainedScene::findNodeAtPoint` walks the same nodes
- * the painter walks, with the same composed matrices and the same `overflow: hidden` clips, and honours
- * `pointerEvents` by the same rule `ConcreteViewShadowNode::canBeTouchTarget` applies. It has to: a native-driven
- * animation writes the scene every frame and commits nothing, so `UIManager::findNodeAtPoint` would answer with
- * where a moving node started rather than where it is — upstream's open react-native#51621, which is a bug there
- * because the shadow tree is their only geometry and would be a bug here for the same reason. See *Hit-testing
- * under animation* in docs/cpp-toolchain.md. The scene answers with a tag; the shadow tree is then searched for
- * the node that tag names, because the event emitter lives there and only there. `UIManager::findNodeAtPoint`
- * remains the fallback for a point whose painted node has no shadow node in this surface's committed tree.
+ * Native animation can move a target without a shadow-tree commit (react-native#51621). The scene hit supplies
+ * its tag and transform. Event delivery, fallback hit testing and focus share one shadow-tree revision per batch.
  *
  * Focus is read from the same tree, for the same reason: the focusable set is the pre-order walk of the committed
  * shadow tree filtered by props, and that walk is also where the event emitters that `onFocus` and `onBlur` go
@@ -142,6 +135,7 @@ private:
         std::shared_ptr<const facebook::react::TouchEventEmitter> emitter;
         PointerTargetTransform transform;
         bool primary;
+        facebook::react::Tag downTag;
     };
 
     std::shared_ptr<const facebook::react::ShadowNode> rootShadowNode() const;
@@ -151,7 +145,7 @@ private:
     void dispatchPointerEvent(const InputEvent& event);
     void dispatchContact(InputEvent event, const PointerTarget& downTarget = {});
     void cancelTouches();
-    void cancelUnmountedContacts(const std::shared_ptr<const facebook::react::ShadowNode>& root);
+    void retargetUnmountedContacts(const std::shared_ptr<const facebook::react::ShadowNode>& root);
     void finishTouch(const InputEvent& event, const Contact& contact, facebook::react::PointerEvent pointer);
     void dispatchKeyEvent(const InputEvent& event);
     void emitKeyEvent(const InputEvent& event, bool isComposing) const;

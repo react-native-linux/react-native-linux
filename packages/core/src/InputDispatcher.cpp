@@ -339,7 +339,9 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
         if (isScrollEvent(event)) {
             router_.cancelPressForScroll(event);
             if (event.scrollAmount != 0.0) {
-                dispatchContact({.kind = InputEventKind::TouchCancel});
+                dispatchContact({.kind = InputEventKind::TouchCancel,
+                                 .surfacePoint = event.surfacePoint,
+                                 .eventTime = event.eventTime});
             }
             textInputController_.handleScroll(event);
 
@@ -426,10 +428,10 @@ std::shared_ptr<const facebook::react::ShadowNode> InputDispatcher::rootShadowNo
 }
 
 PointerTarget InputDispatcher::resolveTarget(const InputEvent& event) const {
-    const std::shared_ptr<const facebook::react::ShadowNode> root = rootShadowNode();
-
-    if (root == nullptr) {
-        return PointerTarget{};
+    const auto& root = syncedRoot_;
+    if (root == nullptr || (isOverlaySettling_ && (event.kind == InputEventKind::TouchDown ||
+                                                   event.kind == InputEventKind::PointerButtonPress))) {
+        return {};
     }
 
     if (event.kind != InputEventKind::PointerLeave) {
@@ -441,7 +443,7 @@ PointerTarget InputDispatcher::resolveTarget(const InputEvent& event) const {
         }
 
         const std::shared_ptr<const facebook::react::ShadowNode> hit =
-            uiManager_->findNodeAtPoint(root, event.surfacePoint);
+            facebook::react::LayoutableShadowNode::findNodeAtPoint(root, event.surfacePoint);
 
         if (hit != nullptr) {
             return PointerTarget{.shadowNode = hit, .transform = identityTransformAt(absoluteOrigin(*hit))};
@@ -527,32 +529,31 @@ void InputDispatcher::cancelTouches() {
     }
 }
 
-void InputDispatcher::cancelUnmountedContacts(const std::shared_ptr<const facebook::react::ShadowNode>& root) {
-    for (auto current = contacts_.begin(); current != contacts_.end();) {
-        auto& [id, contact] = *current++;
-        if (root != nullptr && shadowNodeWithTag(root, contact.touch.target) != nullptr) {
+void InputDispatcher::retargetUnmountedContacts(const std::shared_ptr<const facebook::react::ShadowNode>& root) {
+    if (root == nullptr || syncedRoot_ == nullptr) {
+        return;
+    }
+    for (auto& [id, contact] : contacts_) {
+        if (shadowNodeWithTag(root, contact.touch.target) != nullptr) {
             continue;
         }
-        if (id == 0) {
-            router_.cancelPress();
+        const auto previous = shadowNodeWithTag(syncedRoot_, contact.touch.target);
+        if (previous == nullptr) {
+            continue;
         }
-        contact.emitter.reset();
-        const auto previous = syncedRoot_ == nullptr ? nullptr : shadowNodeWithTag(syncedRoot_, contact.touch.target);
-        if (previous != nullptr && root != nullptr) {
-            deepestAncestorMatching(*previous, *syncedRoot_, [&](const auto& ancestor) {
-                const auto live = shadowNodeWithTag(root, ancestor->getTag());
-                if (live == nullptr) {
-                    return false;
-                }
-                contact.emitter =
-                    std::dynamic_pointer_cast<const facebook::react::TouchEventEmitter>(live->getEventEmitter());
-                return contact.emitter != nullptr;
-            });
-        }
-        if (contact.emitter != nullptr) {
-            dispatchContact({.kind = InputEventKind::TouchCancel, .touchId = id});
-        } else {
-            contacts_.erase(id);
+        const auto ancestors = previous->getFamily().getAncestors(*syncedRoot_);
+        for (size_t depth = ancestors.size(); depth > 1; --depth) {
+            const auto live = shadowNodeWithTag(root, ancestors[depth - 1].first.get().getTag());
+            if (live == nullptr) {
+                continue;
+            }
+            auto emitter = std::dynamic_pointer_cast<const facebook::react::TouchEventEmitter>(live->getEventEmitter());
+            if (emitter != nullptr) {
+                contact.emitter = std::move(emitter);
+                contact.touch.target = live->getTag();
+                contact.transform = identityTransformAt(absoluteOrigin(*live));
+                break;
+            }
         }
     }
 }
@@ -579,15 +580,16 @@ void InputDispatcher::dispatchContact(InputEvent event, const PointerTarget& dow
             Contact{.touch = {.identifier = event.touchId, .target = downTarget.shadowNode->getTag()},
                     .emitter = emitter,
                     .transform = downTarget.transform,
-                    .primary = primary};
+                    .primary = primary,
+                    .downTag = downTarget.shadowNode->getTag()};
     }
 
     const auto found = contacts_.find(event.touchId);
     if (found == contacts_.end()) {
         return;
     }
-    auto& [touch, emitter, transform, primary] = found->second;
-    if (cancel || (!mouse && !down && !move)) {
+    auto& [touch, emitter, transform, primary, downTag] = found->second;
+    if (!mouse && !down && !move) {
         event.surfacePoint = touch.pagePoint;
     }
     touch.pagePoint = touch.screenPoint = event.surfacePoint;
@@ -629,11 +631,11 @@ void InputDispatcher::dispatchContact(InputEvent event, const PointerTarget& dow
 void InputDispatcher::finishTouch(const InputEvent& event, const Contact& contact,
                                   facebook::react::PointerEvent pointer) {
     contact.emitter->onPointerUp(pointer);
-    if (!contact.primary) {
+    if (!contact.primary || isOverlaySettling_) {
         return;
     }
     const auto released = resolveTarget(event).shadowNode;
-    if (released == nullptr || released->getTag() != contact.touch.target) {
+    if (released == nullptr || released->getTag() != contact.downTag) {
         return;
     }
 
@@ -813,6 +815,8 @@ void InputDispatcher::syncFocusables() {
             : std::dynamic_pointer_cast<const facebook::react::ModalHostViewShadowNode>(
                   shadowNodeWithTag(root, overlayTag));
 
+    retargetUnmountedContacts(root);
+
     // The scene still presents an overlay the committed tree no longer holds: its dismissal is committed and not yet
     // mounted. Nothing is re-read until the mount settles it, so a nested dismissal restores one level, not all.
     isOverlaySettling_ = overlayTag != kNoTag && overlay == nullptr;
@@ -821,14 +825,14 @@ void InputDispatcher::syncFocusables() {
         return;
     }
 
-    cancelUnmountedContacts(root);
-
     // A press in progress beneath a `<Modal>` that is presenting ends: its touch as a cancel, and its click never,
     // even if the modal is dismissed before the button is released over the node it started on. An overlay
     // uncovered by a dismissal above it is not presenting.
     if (overlay != nullptr && !focusModel_.isPresented(overlayTag)) {
         cancelTouches();
-        dispatchContact({.kind = InputEventKind::TouchCancel});
+        if (const auto mouse = contacts_.find(0); mouse != contacts_.end()) {
+            dispatchContact({.kind = InputEventKind::TouchCancel, .surfacePoint = mouse->second.touch.pagePoint});
+        }
         router_.cancelPress();
     }
 
@@ -1043,14 +1047,8 @@ std::shared_ptr<const facebook::react::ShadowNode> InputDispatcher::focusableNod
  * search; this call's predicate is "is a focusable tag".
  */
 facebook::react::Tag InputDispatcher::focusableAncestorTag(const facebook::react::ShadowNode& shadowNode) const {
-    const std::shared_ptr<const facebook::react::ShadowNode> root = rootShadowNode();
-
-    if (root == nullptr) {
-        return kNoTag;
-    }
-
     const std::shared_ptr<const facebook::react::ShadowNode> ancestor = deepestAncestorMatching(
-        shadowNode, *root, [this](const std::shared_ptr<const facebook::react::ShadowNode>& child) {
+        shadowNode, *syncedRoot_, [this](const std::shared_ptr<const facebook::react::ShadowNode>& child) {
             return focusableNode(child->getTag()) != nullptr;
         });
 

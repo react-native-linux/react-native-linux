@@ -392,6 +392,25 @@ TEST_F(ModalFocusTest, ANestedDismissalSettlesAtItsMountAndRestoresOneLevel) {
     EXPECT_EQ(hardwareBackPresses_, 0);
 }
 
+TEST_F(ModalFocusTest, TouchEndsOnTheSurvivingModalBetweenDismissalCommitAndMount) {
+    present({outerModal({modal(kNestedModalTag, {button(kNestedButtonTag)})})});
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {10, 10}, .touchId = 2}});
+    const auto started = takeEvents();
+    ASSERT_EQ(std::count(started.begin(), started.end(), "51:topTouchStart"), 1);
+
+    commit({outerModal({})});
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchUp, .touchId = 2}});
+    EXPECT_EQ(takeEvents(), (std::vector<std::string>{"40:topPointerUp", "40:topTouchEnd"}));
+    dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {10, 10}, .touchId = 2},
+                           {.kind = InputEventKind::TouchUp, .touchId = 2},
+                           press(10, 10)});
+    EXPECT_TRUE(takeEvents().empty());
+    mount();
+    dispatcher_->dispatch({});
+    const auto settled = takeEvents();
+    EXPECT_EQ(std::count(settled.begin(), settled.end(), "40:topTouchEnd"), 0);
+}
+
 TEST_F(ModalFocusTest, PresentingANestedModalCancelsThePressBeneathItOnceAndItsDismissalCancelsNothing) {
     present({outerModal({})});
     dispatcher_->dispatch({press(10, 50)});
