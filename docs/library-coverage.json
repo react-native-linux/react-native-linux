@@ -20,21 +20,21 @@
         ],
         "state": "deviating",
         "reason": "untested",
-        "issue": "#582"
+        "issue": "#919"
       },
       {
         "owners": ["_InternalDB"],
         "members": ["method.closeAsync", "method.transaction"],
         "state": "deviating",
         "reason": "Upstream implements these methods in its public JavaScript database wrapper. The raw JSI object exposes them on no platform.",
-        "issue": "#582"
+        "issue": "#919"
       },
       {
         "owners": ["_InternalDB"],
         "members": ["method.loadExtension"],
         "state": "deviating",
         "reason": "The Linux build exposes the method and rejects extension loading.",
-        "issue": "#582"
+        "issue": "#919"
       },
       {
         "owners": ["_InternalDB"],
@@ -53,7 +53,7 @@
         "owners": ["_InternalDB"],
         "members": ["method.getReservedBytes", "method.setReservedBytes", "method.sync"],
         "state": "not-implemented",
-        "issue": "#582"
+        "issue": "#919"
       },
       {
         "owners": ["OPSQLite"],
@@ -65,21 +65,21 @@
         "owners": ["OPSQLite"],
         "members": ["method.getConstants", "method.getDylibPath", "method.moveAssetsDatabase"],
         "state": "not-implemented",
-        "issue": "#582"
+        "issue": "#919"
       },
       {
         "owners": ["OPSQLiteProxy"],
         "members": ["method.isIOSEmbedded", "method.isLibsql", "method.isTurso"],
         "state": "deviating",
         "reason": "untested",
-        "issue": "#582"
+        "issue": "#919"
       },
       {
         "owners": ["OPSQLiteProxy"],
         "members": ["method.open"],
         "state": "deviating",
         "reason": "The Linux build uses system SQLite and rejects any encryptionKey option.",
-        "issue": "#582"
+        "issue": "#919"
       },
       {
         "owners": ["OPSQLiteProxy"],
@@ -91,14 +91,14 @@
         "owners": ["OPSQLiteProxy"],
         "members": ["method.openRemote", "method.openSync"],
         "state": "not-implemented",
-        "issue": "#582"
+        "issue": "#919"
       },
       {
         "owners": ["PreparedStatement"],
         "members": ["method.bind", "method.executeSync"],
         "state": "deviating",
         "reason": "untested",
-        "issue": "#582"
+        "issue": "#919"
       },
       {
         "owners": ["PreparedStatement"],
@@ -740,8 +740,8 @@
         "owners": ["RNSVGSvgView"],
         "members": ["prop.pointerEvents"],
         "state": "deviating",
-        "reason": "untested",
-        "issue": "#167"
+        "reason": "SVG hit testing skips child shapes, so box-none cannot route hits to them.",
+        "issue": "#874"
       },
       {
         "owners": ["RNSVGSvgView"],
