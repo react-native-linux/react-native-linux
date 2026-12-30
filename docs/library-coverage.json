@@ -1062,13 +1062,13 @@
           "method.setStatusBarHidden"
         ],
         "state": "not-implemented",
-        "issue": "#162"
+        "issue": "#968"
       },
       {
         "owners": ["UnistylesNavigationBar"],
         "members": ["method.setHidden"],
         "state": "not-implemented",
-        "issue": "#162"
+        "issue": "#968"
       },
       {
         "owners": ["UnistylesRuntime"],
@@ -1101,7 +1101,7 @@
         "owners": ["UnistylesRuntime"],
         "members": ["method.nativeSetRootViewBackgroundColor", "method.setImmersiveModeNative"],
         "state": "not-implemented",
-        "issue": "#162"
+        "issue": "#968"
       },
       {
         "owners": ["UnistylesNavigationBar", "UnistylesStatusBar"],
@@ -1114,7 +1114,7 @@
         "members": ["method.getContentSizeCategory"],
         "state": "deviating",
         "reason": "Linux reports Default because the desktop exposes no mobile content size category.",
-        "issue": "#162"
+        "issue": "#968"
       },
       {
         "owners": ["UnistylesShadowRegistry"],
@@ -1140,7 +1140,7 @@
         "owners": ["UnistylesStatusBar"],
         "members": ["method.setHiddenNative"],
         "state": "not-implemented",
-        "issue": "#162"
+        "issue": "#968"
       },
       {
         "owners": ["UnistylesStyleSheet"],
