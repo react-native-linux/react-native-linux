@@ -1154,7 +1154,7 @@ depend on a third party's release cadence.
 
 | Component | Pin | Source of truth |
 | --- | --- | --- |
-| React Native | `v0.88.1` | `scripts/vendor.lock.json` |
+| React Native | `v0.88.2` | `scripts/vendor.lock.json` |
 | Hermes | `hermes-v260318099.0.5` | `third_party/react-native/packages/react-native/sdks/hermes-engine/version.properties`, read at configure time |
 | folly | `v2024.11.18.00` | `RNL_FOLLY_VERSION` in `packages/core/CMakeLists.txt`, mirroring RN's `gradle/libs.versions.toml` |
 | fast_float | `v8.0.0` | `RNL_FAST_FLOAT_VERSION`, same mirror |
@@ -1488,6 +1488,17 @@ trace and frame-timing budget, run against the vendored pin. A bump is:
 The weekly [next-minor workflow](../.github/workflows/next-minor.yml) changes the vendor tag, builds
 `hello_react` and `rnl_reanimated` and runs the golden suite. Codegen and E2E still need the full bump procedure.
 
+### 0.88.2 (#842)
+
+React Native now releases the scheduler lock before destroying discarded tasks. The Hermes suite runs upstream's
+`clearQueuesAllowsTaskDestructorsToScheduleTasks` and loads `throws.js` through the Linux host with native cleanup
+queued. Both run in separate processes with the 300-second timeout in the dev, ASan and TSan presets.
+Run `ctest --preset dev -R 'clearQueuesAllowsTaskDestructorsToScheduleTasks|RuntimeSchedulerErrorTest'` after
+building `rnl_core_hermes_tests`.
+
+Hermes, the prop ledger and the native bindings are unchanged. Only the tool version moved in the codegen lock.
+The TextInput patch still supplies the Linux component and focus commands.
+
 ### 0.87.1 to 0.88.1 (#636)
 
 The pins that moved with it: Hermes `250829098.0.17` to `260318099.0.5` (read from `version.properties`, nothing
@@ -1634,7 +1645,7 @@ in either configuration.
 
 ## A React Native application (#22)
 
-`packages/test-harness` is an ordinary React Native 0.88.1 application — `react`, `react-native`, `@babel/runtime`,
+`packages/test-harness` is an ordinary React Native 0.88.2 application — `react`, `react-native`, `@babel/runtime`,
 Metro and the React Native Babel preset, an `index.ts` that calls `AppRegistry.registerComponent("TestHarness", …)`
 and a `View`/`Text`/`StyleSheet` screen — and `node packages/test-harness/scripts/bundle.ts [out]` bundles it with
 Metro for `--platform linux`. `hello_react --app-golden <ModuleName> <bundle> <out.png>` runs it the way an

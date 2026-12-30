@@ -1,5 +1,5 @@
 {
-  "codegenVersion": "0.88.1",
+  "codegenVersion": "0.88.2",
   "inputs": [
     {
       "path": "third_party/react-native/packages/react-native/src/private/components/activityindicator/specs/ActivityIndicatorViewNativeComponent.js",

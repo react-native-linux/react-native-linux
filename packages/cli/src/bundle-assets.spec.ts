@@ -37,7 +37,7 @@ describe("writeBundleAssets", () => {
     const sources = makeDirectory();
     const bundleDirectory = makeDirectory();
     const pnpmLocation =
-      "/assets/../../node_modules/.pnpm/react-native@0.88.1/node_modules/react-native/Libraries/LogBox/UI/LogBoxImages";
+      "/assets/../../node_modules/.pnpm/react-native@0.88.2/node_modules/react-native/Libraries/LogBox/UI/LogBoxImages";
 
     writeBundleAssets(
       [
@@ -61,7 +61,7 @@ describe("writeBundleAssets", () => {
 
     const store = path.join(
       bundleDirectory,
-      "assets/__node_modules/.pnpm/react-native@0.88.1/node_modules/react-native/Libraries/LogBox/UI/LogBoxImages",
+      "assets/__node_modules/.pnpm/react-native@0.88.2/node_modules/react-native/Libraries/LogBox/UI/LogBoxImages",
     );
 
     expect(readFileSync(path.join(store, "close.png"), "utf8")).toBe("close.png");
