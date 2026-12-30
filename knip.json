@@ -33,7 +33,8 @@
         "test-bundles/native-stack.tsx",
         "test-bundles/nitro-reload.tsx",
         "test-bundles/op-sqlite-reload.tsx",
-        "test-bundles/rn-share.tsx"
+        "test-bundles/rn-share.tsx",
+        "test-bundles/webgpu-canvas.tsx"
       ],
       "project": ["src/**/*.tsx", "scripts/**/*.ts"],
       "ignoreDependencies": [

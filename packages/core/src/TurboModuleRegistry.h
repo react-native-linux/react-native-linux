@@ -46,6 +46,7 @@ class OpSQLiteModule;
 class SQLiteDatabases;
 struct FileSharing;
 class SecureStore;
+class WebGPUModule;
 
 /**
  * The TurboModules this platform registers, and the single `TurboModuleBinding` that exposes them to JavaScript
@@ -197,6 +198,7 @@ private:
     std::unique_ptr<ExpoAssetDownloads> expoAssetDownloads_;
     std::unique_ptr<FileSystemHost> fileSystemHost_;
     std::shared_ptr<OpSQLiteModule> opSQLiteModule_;
+    std::shared_ptr<WebGPUModule> webGPUModule_;
     std::unique_ptr<SecureStore> secureStore_;
     std::unique_ptr<ExpoNotifications> expoNotifications_;
     std::unique_ptr<FileSharing> fileSharing_;

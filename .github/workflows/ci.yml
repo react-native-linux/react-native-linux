@@ -921,7 +921,9 @@ jobs:
       # #806: To reproduce the optimized Debug window build locally, see *Third-party components in the e2e window*
       # in docs/cpp-toolchain.md.
       - name: Autolink the test harness's libraries
-        run: node scripts/autolink-harness.ts build/autolinking-harness
+        run: |
+          node scripts/autolink-harness.ts build/autolinking-harness
+          grep -q '^set(RNL_WEBGPU_ROOT ' build/autolinking-harness/rnl_autolinking.cmake
 
       # Measure scrolling with optimized C++ alongside the optimized Hermes build (#814), keeping Debug assertions.
       - &window_configure
@@ -936,6 +938,11 @@ jobs:
       - &window_build
         name: Build rnl_window
         run: cmake --build build/dev --target rnl_window
+
+      - name: Test WebGPU runtime teardown
+        run: |
+          cmake --build build/dev --target rnl_core_hermes_tests
+          ctest --preset dev -R WebGPUAsyncTest
 
       - name: Report ccache and disk usage
         if: always()

@@ -1,0 +1,386 @@
+--- a/rnwgpu/SurfaceRegistry.h
++++ b/rnwgpu/SurfaceRegistry.h
+@@ -20,6 +20,9 @@
+
+ #include "webgpu/webgpu_cpp.h"
+
++#ifdef RNL_ENABLE_WEBGPU
++#include "WebGPUReadback.h"
++#endif
+ #include "CanvasColorSpace.h"
+ #include "WebGPURuntime.h"
+
+@@ -145,6 +148,10 @@
+ //   native surface exists.
+ class SurfaceInfo {
+ public:
++#ifdef RNL_ENABLE_WEBGPU
++  std::shared_ptr<react_native_linux::WebGPUReadback> readback =
++      std::make_shared<react_native_linux::WebGPUReadback>();
++#endif
+   // releaseSurfaceOnUnconfigure is for a surface on a window the caller
+   // handed in (see SurfaceRegistry::makeUnregisteredSurfaceInfo), which no
+   // view attaches or detaches: unconfigure() then destroys the Dawn surface
+@@ -345,6 +352,9 @@
+                  std::vector<wgpu::TextureFormat> viewFormats) {
+     applyPendingAttach(/* supersedeInFlightFrame = */ true);
+     std::unique_lock<std::shared_mutex> lock(_mutex);
++#ifdef RNL_ENABLE_WEBGPU
++    readback->configure(newConfig);
++#endif
+     _viewFormats = std::move(viewFormats);
+     _config = newConfig;
+     // The caller's viewFormats storage dies with the call; point the stored
+@@ -409,6 +419,9 @@
+       }
+     }
+     _texture = nullptr;
++#ifdef RNL_ENABLE_WEBGPU
++    readback->retire();
++#endif
+     _config = {};
+     _viewFormats.clear();
+     _acquiredFromSurface = false;
+@@ -481,6 +494,8 @@
+     if (_poolMode.load()) {
+       return true;
+     }
++#elif defined(RNL_ENABLE_WEBGPU)
++    if (readback->attached()) return true;
+ #endif
+     return _nativeSurface != nullptr || _hasPendingAttach;
+   }
+@@ -571,7 +586,9 @@
+   // acquire failure) are dropped. This is also the end-of-frame boundary: it
+   // adopts a surface that attached while the frame was in flight.
+   void presentFrame() {
+-#if defined(__ANDROID__)
++#if defined(RNL_ENABLE_WEBGPU)
++    readback->poll();
++#elif defined(__ANDROID__)
+     if (_poolMode.load()) {
+       // Ends access on the pool slot and hands it to the fence waiter; the
+       // view picks it up once its render-complete fence signals.
+@@ -595,6 +612,9 @@
+ #endif
+     {
+       std::unique_lock<std::shared_mutex> lock(_mutex);
++#ifdef RNL_ENABLE_WEBGPU
++      if (_frameInFlight && _texture) readback->stage(_texture, _config);
++#endif
+       if (_surface && _acquiredFromSurface) {
+         _surface.Present();
+ #if defined(__ANDROID__)
+@@ -609,6 +629,8 @@
+     if (framePresented) {
+       framePresented();
+     }
++#elif defined(RNL_ENABLE_WEBGPU)
++    readback->submit();
+ #endif
+     applyPendingAttach();
+   }
+@@ -1368,6 +1390,16 @@
+     return getSurfaceInfoOrCreateLocked(id, gpu, width, height);
+   }
+
++#ifdef RNL_ENABLE_WEBGPU
++  void attachLinuxCanvas(int id, wgpu::Instance gpu, int width, int height,
++                         react_native_linux::PublishCanvas publish) {
++    std::unique_lock<std::shared_mutex> lock(_mutex);
++    auto info = getSurfaceInfoOrCreateLocked(id, gpu, width, height);
++    if (width >= 1 && height >= 1) info->resize(width, height);
++    info->readback->attach(std::move(publish));
++  }
++#endif
++
+   // Find-or-create + attach as one atomic step under the registry lock, so it
+   // serializes with removeSurfaceInfoIfDetached: an attach can never land on
+   // an entry that a concurrent destroyContext is erasing (it either marks the
+--- a/rnwgpu/api/GPUCanvasContext.cpp
++++ b/rnwgpu/api/GPUCanvasContext.cpp
+@@ -69,6 +69,12 @@
+   }
+ #endif
+   surfaceConfiguration.presentMode = wgpu::PresentMode::Fifo;
++#ifdef RNL_ENABLE_WEBGPU
++  if (configuration->colorSpace != CanvasColorSpace::SRGB ||
++      configuration->toneMappingMode != CanvasToneMappingMode::Standard)
++    throw std::runtime_error("WebGPUView requires standard sRGB");
++  surfaceConfiguration.alphaMode = configuration->alphaMode;
++#endif
+   _surfaceInfo->configure(surfaceConfiguration, std::move(viewFormats));
+ }
+
+--- a/rnwgpu/api/GPUAdapter.cpp
++++ b/rnwgpu/api/GPUAdapter.cpp
+@@ -342,6 +342,11 @@
+                 return;
+               }
+
++#ifdef RNL_ENABLE_WEBGPU
++              device.SetLoggingCallback([](wgpu::LoggingType, wgpu::StringView msg) {
++                fprintf(stderr, "[WebGPU] %.*s\n", static_cast<int>(msg.length), msg.data);
++              });
++#else
+               device.SetLoggingCallback(
+                   [](wgpu::LoggingType type, wgpu::StringView msg,
+                      jsi::Runtime *creationRuntime) {
+@@ -374,6 +379,7 @@
+                     }
+                   },
+                   creationRuntime);
++#endif
+
+               auto deviceHost =
+                   std::make_shared<GPUDevice>(std::move(device), context, label,
+--- a/rnwgpu/async/RuntimeContext.h
++++ b/rnwgpu/async/RuntimeContext.h
+@@ -4,6 +4,7 @@
+ #include <cstddef>
+ #include <exception>
+ #include <functional>
++#include <map>
+ #include <memory>
+ #include <mutex>
+ #include <optional>
+@@ -80,6 +81,15 @@
+  */
+ class RuntimeContext : public std::enable_shared_from_this<RuntimeContext> {
+ public:
++  // Only runtime data owns JSI values. A waiter may outlive that runtime.
++  struct Pending {
++    std::shared_ptr<AsyncTaskHandle::State> task;
++    std::shared_ptr<rnwgpu::Promise> promise;
++    std::optional<jsi::WeakObject> lost;
++  };
++  using Tasks = std::map<std::weak_ptr<void>, Pending, std::owner_less<>>;
++  std::weak_ptr<Tasks> tasks;
++
+   using TaskCallback = std::function<std::optional<wgpu::Future>(
+       const AsyncTaskHandle::ResolveFunction &,
+       const AsyncTaskHandle::RejectFunction &)>;
+@@ -128,6 +138,9 @@
+   // Has the callback of `future` run: now, when it is complete already, else
+   // on the instance's waiter thread once it is. Any thread.
+   void awaitFuture(wgpu::Future future);
++#ifdef RNL_ENABLE_WEBGPU
++  static void awaitFuture(const wgpu::Instance &instance, wgpu::Future future);
++#endif
+
+   // Runs `job` on this runtime's thread, later, with the runtime. Any thread.
+   void post(Job job);
+--- a/rnwgpu/async/RuntimeContext.cpp
++++ b/rnwgpu/async/RuntimeContext.cpp
+@@ -23,6 +23,7 @@
+
+ namespace {
+ struct RuntimeData {
++  std::shared_ptr<RuntimeContext::Tasks> tasks = std::make_shared<RuntimeContext::Tasks>();
+   std::unordered_map<WGPUInstance, std::shared_ptr<RuntimeContext>> contexts;
+ };
+ constexpr const char *TAG = "RuntimeContext";
+@@ -186,6 +187,7 @@
+   auto &context = data->contexts[instance.Get()];
+   if (!context) {
+     context = std::make_shared<RuntimeContext>(runtime, instance);
++    context->tasks = data->tasks;
+   }
+   return context;
+ }
+@@ -243,11 +245,25 @@
+   Waiter::forInstance(_instance).enqueue(future);
+ }
+
++#ifdef RNL_ENABLE_WEBGPU
++void RuntimeContext::awaitFuture(const wgpu::Instance &instance, wgpu::Future future) {
++  if (instance.WaitAny(future, 0) != wgpu::WaitStatus::Success)
++    Waiter::forInstance(instance).enqueue(future);
++}
++#endif
++
+ void RuntimeContext::onTaskSettled() {
+   _outstanding.fetch_sub(1, std::memory_order_acq_rel);
+ }
+
+ void RuntimeContext::post(Job job) {
++  if (tasks.expired()) return;
++  job = [life = tasks, job = std::move(job)](jsi::Runtime &runtime) {
++    auto owner = std::static_pointer_cast<RuntimeData>(
++        runtime.getRuntimeData(runtimeDataUUID()));
++    if (owner && life.lock() == owner->tasks)
++      job(runtime);
++  };
+   switch (_kind) {
+   case Kind::Main: {
+     auto invoker = mainInvokerSlot();
+--- a/rnwgpu/api/GPURenderPassEncoder.cpp
++++ b/rnwgpu/api/GPURenderPassEncoder.cpp
+@@ -41,14 +41,14 @@
+     std::optional<std::vector<uint32_t>> dynamicOffsets) {
+   auto dynOffsets = dynamicOffsets.value_or(std::vector<uint32_t>());
+   if (dynOffsets.size() == 0) {
+-    if (std::holds_alternative<nullptr_t>(bindGroup)) {
++    if (std::holds_alternative<std::nullptr_t>(bindGroup)) {
+       _instance.SetBindGroup(groupIndex, nullptr, 0, nullptr);
+     } else {
+       auto group = std::get<std::shared_ptr<GPUBindGroup>>(bindGroup);
+       _instance.SetBindGroup(groupIndex, group->get(), 0, nullptr);
+     }
+   } else {
+-    if (std::holds_alternative<nullptr_t>(bindGroup)) {
++    if (std::holds_alternative<std::nullptr_t>(bindGroup)) {
+       _instance.SetBindGroup(groupIndex, nullptr, dynOffsets.size(),
+                              dynamicOffsets->data());
+     } else {
+--- a/rnwgpu/async/AsyncTaskHandle.cpp
++++ b/rnwgpu/async/AsyncTaskHandle.cpp
+@@ -25,14 +25,11 @@
+   ResolveFunction createResolveFunction();
+   RejectFunction createRejectFunction();
+
+-  std::shared_ptr<rnwgpu::Promise> currentPromise();
+-
+   std::mutex mutex;
+   std::shared_ptr<RuntimeContext> context;
+-  std::shared_ptr<rnwgpu::Promise> promise;
++  bool attached = false;
+   std::optional<Action> pendingAction;
+   bool settled = false;
+-  std::shared_ptr<State> keepAlive;
+ };
+
+ // MARK: - State helpers
+@@ -47,7 +44,7 @@
+     }
+     settled = true;
+
+-    if (promise) {
++    if (attached) {
+       actionToSchedule = std::move(action);
+     } else {
+       pendingAction = std::move(action);
+@@ -64,8 +61,9 @@
+   std::optional<Action> actionToSchedule;
+   {
+     std::lock_guard<std::mutex> lock(mutex);
+-    promise = newPromise;
+-    keepAlive = shared_from_this();
++    auto self = shared_from_this();
++    (*context->tasks.lock())[self] = {self, newPromise, std::nullopt};
++    attached = true;
+     if (pendingAction.has_value()) {
+       actionToSchedule = std::move(pendingAction);
+       pendingAction.reset();
+@@ -78,27 +76,12 @@
+ }
+
+ void AsyncTaskHandle::State::schedule(Action action) {
+-  auto promiseRef = currentPromise();
+-  if (!promiseRef) {
+-    return;
+-  }
+-
+-  if (!context) {
+-    // No context (shouldn't happen): best-effort inline settle.
+-    action(promiseRef->runtime, *promiseRef);
+-    std::lock_guard<std::mutex> lock(mutex);
+-    keepAlive.reset();
+-    return;
+-  }
+-
+-  // Any thread here: the settle (the only JSI-touching work) runs on the
+-  // owning runtime's thread, however the context reaches it. A settle that
+-  // throws (a value factory that cannot make its value, say) rejects the
+-  // promise rather than leaving it pending, and ends the operation all the
+-  // same, so that a runtime polling its mailbox stops.
+-  auto self = shared_from_this();
+-  context->post([self, action = std::move(action),
+-                 promiseRef](jsi::Runtime &runtime) mutable {
++  context->post([weak = weak_from_this(), action = std::move(action)](
++                    jsi::Runtime &runtime) mutable {
++    auto self = weak.lock();
++    if (!self) return;
++    auto task = self->context->tasks.lock()->extract(self);
++    auto &promiseRef = task.mapped().promise;
+     try {
+       action(runtime, *promiseRef);
+     } catch (const jsi::JSError &error) {
+@@ -119,8 +102,6 @@
+     if (self->context) {
+       self->context->onTaskSettled();
+     }
+-    std::lock_guard<std::mutex> lock(self->mutex);
+-    self->keepAlive.reset();
+   });
+ }
+
+@@ -155,11 +136,6 @@
+   };
+ }
+
+-std::shared_ptr<rnwgpu::Promise> AsyncTaskHandle::State::currentPromise() {
+-  std::lock_guard<std::mutex> lock(mutex);
+-  return promise;
+-}
+-
+ // MARK: - AsyncTaskHandle
+
+ AsyncTaskHandle::AsyncTaskHandle() = default;
+@@ -172,7 +148,6 @@
+ AsyncTaskHandle
+ AsyncTaskHandle::create(const std::shared_ptr<RuntimeContext> &context) {
+   auto state = std::make_shared<State>(context);
+-  state->keepAlive = state;
+   return AsyncTaskHandle(std::move(state));
+ }
+
+--- a/rnwgpu/api/GPUDevice.h
++++ b/rnwgpu/api/GPUDevice.h
+@@ -373,7 +373,7 @@
+   // Each entry is settled on the thread of the runtime that read `lost`,
+   // through that runtime's context; a runtime gone since is skipped.
+   struct PendingLostPromise {
+-    jsi::WeakObject promise;
++    std::shared_ptr<void> token;
+     std::weak_ptr<async::RuntimeContext> context;
+   };
+   std::vector<PendingLostPromise> _lostPromises;
+--- a/rnwgpu/api/GPUDevice.cpp
++++ b/rnwgpu/api/GPUDevice.cpp
+@@ -194,17 +194,15 @@
+   // Settle each promise on the thread of the runtime that read it, through
+   // that runtime's context. The promises are held weakly: if the device graph
+   // was collected in the meantime there is nothing to do, since nobody could
+-  // observe the resolution anyway. The shared_ptr is only there because
+-  // jsi::WeakObject is move-only and std::function requires a copyable
+-  // closure.
++  // observe the resolution anyway.
+   for (auto &entry : toResolve) {
+     auto context = entry.context.lock();
+     if (context == nullptr) {
+       continue;
+     }
+-    auto pending = std::make_shared<jsi::WeakObject>(std::move(entry.promise));
+-    context->post([pending, info](jsi::Runtime &runtime) {
+-      auto locked = pending->lock(runtime);
++    context->post([token = entry.token, tasks = context->tasks, info](jsi::Runtime &runtime) {
++      auto pending = tasks.lock()->extract(token);
++      auto locked = pending.mapped().lost->lock(runtime);
+       if (!locked.isObject()) {
+         return;
+       }
+@@ -751,8 +749,11 @@
+         settledMeanwhile = true;
+         settledInfo = _lostInfo;
+       } else {
+-        _lostPromises.push_back(
+-            PendingLostPromise{jsi::WeakObject(runtime, promiseObj), context});
++        auto token = std::make_shared<char>();
++        auto tasks = context->tasks.lock();
++        std::erase_if(*tasks, [](const auto &entry) { return entry.first.expired(); });
++        (*tasks)[token].lost.emplace(runtime, promiseObj);
++        _lostPromises.push_back(PendingLostPromise{token, context});
+       }
+     }
+     if (settledMeanwhile) {

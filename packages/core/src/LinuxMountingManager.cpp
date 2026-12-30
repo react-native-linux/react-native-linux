@@ -15,9 +15,14 @@
 
 #include <react/renderer/components/view/ViewProps.h>
 #include <react/renderer/mounting/ShadowViewMutation.h>
+#ifdef RNL_ENABLE_WEBGPU
+#include "WebGPUReadback.h"
+
+#include <iostream>
+#include <limits>
+#endif
 
 namespace react_native_linux {
-
 namespace {
 
 constexpr std::string_view kSafeAreaProviderComponentName = "RNCSafeAreaProvider";
@@ -41,6 +46,24 @@ std::string supportedAnimatedPropNames() {
 
     return names;
 }
+
+#ifdef RNL_ENABLE_WEBGPU
+std::optional<std::pair<int, int>> canvasSize(const facebook::react::ShadowView& view) {
+    constexpr double maximumDimension = std::numeric_limits<int>::max();
+    const auto size = view.layoutMetrics.frame.size;
+    if (size.width >= 0 && size.width <= maximumDimension && size.height >= 0 && size.height <= maximumDimension) {
+        return std::pair{static_cast<int>(size.width), static_cast<int>(size.height)};
+    }
+    return std::nullopt;
+}
+
+void resizeCanvas(const facebook::react::ShadowView& view) {
+    const auto size = canvasSize(view);
+    if (const auto contextId = webGPUContextId(view); contextId && size) {
+        resizeWebGPUCanvas(*contextId, size->first, size->second);
+    }
+}
+#endif
 
 } // namespace
 
@@ -305,9 +328,28 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
                                 .emitter = std::static_pointer_cast<const facebook::react::ModalHostViewEventEmitter>(
                                     mutation.newChildShadowView.eventEmitter)});
             }
+#ifdef RNL_ENABLE_WEBGPU
+            if (const auto contextId = webGPUContextId(mutation.newChildShadowView)) {
+                const auto [width, height] = canvasSize(mutation.newChildShadowView).value_or(std::pair{0, 0});
+                attachWebGPUCanvas(*contextId, width, height,
+                                   [weak = weak_from_this(), uri = webGPUCanvasUri(*contextId)](const auto& frames) {
+                                       if (const auto self = weak.lock()) {
+                                           self->damageImageSource(uri, frames);
+                                       }
+                                   });
+            } else if (const auto* name = mutation.newChildShadowView.componentName;
+                       name != nullptr && std::string_view{name} == "WebGPUNativeBufferView") {
+                std::cerr << "[webgpu] NativeBufferView is unsupported on react-native-linux" << std::endl;
+            }
+#endif
             break;
         case facebook::react::ShadowViewMutation::Delete:
             verifyTagIsKnown("Delete", mutation.oldChildShadowView.tag);
+#ifdef RNL_ENABLE_WEBGPU
+            if (const auto contextId = webGPUContextId(mutation.oldChildShadowView)) {
+                detachWebGPUCanvas(*contextId);
+            }
+#endif
             safeAreaProviders_.erase(mutation.oldChildShadowView.tag);
             scene_.deleteNode(mutation.oldChildShadowView.tag);
             std::erase_if(unpaintedOverlays_, [&mutation](const PendingShow& pending) {
@@ -333,6 +375,9 @@ void LinuxMountingManager::applyTransaction(facebook::react::MountingTransaction
             verifyTagIsKnown("Update", mutation.newChildShadowView.tag);
             recordAccessibilityChangeIfAny(mutation.newChildShadowView, accessibilityChangesThisTransaction);
             scene_.updateNode(mutation.newChildShadowView);
+#ifdef RNL_ENABLE_WEBGPU
+            resizeCanvas(mutation.newChildShadowView);
+#endif
             break;
         }
     }

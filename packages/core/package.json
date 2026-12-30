@@ -4,6 +4,8 @@
   "private": true,
   "files": [
     "index.ts",
+    "notices/Dawn.NOTICE",
+    "notices/react-native-webgpu.NOTICE",
     "src-linux",
     "!**/*.spec.ts",
     "bin"

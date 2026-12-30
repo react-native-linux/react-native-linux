@@ -633,6 +633,12 @@ struct MaintainedScrollOffset {
 
 struct ScenePaintState;
 
+#ifdef RNL_ENABLE_WEBGPU
+/** Nothing for a view other than `WebGPUView`. */
+std::optional<int> webGPUContextId(const facebook::react::ShadowView& shadowView);
+std::string webGPUCanvasUri(int contextId);
+#endif
+
 /**
  * The retained render tree mounting transactions are applied to.
  *

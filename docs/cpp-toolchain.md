@@ -8256,6 +8256,43 @@ tarballs it unpacks. A scenario that needs this sets `"harnessAutolinking": true
 `build/dev/CMakeCache.txt` and refuses to start the run, with exit status 2 and both commands above, when the
 window was configured without that file.
 
+### WebGPU canvas readback (#924)
+
+Linking [react-native-webgpu 0.23.0](https://www.npmjs.com/package/react-native-webgpu/v/0.23.0) requires
+Linux x86_64 and Skia. Only a linked build fetches the [pinned Dawn release](https://github.com/google/dawn/releases/tag/v20261023.194543)
+and links its static archive. Setting `platforms.linux` to `null` in the app's dependency config opts out.
+Use the `window` recipe above through the build step, then check the gate and run the Cage scenario.
+
+```sh
+grep '^set(RNL_WEBGPU_ROOT ' build/autolinking-harness/rnl_autolinking.cmake
+bun run e2e --scenario webgpu-canvas
+```
+
+A standalone consumer outside the workspace generated autolinking and codegen output from an independent
+copy of the installed package. The consumer has yet to be compiled or run. The `window` job runs `WebGPUAsyncTest`.
+CI sanitizer jobs cover only the readback state tests and omit the WebGPU sources and `WebGPUAsyncTest`.
+
+CMake applies [the patch](../packages/core/patches/react-native-webgpu.patch) to a build copy of the package's
+`cpp/`. Remove the `SurfaceRegistry.h` hook when upstream exposes offscreen frame presentation and attachment.
+Remove the `GPUCanvasContext.cpp` hook when upstream forwards alpha mode and colour settings.
+Remove the `GPUAdapter.cpp` hook once Dawn logging no longer calls JSI on arbitrary threads.
+Drop the `RuntimeContext` overload when upstream can await a future by Dawn instance alone.
+Remove the `AsyncTaskHandle`, `RuntimeContext` and `GPUDevice` teardown hooks when upstream releases pending
+promises and `device.lost` callbacks before runtime destruction and ignores late completions after reload.
+Drop the `GPURenderPassEncoder.cpp` fix when upstream uses `std::nullptr_t` in both `setBindGroup` checks.
+
+Each published frame reaches Skia by CPU readback. The canvas accepts standard sRGB with `rgba8unorm` or
+`bgra8unorm` and opaque or premultiplied alpha. Configuration rejects Display P3, HDR and devices without
+`implicitDeviceSynchronization` (enabled by default). `createImageBitmap`, view snapshots, video playback and
+native frame import report unsupported errors. `NativeBufferView` logs a warning and mounts empty.
+A canvas restored after hiding or suspension can remain empty until the next draw.
+Device loss and presentation from a worker runtime remain untested with real Dawn.
+
+Readback can stall JavaScript for the duration of GPU work. The thread waiting for the buffer map can hold
+[Dawn's `mFencesInFlight` lock during `vkWaitForFences`](https://github.com/google/dawn/blob/1716e88cc9e58398fab5d4473f7f2e858667b677/src/dawn/native/vulkan/QueueVk.cpp#L451-L471).
+A [queue submission](https://github.com/google/dawn/blob/1716e88cc9e58398fab5d4473f7f2e858667b677/src/dawn/native/vulkan/QueueVk.cpp#L330-L333)
+on the JS thread needs that same lock. The shared-image path planned in #925 avoids this readback wait.
+
 ### Fast Refresh (#81)
 
 A scenario with a `fastRefresh` block runs its window on a `dev=true` bundle from a watching Metro instead of a bundle
