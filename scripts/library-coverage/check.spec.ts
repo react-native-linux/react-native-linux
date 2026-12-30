@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { checkLibraryCoverage, pendingContracts } from "./check.ts";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
+
 
 const LIBRARY = "fixture-native";
 const VERSION = "1.0.0";
@@ -31,7 +32,8 @@ const writePackage = (packageName: string, relativePath: string, contents: strin
   write(path.join("packages/test-harness/node_modules", packageName, relativePath), contents);
 };
 beforeEach(() => {
-  repositoryRoot = path.join(mkdtempSync(path.join(tmpdir(), "rnl-library-coverage-")), "repo");
+  const scratch = mkdtempSync(path.join(tmpdir(), "rnl-library-coverage-"));
+  repositoryRoot = path.join(scratch, "repo");
   mkdirSync(repositoryRoot);
 });
 afterEach(() => {
@@ -150,6 +152,10 @@ describe("library prerequisites", () => {
 describe("library inventory validation", () => {
   beforeEach(writeCodegenFixture);
 
+  it("rejects classifications that overlap", () => {
+    const overlap = contract([...fixtureEntries, implemented("FixtureView", "component")]);
+    expect(problems({ [LIBRARY]: overlap })).toContain("duplicate classification for FixtureView.component");
+  });
   it("rejects an invalid inventory", () => {
     expect(problems(null)).toContain("inventory");
     expect(problems([])).toContain("inventory");
@@ -193,11 +199,6 @@ describe("complete library contracts", () => {
       ]),
     );
   });
-  it("rejects classifications that overlap", () => {
-    const overlap = contract([...fixtureEntries, implemented("FixtureView", "component")]);
-    expect(problems({ [LIBRARY]: overlap })).toContain("duplicate classification for FixtureView.component");
-  });
-
   it("requires a real native contract even when the inventory entries are empty", () => {
     writePackage(LIBRARY, "package.json", JSON.stringify({ version: VERSION }));
     expect(problems({ [LIBRARY]: contract([]) })).toContain("no native contract members found");
@@ -261,7 +262,7 @@ const writeSqliteFixture = (types: string): void => {
   writePackage(SQLITE, "src/nested/foo.tsx", "NativeModules?.OPSQLite?.setup();");
   writePackage(SQLITE, "src/extra.web.ts", "NativeModules.OPSQLite.webOnly();");
   writePackage(SQLITE, "src/nested/foo.web.tsx", "NativeModules.OPSQLite.webOnly();");
-  write(PROOF, PROOF_CONTENTS + " setup");
+  write(PROOF, `${PROOF_CONTENTS} setup`);
 };
 
 describe("op-sqlite native surface", () => {
