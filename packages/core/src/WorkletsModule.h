@@ -38,9 +38,10 @@ namespace react_native_linux {
  * Threading contract: construction, `tick`, `hasPendingWork` and `uiWorkletRuntime` run on the frame thread, and
  * `setBundle`, the JavaScript methods and `invalidate` on the JavaScript thread. Reanimated's `installTurboModule` also
  * reads `uiWorkletRuntime`, `uiScheduler` and `animationFrames` on the JavaScript thread, after worklets' own
- * `installTurboModule` set them there; the scheduler and the queue are safe from any thread. `ReactHost` calls
- * `invalidate` on the JavaScript thread before it quits it, while the frame thread waits, so the proxy and the UI
- * worklet runtime are destroyed while the React Native runtime is still alive and no frame is running.
+ * `installTurboModule` set them there; the scheduler, frame queue and native logging hook are safe on any thread.
+ * `ReactHost` calls `invalidate` on the JavaScript thread before it quits it, while the frame thread waits.
+ * The proxy and the UI worklet runtime are destroyed while the React Native runtime is still alive and no frame is
+ * running.
  */
 class LinuxWorkletsModule final : public facebook::react::TurboModule {
 public:

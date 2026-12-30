@@ -13,7 +13,7 @@ const App = (): React.JSX.Element => <Pressable onPress={reload} style={{ flex: 
 AppRegistry.registerComponent("BundleMode", () => App);
 AppRegistry.runApplication("BundleMode", { initialProps: {}, rootTag: 1 });
 
-const worker = createWorkletRuntime({ name: "bundle-worker", enableNetworking: false });
+const worker = createWorkletRuntime({ name: "bundle-worker" });
 
 const checkRuntimes = async (): Promise<void> => {
   const uiResult = await runOnUIAsync(() => {
@@ -22,6 +22,7 @@ const checkRuntimes = async (): Promise<void> => {
   });
   const workerResult = await runOnRuntimeAsync(worker, () => {
     "worklet";
+    console.log("bundle mode: worker log");
     return reportRuntime();
   });
   console.log(`bundle mode: UI ${uiResult}, worker ${workerResult}, RN ${String(getRuntimeKind())}`);

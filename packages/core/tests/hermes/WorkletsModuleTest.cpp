@@ -38,6 +38,7 @@ globalThis.__r = id => {
     globalThis.__customSerializationRegistry = [];
     globalThis.__valueUnpacker = () => () => {};
     globalThis.workletsTrace = [id, globalThis.__RUNTIME_KIND];
+    if (globalThis.__RUNTIME_KIND === 3) globalThis.nativeLoggingHook('worker loaded', 1);
     return;
   }
   const worklets = globalThis.nativeModuleProxy.WorkletsModule;

@@ -1411,7 +1411,8 @@ that thread, and it is compiled into `rnl_worklets`, which `rnl_react_core` now 
   quits that thread.
 - For [Bundle Mode setup](https://docs.swmansion.com/react-native-worklets/docs/0.13/bundleMode/setup/), follow
   the upstream Babel and Metro instructions including the Metro runtime patch for Fast Refresh.
-  `ReactHost` shares the application's `JSBigString` with Worklets until installation. Ordinary mode releases it.
+  `ReactHost` shares the application's `JSBigString` with Worklets until installation or host teardown
+  if Worklets is never imported. Ordinary mode releases it at installation.
   In Bundle Mode upstream's `ScriptBuffer` keeps the bytes alive through the last runtime load, even after host
   teardown. `ScriptLoader` skips the application entry and calls Metro module `-2` on each runtime. Reload creates
   a fresh host and bundle.
