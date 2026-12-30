@@ -137,29 +137,14 @@ const classifyByPlatforms = (request: AutolinkingRequest, dependency: Autolinkin
   return linkByCxxFallback(request, { cmakeListsPath, descriptor: android, packageName: dependency.name });
 };
 
-const classifyDependency = (request: AutolinkingRequest, dependency: AutolinkingDependency): AutolinkingVerdict => {
-  if (request.optedOutDependencyNames.has(dependency.name)) {
-    return {
-      kind: "opted-out",
-      message: `${dependency.name}: not linked, opted out by platforms.linux: null in ${request.applicationConfigPath}; remove that entry to link it`,
-      packageName: dependency.name,
-    };
-  }
+const nitroRuntimeName = "react-native-nitro-modules";
 
-  const { linux = null } = dependency.platforms;
-  const nitroRuntime = dependency.name === "react-native-nitro-modules";
-
-  if (linux !== null) {
-    if (nitroRuntime) {
-      throw new Error(`${dependency.name}: remove the platforms.linux descriptor to use the built-in Nitro rule`);
-    }
-    return linkExplicitly(dependency, linux);
-  }
-
+const classifyBuiltIn = (dependency: AutolinkingDependency): AutolinkingVerdict | null => {
   if (dependency.name === documentScanner.packageName) {
     return documentScanner;
   }
 
+  const nitroRuntime = dependency.name === nitroRuntimeName;
   if (dependency.name === "@op-engineering/op-sqlite" || nitroRuntime) {
     return {
       kind: "linked",
@@ -172,6 +157,10 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
     };
   }
 
+  return null;
+};
+
+const classifyByManifest = (request: AutolinkingRequest, dependency: AutolinkingDependency): AutolinkingVerdict => {
   const config = readJsonObject(request, path.join(dependency.root, "nitro.json"));
   const nitro = classifyNitro(request, dependency, config);
 
@@ -184,6 +173,27 @@ const classifyDependency = (request: AutolinkingRequest, dependency: Autolinking
     return nitro ?? fallback;
   }
   return { ...fallback, message: `${fallback.message}; ${nitro.message}` };
+};
+
+const classifyDependency = (request: AutolinkingRequest, dependency: AutolinkingDependency): AutolinkingVerdict => {
+  if (request.optedOutDependencyNames.has(dependency.name)) {
+    return {
+      kind: "opted-out",
+      message: `${dependency.name}: not linked, opted out by platforms.linux: null in ${request.applicationConfigPath}; remove that entry to link it`,
+      packageName: dependency.name,
+    };
+  }
+
+  const { linux = null } = dependency.platforms;
+
+  if (linux !== null) {
+    if (dependency.name === nitroRuntimeName) {
+      throw new Error(`${dependency.name}: remove the platforms.linux descriptor to use the built-in Nitro rule`);
+    }
+    return linkExplicitly(dependency, linux);
+  }
+
+  return classifyBuiltIn(dependency) ?? classifyByManifest(request, dependency);
 };
 
 const descriptorKeys = [
@@ -250,12 +260,13 @@ const parseReactNativeConfig = (
   return { dependencies: dependencies.flatMap((entry) => toDependency(entry)), root: parsed["root"] };
 };
 
+const optsOut = (value: unknown): boolean =>
+  isRecord(value) && isRecord(value["platforms"]) && value["platforms"]["linux"] === null;
+
 /** The names an application opts out with `dependencies: { name: { platforms: { linux: null } } }`. */
 const readOptedOutDependencyNames = (applicationConfig: unknown): ReadonlySet<string> => {
   const dependencies =
     isRecord(applicationConfig) && isRecord(applicationConfig["dependencies"]) ? applicationConfig["dependencies"] : {};
-  const optsOut = (value: unknown): boolean =>
-    isRecord(value) && isRecord(value["platforms"]) && value["platforms"]["linux"] === null;
 
   return new Set(Object.keys(dependencies).filter((name) => optsOut(dependencies[name])));
 };
