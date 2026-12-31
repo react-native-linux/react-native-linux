@@ -476,10 +476,14 @@ void ScrollController::routeCommand(const SceneCommand& command) {
     const double targetX = isScrollTo ? readNumberArgument(command.args, 0) : maximumScrollOffset(horizontalBounds);
     const double targetY = isScrollTo ? readNumberArgument(command.args, 1) : maximumScrollOffset(verticalBounds);
 
-    applyDestination(target->horizontal, scrollToDestination(target->horizontal.state.offset, targetX, isAnimated,
-                                                             metrics.decelerationRate, horizontalBounds));
-    applyDestination(target->vertical, scrollToDestination(target->vertical.state.offset, targetY, isAnimated,
-                                                           metrics.decelerationRate, verticalBounds));
+    // From where the mounts have already put the content on screen, which `advanceTarget` adopts later in this frame.
+    const double currentX = target->horizontal.state.offset + target->horizontal.pendingCorrection;
+    const double currentY = target->vertical.state.offset + target->vertical.pendingCorrection;
+
+    applyDestination(target->horizontal,
+                     scrollToDestination(currentX, targetX, isAnimated, metrics.decelerationRate, horizontalBounds));
+    applyDestination(target->vertical,
+                     scrollToDestination(currentY, targetY, isAnimated, metrics.decelerationRate, verticalBounds));
 }
 
 ScrollController::ScrollTarget& ScrollController::acquireMaintainedNode(

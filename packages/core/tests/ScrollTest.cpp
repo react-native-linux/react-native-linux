@@ -1179,7 +1179,7 @@ protected:
         ChildList rows;
 
         for (Tag tag = 30; tag < 40; tag++) {
-            rows.push_back(makeUnflattenedView(tag, folly::dynamic::object("height", 100), ChildList{}));
+            rows.push_back(makeRow(tag));
         }
 
         commitScrollView(
@@ -1196,15 +1196,40 @@ protected:
         return controller;
     }
 
-    /** Commits the page of `makeControllerAtTheEndOfTenRows` without its first two rows. */
-    void commitWithoutTheFirstTwoRows() {
+    /** Commits the page of `makeControllerAtTheEndOfTenRows` without its first rows and with new ones around the rest.
+     */
+    void commitTenRowsChanged(int removedCount, int prependedCount, int appendedCount) {
         const std::shared_ptr<const ShadowNode> content =
             shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front()->getChildren().front();
-        const ChildList& rows = content->getChildren();
+        ChildList rows(content->getChildren().begin() + removedCount, content->getChildren().end());
 
-        commitScrollViewChildren(ChildList{content->clone(
-            ShadowNodeFragment{.props = ShadowNodeFragment::propsPlaceholder(),
-                               .children = std::make_shared<const ChildList>(rows.begin() + 2, rows.end())})});
+        for (Tag tag = 40; tag < 40 + prependedCount; tag++) {
+            rows.insert(rows.begin(), makeRow(tag));
+        }
+
+        for (Tag tag = 50; tag < 50 + appendedCount; tag++) {
+            rows.push_back(makeRow(tag));
+        }
+
+        commitScrollViewChildren(ChildList{
+            content->clone(ShadowNodeFragment{.props = ShadowNodeFragment::propsPlaceholder(),
+                                              .children = std::make_shared<const ChildList>(std::move(rows))})});
+    }
+
+    void commitWithoutTheFirstTwoRows() { commitTenRowsChanged(2, 0, 0); }
+
+    std::shared_ptr<const ShadowNode> makeRow(Tag tag) {
+        return makeUnflattenedView(tag, folly::dynamic::object("height", 100), ChildList{});
+    }
+
+    /** Mounts what is committed and runs `command` in the frame that also gets the mount's correction. */
+    double offsetAfterACommandInTheFrameOfTheMount(ScrollController& controller, const SceneCommand& command) {
+        react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
+        controller.dispatchCommands({command});
+        advanceAsTheHostDoes(controller);
+        settleByDriving(controller);
+
+        return mountingManager_->scrollOffset(20).value().y;
     }
 
     std::shared_ptr<const ShadowNode> makeUnflattenedView(Tag tag, folly::dynamic props, ChildList children) {
@@ -1798,6 +1823,40 @@ TEST_F(ScrollControllerTest, AScrollToEndBetweenAShrinkingCommitAndItsMountEndsA
     commitWithoutTheFirstTwoRows();
     controller.dispatchCommands({{.tag = 20, .name = "scrollToEnd", .args = folly::dynamic::array(false)}});
     expectTheNewEndAfterAFrameOnEachSideOfTheMount(controller);
+}
+
+TEST_F(ScrollControllerTest, AnAnimatedScrollToEndInTheFrameOfAShrinkEndsAtTheNewEnd) {
+    ScrollController controller = makeControllerAtTheEndOfTenRows();
+
+    commitWithoutTheFirstTwoRows();
+
+    EXPECT_NEAR(offsetAfterACommandInTheFrameOfTheMount(
+                    controller, {.tag = 20, .name = "scrollToEnd", .args = folly::dynamic::array(true)}),
+                700, 1);
+}
+
+TEST_F(ScrollControllerTest, AnAnimatedScrollToTheStartInTheFrameOfAPrependEndsAtTheStart) {
+    ScrollController controller = makeControllerAtTheEndOfTenRows();
+
+    scrollToThenAdvance(controller, 100);
+    commitTenRowsChanged(0, 2, 0);
+
+    EXPECT_NEAR(offsetAfterACommandInTheFrameOfTheMount(
+                    controller, {.tag = 20, .name = "scrollTo", .args = folly::dynamic::array(0, 0, true)}),
+                0, 1);
+}
+
+TEST_F(ScrollControllerTest, AScrollToEndInTheFrameOfAnAppendThatAlsoTrimsReachesTheEnd) {
+    for (const bool isAnimated : {true, false}) {
+        ScrollController controller = makeControllerAtTheEndOfTenRows();
+
+        commitTenRowsChanged(2, 0, 2);
+
+        EXPECT_NEAR(offsetAfterACommandInTheFrameOfTheMount(
+                        controller, {.tag = 20, .name = "scrollToEnd", .args = folly::dynamic::array(isAnimated)}),
+                    900, 1)
+            << "animated: " << isAnimated;
+    }
 }
 
 TEST_F(ScrollControllerTest, AScrollViewThatIsNotMountedYetScrollsWithinItsCommittedSize) {
