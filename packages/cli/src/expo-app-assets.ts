@@ -182,7 +182,7 @@ const routerTransformOptions = (expo: NodeJS.Require, projectRoot: string, exp: 
  * The transform options Expo CLI reads from the app config, which a build that calls Metro itself has to pass: the
  * Expo Router root, and React Compiler for any truthy `experiments.reactCompiler`, the CLI's own rule.
  */
-const expoRouterTransformOptions = (projectRoot: string): Record<string, string> | undefined => {
+const expoTransformOptions = (projectRoot: string): Record<string, string> | undefined => {
   if (findInstalledPackage(projectRoot, "expo") === null) {
     return;
   }
@@ -199,4 +199,4 @@ const expoRouterTransformOptions = (projectRoot: string): Record<string, string>
   };
 };
 
-export { declaredFonts, embedExpoAppAssets, expoRouterTransformOptions, requireFunction };
+export { declaredFonts, embedExpoAppAssets, expoTransformOptions, requireFunction };

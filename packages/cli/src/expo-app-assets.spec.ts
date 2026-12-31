@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { declaredFonts, embedExpoAppAssets, expoRouterTransformOptions, requireFunction } from "./expo-app-assets.ts";
+import { declaredFonts, embedExpoAppAssets, expoTransformOptions, requireFunction } from "./expo-app-assets.ts";
 import {
   existsSync,
   mkdirSync,
@@ -99,18 +99,18 @@ const configuredProject = (usesRouter: boolean, reactCompiler: boolean): string 
   return projectRoot;
 };
 
-describe("expoRouterTransformOptions", () => {
+describe("expoTransformOptions", () => {
   it.each([
     { options: {}, reactCompiler: false, usesRouter: false },
     { options: { reactCompiler: "true" }, reactCompiler: true, usesRouter: false },
     { options: { routerRoot: "routes" }, reactCompiler: false, usesRouter: true },
     { options: { reactCompiler: "true", routerRoot: "routes" }, reactCompiler: true, usesRouter: true },
   ])("reads the app config, router $usesRouter, compiler $reactCompiler", ({ options, reactCompiler, usesRouter }) => {
-    expect(expoRouterTransformOptions(configuredProject(usesRouter, reactCompiler))).toStrictEqual(options);
+    expect(expoTransformOptions(configuredProject(usesRouter, reactCompiler))).toStrictEqual(options);
   });
 
   it("does not resolve Expo for a non-Expo app", () => {
-    expect(expoRouterTransformOptions(makeProject(null))).toBeUndefined();
+    expect(expoTransformOptions(makeProject(null))).toBeUndefined();
   });
 
   it.each([null, "module.exports = {};", "exports.getRouterDirectoryModuleIdWithManifest = () => null;"])(
@@ -126,7 +126,7 @@ describe("expoRouterTransformOptions", () => {
         writeFileSync(path.join(cli, "router.js"), source);
       }
 
-      expect(() => expoRouterTransformOptions(projectRoot)).toThrow(
+      expect(() => expoTransformOptions(projectRoot)).toThrow(
         /59\.0\.0.*customTransformOptions\.routerRoot.*Metro\.runBuild.*bundle-linux\.mts/u,
       );
     },

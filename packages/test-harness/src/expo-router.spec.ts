@@ -1,7 +1,7 @@
 import { assert, expect, it } from "vitest";
 import Metro from "metro";
 import type { ReadOnlyGraph } from "metro";
-import { expoRouterTransformOptions } from "@react-native-linux/cli/expo-app-assets.ts";
+import { expoTransformOptions } from "@react-native-linux/cli/expo-app-assets.ts";
 import { linuxResolverConfig } from "@react-native-linux/cli/linux-resolver-config.ts";
 import path from "node:path";
 
@@ -25,7 +25,7 @@ it(
         },
       }),
       {
-        customTransformOptions: expoRouterTransformOptions(config.projectRoot),
+        customTransformOptions: expoTransformOptions(config.projectRoot),
         dev: true,
         entry: path.join(projectRoot, "index.tsx"),
         minify: false,
