@@ -1,5 +1,5 @@
 import Metro from "metro";
-import { expoRouterTransformOptions } from "@react-native-linux/cli/expo-app-assets.ts";
+import { expoTransformOptions } from "@react-native-linux/cli/expo-app-assets.ts";
 import path from "node:path";
 import { withLinuxLayer } from "./t3code-metro-config.ts";
 import { writeBundleAssets } from "@react-native-linux/cli/bundle-assets.ts";
@@ -19,7 +19,7 @@ const config = flagship === "t3code" ? withLinuxLayer(loaded, app) : withLinuxLa
 const { assets = [] } = await Metro.runBuild(config, {
   assets: true,
   // Expo picks the Hermes transform profile per platform, and names no profile for one it does not know.
-  customTransformOptions: { engine: "hermes", ...expoRouterTransformOptions(app) },
+  customTransformOptions: { engine: "hermes", ...expoTransformOptions(app) },
   dev: true,
   entry: path.join(app, "index.ts"),
   minify: false,

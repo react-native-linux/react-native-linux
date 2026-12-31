@@ -28,8 +28,10 @@ after Metro writes the bundle and its images. The command defaults to the curren
 
 ```bash
 pnpm exec rnl-expo-assets --project-root ./MyApp --assets ./out/assets
-rnl_window --assets ./out/assets --fabric 'http://127.0.0.1:8081/index.bundle?platform=linux&dev=true'
+rnl_window --assets ./out/assets --fabric 'http://127.0.0.1:8081/.expo/.virtual-metro-entry.bundle?platform=linux&dev=true'
 ```
+
+With `expo/metro-config`, that URL lets Expo's server add the router root and React Compiler from the app config.
 
 The command uses the project's `expo` dependencies to write `app.config` with `expo-constants/scripts/getAppConfig.js`
 and copy the iOS fonts declared by the `expo-font` plugin and the project's `assets/fonts` into `fonts/`.

@@ -2,7 +2,7 @@ import { harnessMetroConfig, repositoryRoot } from "./metro-config.ts";
 import Metro from "metro";
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
-import { expoRouterTransformOptions } from "@react-native-linux/cli/expo-app-assets.ts";
+import { expoTransformOptions } from "@react-native-linux/cli/expo-app-assets.ts";
 import { linuxResolverConfig } from "@react-native-linux/cli/linux-resolver-config.ts";
 import path from "node:path";
 import { withLinuxWorklets } from "@react-native-linux/cli/metro-config.ts";
@@ -22,7 +22,7 @@ const config = existsSync(path.join(cwd, "metro.config.cjs"))
       resolver: linuxResolverConfig(harnessMetroConfig.projectRoot),
     })
   : await Metro.loadConfig({}, harnessMetroConfig);
-const customTransformOptions = expoRouterTransformOptions(config.projectRoot);
+const customTransformOptions = expoTransformOptions(config.projectRoot);
 
 if (path.basename(cwd) === "worklets-bundle-mode") {
   config.projectRoot = cwd;

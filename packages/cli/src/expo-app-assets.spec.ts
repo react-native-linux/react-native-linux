@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { declaredFonts, embedExpoAppAssets, expoRouterTransformOptions, requireFunction } from "./expo-app-assets.ts";
+import { declaredFonts, embedExpoAppAssets, expoTransformOptions, requireFunction } from "./expo-app-assets.ts";
 import {
   existsSync,
   mkdirSync,
@@ -88,24 +88,29 @@ const routerProject = (): string => {
   return projectRoot;
 };
 
-describe("expoRouterTransformOptions", () => {
-  it("uses the root configured by the app's Expo Router plugin", () => {
-    const projectRoot = routerProject();
-    symlinkSync(
-      path.resolve(import.meta.dirname, "../../test-harness/node_modules"),
-      path.join(projectRoot, "node_modules"),
-    );
-    mkdirSync(path.join(projectRoot, "src/app"), { recursive: true });
-    writeFileSync(
-      path.join(projectRoot, "app.json"),
-      JSON.stringify({ expo: { plugins: [["expo-router", { root: "routes" }]] } }),
-    );
+const configuredProject = (usesRouter: boolean, reactCompiler: boolean): string => {
+  const projectRoot = usesRouter ? routerProject() : makeProject(null);
+  const plugins = usesRouter ? [["expo-router", { root: "routes" }]] : [];
+  const appJson = { expo: { experiments: { reactCompiler }, plugins } };
+  const modules = path.resolve(import.meta.dirname, "../../test-harness/node_modules");
+  symlinkSync(modules, path.join(projectRoot, "node_modules"));
+  mkdirSync(path.join(projectRoot, "src/app"), { recursive: true });
+  writeFileSync(path.join(projectRoot, "app.json"), JSON.stringify(appJson));
+  return projectRoot;
+};
 
-    expect(expoRouterTransformOptions(projectRoot)).toStrictEqual({ routerRoot: "routes" });
+describe("expoTransformOptions", () => {
+  it.each([
+    { options: {}, reactCompiler: false, usesRouter: false },
+    { options: { reactCompiler: "true" }, reactCompiler: true, usesRouter: false },
+    { options: { routerRoot: "routes" }, reactCompiler: false, usesRouter: true },
+    { options: { reactCompiler: "true", routerRoot: "routes" }, reactCompiler: true, usesRouter: true },
+  ])("reads the app config, router $usesRouter, compiler $reactCompiler", ({ options, reactCompiler, usesRouter }) => {
+    expect(expoTransformOptions(configuredProject(usesRouter, reactCompiler))).toStrictEqual(options);
   });
 
   it("does not resolve Expo for a non-Expo app", () => {
-    expect(expoRouterTransformOptions(makeProject(null))).toBeUndefined();
+    expect(expoTransformOptions(makeProject(null))).toBeUndefined();
   });
 
   it.each([null, "module.exports = {};", "exports.getRouterDirectoryModuleIdWithManifest = () => null;"])(
@@ -121,7 +126,7 @@ describe("expoRouterTransformOptions", () => {
         writeFileSync(path.join(cli, "router.js"), source);
       }
 
-      expect(() => expoRouterTransformOptions(projectRoot)).toThrow(
+      expect(() => expoTransformOptions(projectRoot)).toThrow(
         /59\.0\.0.*customTransformOptions\.routerRoot.*Metro\.runBuild.*bundle-linux\.mts/u,
       );
     },

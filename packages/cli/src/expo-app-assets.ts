@@ -169,16 +169,8 @@ const loadRouterRoot = (expo: NodeJS.Require): ReturnType<typeof requireFunction
   }
 };
 
-const expoRouterTransformOptions = (projectRoot: string): { routerRoot: string } | undefined => {
-  const project = createRequire(path.join(projectRoot, "package.json"));
-
-  if (typeof field(field(project("./package.json"), "dependencies"), "expo-router") !== "string") {
-    return;
-  }
-
-  const expo = createRequire(project.resolve("expo/package.json"));
-  const app = requireFunction(expo.resolve("expo/config"), "getConfig")(projectRoot);
-  const routerRoot = loadRouterRoot(expo)(projectRoot, field(app, "exp"));
+const routerTransformOptions = (expo: NodeJS.Require, projectRoot: string, exp: unknown): { routerRoot: string } => {
+  const routerRoot = loadRouterRoot(expo)(projectRoot, exp);
 
   if (typeof routerRoot !== "string") {
     throw incompatibleRouter(expo, new TypeError("Expo CLI did not return a router root"));
@@ -186,4 +178,25 @@ const expoRouterTransformOptions = (projectRoot: string): { routerRoot: string }
   return { routerRoot };
 };
 
-export { declaredFonts, embedExpoAppAssets, expoRouterTransformOptions, requireFunction };
+/**
+ * The transform options Expo CLI reads from the app config, which a build that calls Metro itself has to pass: the
+ * Expo Router root, and React Compiler for any truthy `experiments.reactCompiler`, the CLI's own rule.
+ */
+const expoTransformOptions = (projectRoot: string): Record<string, string> | undefined => {
+  if (findInstalledPackage(projectRoot, "expo") === null) {
+    return;
+  }
+
+  const project = createRequire(path.join(projectRoot, "package.json"));
+  const expo = createRequire(project.resolve("expo/package.json"));
+  const exp = field(requireFunction(expo.resolve("expo/config"), "getConfig")(projectRoot), "exp");
+  const usesCompiler = Boolean(field(field(exp, "experiments"), "reactCompiler"));
+  const usesRouter = typeof field(field(project("./package.json"), "dependencies"), "expo-router") === "string";
+
+  return {
+    ...(usesCompiler ? { reactCompiler: "true" } : {}),
+    ...(usesRouter ? routerTransformOptions(expo, projectRoot, exp) : {}),
+  };
+};
+
+export { declaredFonts, embedExpoAppAssets, expoTransformOptions, requireFunction };
