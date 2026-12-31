@@ -582,7 +582,7 @@ TEST_F(ModalFocusTest, ARemovedClaimGivesTheKeyBackToThePlatform) {
     EXPECT_EQ(hardwareBackPresses_, 1);
 }
 
-TEST_F(ModalFocusTest, AnAncestorsClaimKeepsAChildsEscapeFromGoingBack) {
+TEST_F(ModalFocusTest, AnAncestorsClaimKeepsEscapeInsideItFromGoingBack) {
     present({view(kContainerTag, claiming("Escape"), {button(kFirstButtonTag)})});
     focus(kFirstButtonTag);
 
