@@ -17,7 +17,6 @@ import { gradeAutomation } from "./automation.ts";
 import path from "node:path";
 
 const NO_TEXT = "";
-const CROPPED_ARTIFACT_NAME = "screenshot-cropped.png";
 
 /**
  * What a scenario's artifacts say once the run is over, split so a note never fails a run and a failure is never
@@ -63,7 +62,7 @@ const writePixelImage = (imagePath: string, image: PixelImage): void => {
 };
 
 const resolveCroppedArtifactPath = (screenshotPath: string): string =>
-  path.join(path.dirname(screenshotPath), CROPPED_ARTIFACT_NAME);
+  path.join(path.dirname(screenshotPath), `${path.basename(screenshotPath, ".png")}-cropped.png`);
 
 /**
  * The perf gate of #7. The numbers are `wp_presentation` feedback the window wrote as it presented, not anything
