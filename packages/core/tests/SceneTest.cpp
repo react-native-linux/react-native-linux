@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 #include <yoga/enums/Edge.h>
@@ -2142,6 +2143,54 @@ TEST(RetainedSceneTextInputTest, ThePlaceholderIsPaintedWithTheFieldsOwnFontWeig
               facebook::react::blueFromColor(translucentRed));
     EXPECT_EQ(facebook::react::alphaFromColor(placeholderAttributes.foregroundColor),
               facebook::react::alphaFromColor(translucentRed));
+}
+
+// #984: the input side finds the nested `<Text>` in what the hit carries, never in the scene behind its lock.
+TEST(RetainedSceneTextTest, AHitOnAParagraphCarriesItsTextAndAHitOnAFieldDoesNot) {
+    RetainedScene scene;
+    ShadowView paragraph = makeParagraph(2, makeRect(40, 60, 300, 48), "hit", 0);
+
+    paragraph.layoutMetrics.contentInsets = facebook::react::EdgeInsets{.left = 5, .top = 6, .right = 7, .bottom = 8};
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, paragraph);
+    addChild(scene, kSurfaceTag, makeTextInput(3, makeRect(40, 200, 300, 48), "field", textInputProps()));
+
+    const std::optional<react_native_linux::SceneTextContent> text =
+        scene.findNodeAtPoint(kSurfaceTag, Point{.x = 50, .y = 70}).text;
+
+    ASSERT_TRUE(text.has_value());
+    EXPECT_EQ(text->attributedString->getString(), "hit");
+    expectRect(text->frame, makeRect(45, 66, 288, 34));
+    EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 50, .y = 210}).tag, 3);
+    EXPECT_FALSE(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 50, .y = 210}).text.has_value());
+}
+
+// The frame thread reads a hit's text after the scene's lock is released, while the JavaScript thread mounts the next
+// one. TSan is the assertion.
+TEST(RetainedSceneTextTest, AHitsTextSurvivesAConcurrentMount) {
+    react_native_linux::LinuxMountingManager mountingManager;
+    ShadowView mounted = makeParagraph(2, makeRect(0, 0, 300, 48), "before", 0);
+
+    mountChildAndTakeFrame(mountingManager, mounted);
+
+    std::thread mountingThread([&] {
+        for (int revision = 0; revision < 200; ++revision) {
+            const ShadowView next = makeParagraph(2, makeRect(0, 0, 300, 48), "after " + std::to_string(revision), 0);
+
+            mountingManager.executeMount(
+                kSurfaceTag, transactionOf({ShadowViewMutation::UpdateMutation(mounted, next, kSurfaceTag)}));
+            mounted = next;
+        }
+    });
+
+    for (int hit = 0; hit < 200; ++hit) {
+        EXPECT_FALSE(mountingManager.findNodeAtPoint(kSurfaceTag, Point{.x = 10, .y = 10})
+                         .text.value()
+                         .attributedString->getString()
+                         .empty());
+    }
+
+    mountingThread.join();
 }
 
 // The alignment a wrapped placeholder would wrap with is the same `ParagraphAttributes` object the value wraps

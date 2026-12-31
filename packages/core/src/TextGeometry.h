@@ -84,6 +84,15 @@ size_t utf16IndexAtPoint(const facebook::react::AttributedString& attributedStri
                          facebook::react::Point localPoint);
 
 /**
+ * The tag of the `<Text>`, the paragraph itself or one nested in it, whose glyphs are drawn at a point in the
+ * coordinates of `text.frame`, or zero on an attachment or beside the glyphs (#984).
+ *
+ * Threading contract: callable from any thread. `text` is an immutable copy the scene hit test made under the scene's
+ * lock, and the last paragraph's rectangles are cached per calling thread, so no `Paragraph` is kept or shared.
+ */
+facebook::react::Tag textTagAtPoint(const SceneTextContent& text, facebook::react::Point point);
+
+/**
  * One laid-out paragraph reduced to the numbers a layout consumer can be wrong about: how many lines it broke
  * into, how tall each of them is, how wide the longest one is, and how tall the whole is.
  *

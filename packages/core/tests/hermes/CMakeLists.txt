@@ -211,7 +211,8 @@ endif()
 if(TARGET rnl_skia)
     target_compile_definitions(rnl_core_hermes_tests PRIVATE RNL_ENABLE_IMAGES)
     target_sources(rnl_core_hermes_tests PRIVATE ApplicationFontsTest.cpp BidiHitTestTest.cpp EditorGeometryTest.cpp
-                   ExpoFontLoaderModuleTest.cpp RemoteImageTest.cpp ResizeTextCostTest.cpp ScenePainterTest.cpp)
+                   ExpoFontLoaderModuleTest.cpp NestedTextHitTest.cpp RemoteImageTest.cpp ResizeTextCostTest.cpp
+                   ScenePainterTest.cpp)
     target_link_libraries(rnl_core_hermes_tests PRIVATE rnl_scene_painter)
     target_compile_definitions(rnl_core_hermes_tests
         PRIVATE "RNL_VENDORED_FONT_DIR=\"${CMAKE_SOURCE_DIR}/packages/core/fonts\""

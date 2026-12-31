@@ -1,6 +1,7 @@
 #include "InputDispatcher.h"
 
 #include "SwitchComponent.h"
+#include "TextGeometry.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -202,6 +203,30 @@ shadowNodeWithTag(const std::shared_ptr<const facebook::react::ShadowNode>& shad
     }
 
     return nullptr;
+}
+
+/** The nested `<Text>` drawn at the point: it is never mounted, so the scene hit stops at its paragraph (#984). */
+std::shared_ptr<const facebook::react::ShadowNode>
+nestedTextAtPoint(const std::shared_ptr<const facebook::react::ShadowNode>& painted,
+                  [[maybe_unused]] const SceneHit& hit, [[maybe_unused]] const PointerTargetTransform& transform,
+                  [[maybe_unused]] facebook::react::Point surfacePoint) {
+#ifdef RNL_ENABLE_TEXT_GEOMETRY
+    const auto isNested = [&](const facebook::react::AttributedString::Fragment& fragment) {
+        return !fragment.isAttachment() && fragment.parentShadowView.tag != hit.tag;
+    };
+
+    if (hit.text.has_value() && std::ranges::any_of(hit.text->attributedString->getFragments(), isNested)) {
+        const facebook::react::Point point = hit.frameOrigin + pointerOffsetWithinTarget(transform, surfacePoint);
+        const facebook::react::Tag tag = textTagAtPoint(hit.text.value(), point);
+        const auto nested = tag == 0 ? nullptr : shadowNodeWithTag(painted, tag);
+
+        if (nested != nullptr) {
+            return nested;
+        }
+    }
+#endif
+
+    return painted;
 }
 
 /**
@@ -436,7 +461,10 @@ PointerTarget InputDispatcher::resolveTarget(const InputEvent& event) const {
         const std::shared_ptr<const facebook::react::ShadowNode> painted = shadowNodeWithTag(root, paintedHit.tag);
 
         if (painted != nullptr) {
-            return PointerTarget{.shadowNode = painted, .transform = transformOfHit(paintedHit)};
+            const PointerTargetTransform transform = transformOfHit(paintedHit);
+
+            return PointerTarget{.shadowNode = nestedTextAtPoint(painted, paintedHit, transform, event.surfacePoint),
+                                 .transform = transform};
         }
 
         const std::shared_ptr<const facebook::react::ShadowNode> hit =

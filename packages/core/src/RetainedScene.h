@@ -436,7 +436,8 @@ std::optional<ScenePrimitiveDisplacement> findDisplacedPrimitive(const SceneSnap
  * anywhere else risks pairing a hit from one scene revision with a snapshot from the next; this struct is
  * produced by one tree walk under one lock, so the two can never disagree. `origin` remains for the callers that
  * only need the absolute position — `mapPoint(matrix, frameOrigin)`, kept rather than derived, because #97's
- * tests already pin it as its own value. A `tag` of zero means nothing under the point can be a pointer target,
+ * tests already pin it as its own value. `text` is a hit paragraph's content, from which the nested `<Text>` under
+ * the point is found (#984). A `tag` of zero means nothing under the point can be a pointer target,
  * and every other field is then meaningless.
  */
 struct SceneHit {
@@ -444,6 +445,7 @@ struct SceneHit {
     facebook::react::Point origin{};
     SceneMatrix matrix{};
     facebook::react::Point frameOrigin{};
+    std::optional<SceneTextContent> text{};
 };
 
 /**

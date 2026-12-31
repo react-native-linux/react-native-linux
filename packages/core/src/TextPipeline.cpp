@@ -838,20 +838,18 @@ facebook::react::AttributedString ellipsizedAttributedString(const facebook::rea
  * `isEditorField` is the caller saying which of the two public entry points below it is: a `<Paragraph>`, whose
  * string nothing else addresses by offset, or a `<TextInput>`, whose every offset addresses this same string.
  */
-std::unique_ptr<skia::textlayout::Paragraph>
-layoutParagraphForField(const facebook::react::AttributedString& attributedString,
-                        const facebook::react::ParagraphAttributes& paragraphAttributes, float maximumWidth,
-                        bool isEditorField) {
+std::optional<facebook::react::AttributedString>
+searchedEllipsis(skia::textlayout::Paragraph& whole, const facebook::react::AttributedString& attributedString,
+                 const facebook::react::ParagraphAttributes& paragraphAttributes, float maximumWidth,
+                 bool isEditorField) {
     const std::optional<EllipsizeSide> side =
         searchedEllipsizeSide(EllipsizeCandidate{.ellipsizeMode = paragraphAttributes.ellipsizeMode,
                                                  .maximumNumberOfLines = paragraphAttributes.maximumNumberOfLines,
                                                  .hasInlineAttachment = hasInlineAttachment(attributedString),
                                                  .isEditorField = isEditorField});
-    std::unique_ptr<skia::textlayout::Paragraph> paragraph =
-        buildAndLayoutParagraph(attributedString, paragraphAttributes, maximumWidth);
 
-    if (!side.has_value() || !paragraph->didExceedMaxLines()) {
-        return paragraph;
+    if (!side.has_value() || !whole.didExceedMaxLines()) {
+        return std::nullopt;
     }
 
     const std::vector<std::string> transformedTexts = transformedFragmentTexts(attributedString);
@@ -868,8 +866,57 @@ layoutParagraphForField(const facebook::react::AttributedString& attributedStrin
                         ->didExceedMaxLines();
         });
 
-    return buildAndLayoutParagraph(ellipsizedAttributedString(attributedString, transformedTexts, plan),
-                                   paragraphAttributes, maximumWidth);
+    return ellipsizedAttributedString(attributedString, transformedTexts, plan);
+}
+
+std::unique_ptr<skia::textlayout::Paragraph>
+layoutParagraphForField(const facebook::react::AttributedString& attributedString,
+                        const facebook::react::ParagraphAttributes& paragraphAttributes, float maximumWidth,
+                        bool isEditorField) {
+    std::unique_ptr<skia::textlayout::Paragraph> paragraph =
+        buildAndLayoutParagraph(attributedString, paragraphAttributes, maximumWidth);
+    const std::optional<facebook::react::AttributedString> ellipsized =
+        searchedEllipsis(*paragraph, attributedString, paragraphAttributes, maximumWidth, isEditorField);
+
+    return ellipsized.has_value() ? buildAndLayoutParagraph(*ellipsized, paragraphAttributes, maximumWidth)
+                                  : std::move(paragraph);
+}
+
+struct TextRect {
+    facebook::react::Tag tag;
+    facebook::react::Rect rect;
+};
+
+/** Where each `<Text>` of the paragraph is drawn, one rectangle per line and direction run. */
+std::vector<TextRect> textRects(const SceneTextContent& text) {
+    const auto width = static_cast<float>(text.frame.size.width);
+    std::unique_ptr<skia::textlayout::Paragraph> paragraph =
+        buildAndLayoutParagraph(*text.attributedString, text.paragraphAttributes, width);
+    const std::optional<facebook::react::AttributedString> ellipsized =
+        searchedEllipsis(*paragraph, *text.attributedString, text.paragraphAttributes, width, false);
+
+    if (ellipsized.has_value()) {
+        paragraph = buildAndLayoutParagraph(*ellipsized, text.paragraphAttributes, width);
+    }
+
+    const auto& drawnString = ellipsized.has_value() ? *ellipsized : *text.attributedString;
+    std::vector<TextRect> rects;
+    size_t beginUtf16 = 0;
+
+    for (const auto& fragment : drawnString.getFragments()) {
+        const std::string drawn = transformedFragmentText(fragment);
+        const size_t endUtf16 = beginUtf16 + utf16LengthOfUtf8(drawn, drawn.size());
+
+        if (!fragment.isAttachment()) {
+            for (const facebook::react::Rect& rect : toRects(rangeBoxes(*paragraph, beginUtf16, endUtf16))) {
+                rects.push_back({.tag = fragment.parentShadowView.tag, .rect = rect});
+            }
+        }
+
+        beginUtf16 = endUtf16;
+    }
+
+    return rects;
 }
 
 std::atomic<uint64_t> paragraphLayoutCounter{0};
@@ -1097,6 +1144,33 @@ size_t utf16IndexAtPoint(const facebook::react::AttributedString& attributedStri
         static_cast<SkScalar>(localPoint.x), static_cast<SkScalar>(localPoint.y));
 
     return position.position <= 0 ? 0 : static_cast<size_t>(position.position);
+}
+
+facebook::react::Tag textTagAtPoint(const SceneTextContent& text, facebook::react::Point point) {
+    struct LastParagraph {
+        std::weak_ptr<const facebook::react::AttributedString> attributedString;
+        facebook::react::ParagraphAttributes attributes;
+        facebook::react::Float width;
+        uint64_t fontGeneration;
+        std::vector<TextRect> rects;
+    };
+
+    thread_local LastParagraph last;
+    const uint64_t generation = applicationFontGeneration();
+
+    if (last.attributedString.lock() != text.attributedString || last.attributes != text.paragraphAttributes ||
+        last.width != text.frame.size.width || last.fontGeneration != generation) {
+        last = {.attributedString = text.attributedString,
+                .attributes = text.paragraphAttributes,
+                .width = text.frame.size.width,
+                .fontGeneration = generation,
+                .rects = textRects(text)};
+    }
+
+    const auto hit = std::ranges::find_if(
+        last.rects, [&](TextRect candidate) { return candidate.rect.containsPoint(point - text.frame.origin); });
+
+    return hit == last.rects.end() ? 0 : hit->tag;
 }
 
 TextSegments segmentText(const std::string& text) {
