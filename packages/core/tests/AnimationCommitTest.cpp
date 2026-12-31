@@ -14,6 +14,8 @@
 #include <react/featureflags/ReactNativeFeatureFlagsDefaults.h>
 #include <react/renderer/animationbackend/AnimatedPropsBuilder.h>
 #include <react/renderer/animationbackend/AnimationBackend.h>
+#include <react/renderer/core/PropsParserContext.h>
+#include <react/renderer/core/RawProps.h>
 #include <react/renderer/uimanager/UIManagerCommitHook.h>
 #include <react/renderer/uimanager/UIManagerDelegate.h>
 
@@ -304,6 +306,30 @@ TEST_F(AnimationCommitTest, AFrameThatLandsDuringAReactCommitSurvivesTheNextOne)
     completeSurfaceAsReact();
 
     EXPECT_EQ(boxLayers(), std::vector<float>{});
+    EXPECT_TRUE(isBoxPressable());
+    facebook::react::ReactNativeFeatureFlags::dangerouslyReset();
+}
+
+TEST_F(AnimationCommitTest, AFrameForOneViewKeepsNothingOfAnotherThatReactHasRead) {
+    facebook::react::ReactNativeFeatureFlags::dangerouslyReset();
+    facebook::react::ReactNativeFeatureFlags::override(std::make_unique<SharedBackendFeatureFlags>());
+    uiManager_->unstable_setAnimationBackend(backend_);
+    AnimatedPropsBuilder ended;
+    ended.setOpacity(0.5F);
+    ended.setPointerEvents(PointerEventsMode::None);
+    animate(box_, ended);
+    FrameDuringReactCommit lateFrame{[this] { animatePointerEvents(other_, PointerEventsMode::None); }};
+    uiManager_->registerCommitHook(lateFrame);
+    completeSurfaceAsReact();
+    uiManager_->unregisterCommitHook(lateFrame);
+    const facebook::react::PropsParserContext parserContext{kSurfaceId, *contextContainer_};
+    box_ = box_->clone(
+        {.props = descriptor_.cloneProps(parserContext, box_->getProps(),
+                                         facebook::react::RawProps(folly::dynamic::object("opacity", 0.75)))});
+
+    completeSurfaceAsReact();
+
+    EXPECT_EQ(boxLayers(), std::vector<float>{0.75F});
     EXPECT_TRUE(isBoxPressable());
     facebook::react::ReactNativeFeatureFlags::dangerouslyReset();
 }

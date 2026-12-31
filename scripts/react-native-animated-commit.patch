@@ -1,34 +1,46 @@
 diff --git a/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.cpp b/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.cpp
-index 02fef88..9ad6937 100644
+index 02fef88..b8c51b2 100644
 --- a/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.cpp
 +++ b/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.cpp
-@@ -67,10 +67,11 @@ void AnimatedPropsRegistry::initializeSurface(SurfaceId surfaceId) {
+@@ -67,7 +67,7 @@ void AnimatedPropsRegistry::initializeSurface(SurfaceId surfaceId) {
  std::pair<
      std::unordered_set<std::shared_ptr<const ShadowNodeFamily>>&,
      SnapshotMap&>
 -AnimatedPropsRegistry::getMap(SurfaceId surfaceId) {
 +AnimatedPropsRegistry::getMap(SurfaceId surfaceId, bool isFrameCommit) {
    auto lock = std::lock_guard(mutex_);
--  auto& [pendingMap, map, pendingFamilies, families] =
-+  auto& [pendingMap, map, pendingFamilies, families, unreadByReact] =
+   auto& [pendingMap, map, pendingFamilies, families] =
        surfaceContexts_[surfaceId];
-+  unreadByReact = isFrameCommit;
+@@ -94,6 +94,10 @@ AnimatedPropsRegistry::getMap(SurfaceId surfaceId) {
+       }
+     }
+   }
++  for (auto& [tag, propsSnapshot] : map) {
++    propsSnapshot->unreadByReact = isFrameCommit &&
++        (propsSnapshot->unreadByReact || pendingMap.contains(tag));
++  }
+   pendingMap.clear();
+   pendingFamilies.clear();
  
-   for (auto& family : pendingFamilies) {
-     families.insert(family);
-@@ -101,9 +102,10 @@ AnimatedPropsRegistry::getMap(SurfaceId surfaceId) {
+@@ -101,16 +105,23 @@ AnimatedPropsRegistry::getMap(SurfaceId surfaceId) {
  }
  
  void AnimatedPropsRegistry::clear(SurfaceId surfaceId) {
 +  auto mapsLock = std::lock_guard(mapsMutex);
    auto lock = std::lock_guard(mutex_);
    if (auto it = surfaceContexts_.find(surfaceId);
--      it != surfaceContexts_.end()) {
-+      it != surfaceContexts_.end() && !it->second.unreadByReact) {
+       it != surfaceContexts_.end()) {
      auto& surfaceContext = it->second;
-     surfaceContext.families.clear();
-     surfaceContext.map.clear();
-@@ -111,6 +113,7 @@ void AnimatedPropsRegistry::clear(SurfaceId surfaceId) {
+-    surfaceContext.families.clear();
+-    surfaceContext.map.clear();
++    std::erase_if(surfaceContext.map, [](const auto& entry) {
++      return !entry.second->unreadByReact;
++    });
++    std::erase_if(
++        surfaceContext.families, [&surfaceContext](const auto& family) {
++          return !surfaceContext.map.contains(family->getTag());
++        });
+   }
  }
  
  void AnimatedPropsRegistry::clearOnSurfaceStop(SurfaceId surfaceId) {
@@ -37,18 +49,18 @@ index 02fef88..9ad6937 100644
    surfaceContexts_.erase(surfaceId);
  }
 diff --git a/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.h b/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.h
-index 64eaa12..95e23dd 100644
+index 64eaa12..24729fb 100644
 --- a/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.h
 +++ b/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.h
-@@ -27,6 +27,8 @@ struct PropsSnapshot {
- struct SurfaceContext {
-   std::unordered_map<Tag, std::unique_ptr<PropsSnapshot>> pendingMap, map;
-   std::unordered_set<std::shared_ptr<const ShadowNodeFamily>> pendingFamilies, families;
-+  // An animation frame's commit read these, so React's nodes may not hold them yet.
+@@ -22,6 +22,8 @@ struct PropsSnapshot {
+   BaseViewProps props;
+   std::unordered_set<PropName> propNames;
+   std::unique_ptr<folly::dynamic> rawProps;
++  // An animation frame's commit read this, so React's node may not hold it yet.
 +  bool unreadByReact{false};
  };
  
- struct SurfaceUpdates {
+ struct SurfaceContext {
 @@ -43,7 +45,11 @@ class AnimatedPropsRegistry {
    void initializeSurface(SurfaceId surfaceId);
    void clear(SurfaceId surfaceId);
