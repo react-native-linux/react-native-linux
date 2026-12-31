@@ -1527,6 +1527,12 @@ trace and frame-timing budget, run against the vendored pin. A bump is:
    to regenerate: regenerating one because it failed deletes the test.
 4. Only then adapt, each change citing the difference it answers.
 
+**Patch policy.** `scripts/vendor-react-native.ts` applies `scripts/react-native-pointer-capture.patch`, the C++
+sources of [react/react-native#60365](https://github.com/react/react-native/pull/60365) at commit `bd8d4bce78a3`: a
+captured view that unmounts no longer crashes the app, and a re-render keeps the capture (#948). The capture holds
+its node until the next event for that pointer, or until the runtime is destroyed; stopping the surface alone does
+not end it. Drop the patch when a React Native release contains the change.
+
 The weekly [next-minor workflow](../.github/workflows/next-minor.yml) changes the vendor tag, builds
 `hello_react` and `rnl_reanimated` and runs the golden suite. Codegen and E2E still need the full bump procedure.
 
@@ -5688,7 +5694,8 @@ under.
 on, and therefore whether a release is also a click. Everything else a desktop pointer implies —
 `pointerEnter`, `pointerLeave` between siblings, `pointerOver`, `pointerOut`, the hover chain, pointer capture and
 bubbling — is computed by upstream's `PointerEventsProcessor` when the event reaches `UIManagerBinding` on the
-JavaScript thread, and the platform's job is to feed it the raw events it expects.
+JavaScript thread, and the platform's job is to feed it the raw events it expects. A capture ends without a
+`lostpointercapture` event when its view leaves the tree, because React Native has no document target to receive it.
 
 `click` is the one exception. Upstream treats it as synthetic and passes it straight through without hover
 processing or listener filtering, so deciding that a press and a release on the same target are a press gesture is
