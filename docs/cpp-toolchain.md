@@ -8179,7 +8179,8 @@ to any earlier version's cache, and main saves it after the e2e step. Mesa addre
 shader, its own build and the CPU's features, so a stale entry can only miss: a restored cache never satisfies a
 shader a change adds or alters, and that change still pays its compile in the run that introduces it. When no
 cache is restored at all, the job first runs every hang-gated scenario once, untimed, to fill it, so the measured
-pass never depends on a cache existing. What the cache hides is the compile cost of shaders that already shipped,
+pass never depends on a cache existing. `animated-stall` allows no hang at all, so the job always runs it once,
+untimed, before the measured pass. What the cache hides is the compile cost of shaders that already shipped,
 which is the CPU rasterizer's cost and not the renderer's.
 
 **Keyboard-focus wait (#304).** A scenario's steps are split at the first `key`/`type` step:
@@ -8537,9 +8538,8 @@ frames on scrolling: 6,400 frames, of which 1,050 to 2,450 are startup (the bund
 the first token patch; the high end at a load average of 34), about 3,100 (half the run) are 231 wheel notches
 played four times in four orders after one sideways pan across the highlighted first screen and back, and the rest
 is a tail that only absorbs a slower startup. It gates
-`{"p50Ms": 9.5, "p95Ms": 12.5, "minFrames": 3500, "maxHangs": 20}` on the Debug build CI runs. Since #703 an idle
-window presents nothing while the bundle loads or after the scroll settles, so the run presents only its work frames
-(3,856 and 4,002 in two runs at 120 Hz) and `minFrames` is a floor under those, not under every tick. The hang count
+`{"p50Ms": 9.5, "p95Ms": 12.5, "minFrames": 1440, "maxHangs": 20}` on the Debug build CI runs; the
+floor is explained below. The hang count
 covers the whole run, but p50 and p95 are ranked over the window's last 4,096 intervals (`FrameTiming`'s and
 `FrameJournal`'s `kDefaultSampleCapacity`), frames 2,305 to 6,400 of this run: after a startup of 2,450 frames they
 hold every scroll step and the tail, and after one of 1,050 the first 1,250 or so scroll frames, the sideways pan
@@ -8553,6 +8553,19 @@ the worst p95 and 8 hangs over the worst count. The tail follows host load and t
 scenario's first version read p95 8.62 ms with 1 hang there. The hangs are the first mount, the first token
 patch, rows mounting during the scroll and late patches repainting rows. With the sideways pan added, three runs
 at load averages of 11 to 12 read p50 8.46–8.57 ms, p95 9.03–9.37 ms and 7 to 13 hangs.
+
+`minFrames` was 3,500 until #985 and is not a lower bar now: its unit changed from presented ticks to pictures that
+differ. Before #985 the other two swapchain images repainted every change, so a run presented about twice as many
+frames as pictures. One CI job ran both builds in turn, five times each, on an AMD EPYC 7763:
+
+| Build | Presented frames | Pictures that differ | Arrival of a change to its tick, p50 / p95 |
+| --- | --- | --- | --- |
+| Before #985 | 3,583–3,677 | 1,637–1,688 | 7.7–7.8 ms / 10.7–11.5 ms |
+| With #985 | 1,837–1,906 | 1,835–1,904 | 6.3–6.6 ms / 9.5–10.6 ms |
+
+The floor is 88 % of 1,637, the slowest run before #985: the share 3,500 was of the 3,993 frames main presented in CI.
+JavaScript limits the number of pictures, so it follows the runner, and a faster one drew 2,938 before #985. The floor
+therefore catches a loss of about 22 % on the EPYC 7763 and of about half on the faster runner.
 
 With optimized Hermes, unoptimized C++ exceeded the 12.5 ms p95 budget on four-core CI runners (12.95 and
 14.12 ms), so the window job uses `-O2 -g`, which measured 9.75, 9.95 and 10.71 ms p95 on four local CPUs.
