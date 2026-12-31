@@ -1,4 +1,4 @@
-import { COMPACT_WIDTH, checkHeaderBounds, unique } from "./t3code-header.ts";
+import { COMPACT_WIDTH, HEADER_HEIGHT, checkHeaderBounds, unique } from "./t3code-header.ts";
 import type { ElementBounds } from "./t3code-header.ts";
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
@@ -65,20 +65,18 @@ const findList = (
   const list = before.findLast(({ component }) => component === "ScrollView");
   const content = list && before[before.indexOf(list) + NEXT];
   assert.ok(list && content, "The threads are not in a list");
+  assert.ok(list.left >= FIRST && list.left <= LIST_MARGIN, "The list does not fill its column");
   assert.ok(list.right <= width && list.right >= width - LIST_MARGIN, "The list does not fill its column");
 
   return [list, content];
 };
 
-/** Where the lowest control of the header ends; the compact one shows only its title. */
-const checkControls = (elements: readonly ElementBounds[], width: number): number => {
+/** The compact header shows only its title. */
+const checkControls = (elements: readonly ElementBounds[], width: number): void => {
   const controls = width === COMPACT_WIDTH ? [] : ["Filter threads", "Open settings"];
-  const header = ["T3 Code, Threads", ...controls].map((name) => unique(elements, name));
-  for (const item of header) {
-    checkHeaderBounds(item, width);
+  for (const name of ["T3 Code, Threads", ...controls]) {
+    checkHeaderBounds(unique(elements, name), width);
   }
-
-  return Math.max(...header.map(({ bottom }) => bottom));
 };
 
 /**
@@ -89,14 +87,17 @@ const checkThreads = (
   elements: readonly ElementBounds[],
   width: number,
 ): { first: string; firstY: number; oldestY: number } => {
-  const headerBottom = checkControls(elements, width);
+  checkControls(elements, width);
   const rows = TITLES.map((title) => checkRow(elements, title));
   const [oldest] = rows;
   const [first] = rows.toSorted((one, other) => one.top - other.top);
   assert.ok(first && oldest);
   const [list, content] = findList(elements, oldest, width);
-  assert.ok(first.top >= headerBottom, "The first row is under the header");
-  assert.ok(first.left >= list.left && first.right <= list.right, "A row leaves the list");
+  assert.ok(first.top >= HEADER_HEIGHT, "The first row is under the header");
+  assert.ok(
+    rows.every(({ left, right }) => left >= list.left && right <= list.right),
+    "A row leaves the list",
+  );
   assert.ok(oldest.top >= list.bottom, "The oldest thread needs no scrolling");
 
   return {

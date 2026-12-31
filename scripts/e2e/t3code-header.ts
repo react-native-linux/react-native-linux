@@ -94,5 +94,5 @@ const checkSidebar = (roots: unknown, width: number): void => {
 
 const isInputReady = (trace: string): boolean => trace.includes(POINTER_BOUND_TRACE_LINE) && isKeyboardFocused(trace);
 
-export { COMPACT_WIDTH, bounds, checkCompact, checkHeaderBounds, checkSidebar, isInputReady, unique };
+export { COMPACT_WIDTH, HEADER_HEIGHT, bounds, checkCompact, checkHeaderBounds, checkSidebar, isInputReady, unique };
 export type { ElementBounds };

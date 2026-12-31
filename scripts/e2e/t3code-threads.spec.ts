@@ -12,7 +12,7 @@ const LIST_BOTTOM = 720;
 const ROW_HEIGHT = 84;
 const HALF_ROW = 42;
 const CONTENT_BOTTOM = LIST_TOP + TITLES.length * ROW_HEIGHT;
-const [NEWEST_TITLE = ""] = TITLES.toReversed();
+const [NEWEST_TITLE = "", SECOND_TITLE = ""] = TITLES.toReversed();
 
 type Edges = Omit<ElementBounds, "component" | "label">;
 
@@ -52,8 +52,10 @@ describe("checkThreads", () => {
     ["leaves its row", { [NEWEST_TITLE]: { bottom: 200 } }],
     ["covers its status", { [NEWEST_TITLE]: { right: 220 } }],
     ["not in a list", { list: { component: "View" } }],
-    ["under the header", { [`${NEWEST_TITLE}, Done`]: { top: 50 } }],
+    ["under the header", { [`${NEWEST_TITLE}, Done`]: { top: 60 } }],
     ["leaves the list", { list: { left: 5 } }],
+    ["leaves the list", { [`${SECOND_TITLE}, Done`]: { right: 276 } }],
+    ["fill its column", { list: { left: 6 } }],
     ["fill its column", { list: { right: 274 } }],
     ["needs no scrolling", { list: { bottom: CONTENT_BOTTOM } }],
     ["Expected one", { [`${OLDEST_TITLE}, Done`]: { label: `${OLDEST_TITLE}, Working` } }],

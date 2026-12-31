@@ -20,6 +20,7 @@ import { injectorBinaryPath, windowBinaryPath } from "./e2e-processes.ts";
 import type { Rig } from "./fixture-window.ts";
 import type { WindowRun } from "./e2e/t3code.ts";
 import { exerciseThreads } from "./t3code-threads.ts";
+import { isRecord } from "./e2e/fields.ts";
 import path from "node:path";
 import { promisify } from "node:util";
 import { runFixtureWindow } from "./fixture-window.ts";
@@ -123,7 +124,17 @@ const startServer = (baseDirectory: string): Server => {
 };
 
 const runT3 = async (cliArguments: readonly string[]): Promise<void> => {
-  await promisify(execFile)(execPath, [serverEntry, ...cliArguments], { cwd: checkout, env: t3Environment });
+  const options = { cwd: checkout, env: t3Environment, killSignal: "SIGKILL", timeout: SERVER_TIMEOUT_MS } as const;
+
+  try {
+    await promisify(execFile)(execPath, [serverEntry, ...cliArguments], options);
+  } catch (error) {
+    throw isRecord(error) && error["killed"] === true
+      ? new Error(`"t3 ${cliArguments.join(" ")}" did not finish within ${String(SERVER_TIMEOUT_MS)} ms`, {
+          cause: error,
+        })
+      : error;
+  }
 };
 
 const stopServer = async ({ child, state }: Server): Promise<void> => {
