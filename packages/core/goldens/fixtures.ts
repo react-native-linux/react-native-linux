@@ -133,6 +133,13 @@ const fixtures: readonly GoldenFixture[] = [
     renderArguments: ["160", "100", "3"],
     renderFlag: "--scroll-to",
   },
+  // Issue #1043: a list that rests at 120.5 is drawn at 121, so its borders and text are not smeared over two rows.
+  {
+    bundleFileName: "scroll-device-pixels.js",
+    goldenFileName: "scroll-device-pixels.png",
+    renderArguments: ["160", "100", "3"],
+    renderFlag: "--scroll-to",
+  },
   // Issue #840: a wheel over a row that only scrolls sideways scrolls the page under it.
   {
     bundleFileName: "scroll-axis-row.js",

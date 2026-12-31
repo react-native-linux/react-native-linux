@@ -5524,6 +5524,17 @@ for the shadow tree. Only the second one waits for the JavaScript thread. While 
 JavaScript task of 300 ms froze a scroll for 300 ms. `updateState` is called in its transforming form rather than its
 replacing one, so a commit landing mid-frame keeps its own `contentBoundingRect`.
 
+**The offset is exact inside the controller and on whole device pixels outside it (#1043).** An app can ask for any
+number, and a fractional `contentInset` puts the end of a list between two pixels. T3 Code did both and rested at 63.5,
+so each border was two pale rows. `ScrollController` therefore adds up exact positions, and rounds what it hands to the
+scene, the shadow tree and `onScroll` to the ScrollView's `pointScaleFactor`. JavaScript gets the rounded number, as on
+iOS and Android, because a view moved by it, such as a sticky header, would otherwise be between pixels itself. It is
+at most half a device pixel from what `scrollTo` asked for, and asking for the same place again does nothing. A frame in
+which the rounded offset stays the same changes no picture or state and adds nothing to report, though an `onScroll` its
+throttle held back can still go out, and a glide goes on through it. The scene rounds the two offsets that do not come
+from the controller: the one a ScrollView mounts with, which the state keeps unrounded until the first scroll, and the
+`maintainVisibleContentPosition` correction. `scroll-device-pixels` is the golden and the e2e scenario.
+
 **A fast scroll can pass the last mounted row and show blank space**, as it does on iOS and Android. A virtualized
 list mounts rows on the JavaScript thread, so while that thread is busy there are no new rows to show.
 

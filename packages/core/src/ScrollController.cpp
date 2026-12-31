@@ -22,6 +22,7 @@
 #include <react/renderer/graphics/Point.h>
 #include <react/renderer/graphics/RectangleEdges.h>
 #include <react/renderer/graphics/Size.h>
+#include <react/renderer/graphics/rounding.h>
 #include <react/renderer/mounting/ShadowTree.h>
 #include <react/timing/primitives.h>
 
@@ -45,6 +46,7 @@ struct ScrollViewMetrics {
     facebook::react::EdgeInsets contentInset;
     double decelerationRate{kDecelerationRateNormal};
     double scrollEventThrottleMilliseconds{0.0};
+    facebook::react::Float pointScaleFactor{1.0F};
     ScrollSnapConfiguration snapping;
 };
 
@@ -88,17 +90,13 @@ ScrollSnapConfiguration readSnapping(const facebook::react::ScrollViewProps& pro
                                    .isIntervalMomentumDisabled = props.disableIntervalMomentum};
 }
 
-facebook::react::Point toPoint(double x, double y) {
-    return facebook::react::Point{.x = static_cast<facebook::react::Float>(x),
-                                  .y = static_cast<facebook::react::Float>(y)};
-}
-
 ScrollViewMetrics readMetrics(const facebook::react::ScrollViewShadowNode& scrollView) {
     return ScrollViewMetrics{.viewportSize = scrollView.getLayoutMetrics().frame.size,
                              .contentSize = scrollView.getStateData().getContentSize(),
                              .contentInset = scrollView.getConcreteProps().contentInset,
                              .decelerationRate = scrollView.getConcreteProps().decelerationRate,
                              .scrollEventThrottleMilliseconds = scrollView.getConcreteProps().scrollEventThrottle,
+                             .pointScaleFactor = scrollView.getLayoutMetrics().pointScaleFactor,
                              .snapping = readSnapping(scrollView.getConcreteProps())};
 }
 
@@ -313,6 +311,18 @@ void applyDestination(ScrollTargetAxis& axis, const ScrollDestination& destinati
     }
 
     axis.pendingVelocity = destination.velocity;
+}
+
+/**
+ * Where the target is for everyone else: the scene, JavaScript and layout. It is on whole device pixels, as on iOS and
+ * Android, so a line of text or a border is as sharp in a scrolled list as in one at its start (#1043).
+ */
+facebook::react::Point offsetOnDevicePixels(const ScrollTargetAxis& horizontal, const ScrollTargetAxis& vertical,
+                                            facebook::react::Float pointScaleFactor) {
+    const facebook::react::Point exactOffset{.x = static_cast<facebook::react::Float>(horizontal.state.offset),
+                                             .y = static_cast<facebook::react::Float>(vertical.state.offset)};
+
+    return facebook::react::roundToPixel<&roundHalfUp>(exactOffset, pointScaleFactor);
 }
 
 facebook::react::ScrollEvent makeScrollEvent(const ScrollViewMetrics& metrics, facebook::react::Point contentOffset) {
@@ -541,7 +551,8 @@ ScrollController::ScrollTarget& ScrollController::acquireMaintainedNode(
     const ScrollTarget target{
         .shadowNode = scrollView,
         .horizontal = ScrollTargetAxis{.state = ScrollAxisState{.offset = finiteOrZero(contentOffset.x)}},
-        .vertical = ScrollTargetAxis{.state = ScrollAxisState{.offset = finiteOrZero(contentOffset.y)}}};
+        .vertical = ScrollTargetAxis{.state = ScrollAxisState{.offset = finiteOrZero(contentOffset.y)}},
+        .publishedOffset = contentOffset};
 
     return targets_.emplace(scrollView->getTag(), target).first->second;
 }
@@ -571,7 +582,6 @@ bool ScrollController::advanceTarget(ScrollTarget& target, const facebook::react
         takeMountedMetrics(scrollView, *mountingManager_, target.horizontal, target.vertical);
     const ScrollAxisBounds horizontalBounds = axisBounds(metrics, true);
     const ScrollAxisBounds verticalBounds = axisBounds(metrics, false);
-    const facebook::react::Point previousOffset = toPoint(target.horizontal.state.offset, target.vertical.state.offset);
 
     const bool isSettlingFromRelease = target.isSettlingFromRelease;
 
@@ -596,8 +606,11 @@ bool ScrollController::advanceTarget(ScrollTarget& target, const facebook::react
     target.isMomentumRunning =
         !target.isFingerDown && (isAxisMoving(target.horizontal) || isAxisMoving(target.vertical));
 
-    const facebook::react::Point contentOffset = toPoint(target.horizontal.state.offset, target.vertical.state.offset);
-    const bool hasMoved = contentOffset != previousOffset;
+    const facebook::react::Point contentOffset =
+        offsetOnDevicePixels(target.horizontal, target.vertical, metrics.pointScaleFactor);
+    const bool hasMoved = contentOffset != target.publishedOffset;
+
+    target.publishedOffset = contentOffset;
 
     // On every frame, not only on one that moved: a view that was unmounted and mounted again starts from the state,
     // which can be older than this offset.

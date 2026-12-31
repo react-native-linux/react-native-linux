@@ -384,4 +384,6 @@ double keyboardScrollDestination(const KeyboardScrollIntent& intent, double curr
     return clampScrollOffset(currentOffset + line, bounds);
 }
 
+float roundHalfUp(float value) { return std::floor(value + 0.5F); }
+
 } // namespace react_native_linux

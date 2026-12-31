@@ -323,4 +323,11 @@ std::optional<KeyboardScrollIntent> keyboardScrollIntent(const std::string& key,
 double keyboardScrollDestination(const KeyboardScrollIntent& intent, double currentOffset,
                                  const ScrollAxisBounds& bounds);
 
+/**
+ * How a scroll offset gets onto the device pixels, as the rounding function of upstream's `roundToPixel`. Halves go up
+ * on both sides of zero, unlike with `std::round`, so content that moves by whole pixels moves its rounded offset by
+ * exactly as many.
+ */
+float roundHalfUp(float value);
+
 } // namespace react_native_linux

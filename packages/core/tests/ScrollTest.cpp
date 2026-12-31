@@ -1122,6 +1122,15 @@ protected:
         react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
     }
 
+    void setOutputScale(float scale) {
+        shadowTree_->commit(
+            [this, scale](const RootShadowNode& oldRootShadowNode) {
+                return oldRootShadowNode.clone(PropsParserContext{kSurfaceId, *contextContainer_}, LayoutConstraints{},
+                                               LayoutContext{.pointScaleFactor = scale});
+            },
+            {});
+    }
+
     ScrollController makeController(bool canFieldScroll = false) {
         return ScrollController(uiManager_, mountingManager_, kSurfaceId,
                                 [canFieldScroll](Tag tag) { return canFieldScroll && tag == 21; });
@@ -1185,7 +1194,7 @@ protected:
     }
 
     /** A maintaining page of ten 100-point rows in a content container, mounted and scrolled to its end at 900. */
-    ScrollController makeControllerAtTheEndOfTenRows() {
+    ScrollController makeControllerAtTheEndOfTenRows(double bottomInset = 0, double topInset = 0) {
         ChildList rows;
 
         for (Tag tag = 30; tag < 40; tag++) {
@@ -1193,7 +1202,8 @@ protected:
         }
 
         commitScrollView(
-            folly::dynamic::object("maintainVisibleContentPosition", folly::dynamic::object("minIndexForVisible", 0)));
+            folly::dynamic::object("maintainVisibleContentPosition", folly::dynamic::object("minIndexForVisible", 0))(
+                "contentInset", folly::dynamic::object("bottom", bottomInset)("top", topInset)));
         commitScrollViewChildren(ChildList{makeUnflattenedView(29, folly::dynamic::object(), std::move(rows))});
         react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
         mountingManager_->takeMaintainedScrollOffsets();
@@ -2024,6 +2034,9 @@ TEST(ScrollQueueTest, FractionalNotchesFromValue120SumLikeWholeOnes) {
 /** #1031: a wheel notch eases 40 points to its own target in 200 ms, whatever the fling's deceleration rate is. */
 class ScrollWheelTest : public ScrollControllerTest {
 protected:
+    /** With device pixels this small, the offset on screen is the curve itself. */
+    ScrollWheelTest() { setOutputScale(1024); }
+
     static constexpr int kEaseFrames = 24;
 
     double offset() const { return mountingManager_->scrollOffset(20).value().y; }
@@ -2292,6 +2305,159 @@ TEST_F(ScrollWheelTest, NotchesAddUpPastTheMiddleOfAPageAndThenSnapInOneMovement
     settleByDriving(controller);
 
     EXPECT_FLOAT_EQ(offset(), 100);
+}
+
+/** #1043: what the scene and JavaScript get is on whole device pixels, and what the physics add up is exact. */
+class ScrollDevicePixelTest : public ScrollWheelTest {
+protected:
+    ScrollDevicePixelTest() { setOutputScale(1); }
+
+    static constexpr Tag kTag = 20;
+
+    static bool movesWhenAsked(ScrollController& controller, const SceneCommand& command) {
+        controller.dispatchCommands({command});
+        controller.advance(kFrameMilliseconds120Hz);
+
+        return controller.hasDispatchedScrollEvent();
+    }
+
+    static SceneCommand scrollTo(double target) {
+        return {.tag = kTag, .name = "scrollTo", .args = folly::dynamic::array(0, target, false)};
+    }
+};
+
+TEST_F(ScrollDevicePixelTest, StepsSmallerThanADevicePixelAddUp) {
+    for (const float scale : {1.0F, 1.25F, 1.5F}) {
+        setOutputScale(scale);
+
+        ScrollController controller = makeControllerOnTallList();
+        double exact = 0;
+        double shown = offset();
+
+        for (int step = 0; step < 101; step++) {
+            exact += 0.3;
+            controller.dispatch({drag(0.3)});
+            controller.advance(kFrameMilliseconds120Hz);
+
+            EXPECT_NEAR(offset() * scale, std::round(offset() * scale), 0.001);
+            EXPECT_NEAR(offset(), exact, 0.5 / scale + 0.001);
+            EXPECT_EQ(controller.hasDispatchedScrollEvent(), offset() != shown);
+
+            shown = offset();
+        }
+
+        // The finger rests before it lifts, so the notch starts from 30.3.
+        controller.advance(kFrameMilliseconds120Hz);
+        controller.dispatch({scrollStop()});
+        advanceFrames(controller, 1);
+        turnAndAdvance(controller, 1, kEaseFrames);
+
+        EXPECT_FLOAT_EQ(offset(), std::round((30.3F + kWheelNotchDistance) * scale) / scale);
+        scrollToThenAdvance(controller, 0);
+    }
+}
+
+TEST_F(ScrollDevicePixelTest, AGlideGoesOnThroughFramesThatShowNothingNew) {
+    ScrollController controller = makeControllerOnTallList();
+
+    controller.dispatch({drag(3), scrollStop()});
+    controller.advance(kFrameMilliseconds120Hz);
+
+    int silentFrames = 0;
+    int frames = 0;
+
+    for (; controller.isScrollActive() && frames < 2000; frames++) {
+        const double before = offset();
+
+        mountingManager_->takeFrame();
+        controller.advance(kFrameMilliseconds120Hz);
+
+        EXPECT_EQ(mountingManager_->hasPendingDamage(), offset() != before);
+        silentFrames += controller.hasDispatchedScrollEvent() ? 0 : 1;
+    }
+
+    EXPECT_GT(silentFrames, 10);
+    EXPECT_LT(frames, 2000);
+    EXPECT_GT(offset(), 100);
+}
+
+TEST_F(ScrollDevicePixelTest, AFractionalTargetIsReachedOnce) {
+    commitScrollView(folly::dynamic::object("contentInset", folly::dynamic::object("bottom", 20.5)));
+    ScrollController controller = makeController();
+    const SceneCommand scrollToEnd{.tag = kTag, .name = "scrollToEnd", .args = folly::dynamic::array(false)};
+
+    EXPECT_TRUE(movesWhenAsked(controller, scrollTo(63.5)));
+    EXPECT_EQ(offset(), 64);
+    EXPECT_FALSE(movesWhenAsked(controller, scrollTo(63.5)));
+
+    // The content ends at 220.5.
+    EXPECT_TRUE(movesWhenAsked(controller, scrollToEnd));
+    EXPECT_EQ(offset(), 221);
+    EXPECT_FALSE(movesWhenAsked(controller, scrollToEnd));
+    EXPECT_FALSE(controller.isScrollActive());
+}
+
+TEST_F(ScrollDevicePixelTest, RowsThatMountMoveAListAtAFractionalEndByTheirHeight) {
+    ScrollController controller = makeControllerAtTheEndOfTenRows(20.5);
+
+    scrollToThenAdvance(controller, 2000);
+    EXPECT_EQ(offset(), 921);
+
+    for (const double expected : {1121, 921}) {
+        commitTenRowsChanged(expected == 1121 ? 0 : 2, expected == 1121 ? 2 : 0, 0);
+        react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
+
+        EXPECT_EQ(offset(), expected);
+
+        advanceAsTheHostDoes(controller);
+
+        EXPECT_EQ(offset(), expected);
+    }
+}
+
+TEST_F(ScrollDevicePixelTest, RowsThatUnmountMoveAListPastZeroByTheirHeight) {
+    ScrollController controller = makeControllerAtTheEndOfTenRows(0, 40);
+
+    scrollToThenAdvance(controller, 99.5);
+    EXPECT_EQ(offset(), 100);
+
+    commitTenRowsChanged(1, 0, 0);
+    react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
+
+    EXPECT_EQ(offset(), 0);
+
+    // From -0.5, which rounds to the same side as 99.5 did.
+    advanceAsTheHostDoes(controller);
+
+    EXPECT_EQ(offset(), 0);
+}
+
+TEST_F(ScrollDevicePixelTest, AListAtRestFollowsAChangedOutputScale) {
+    ScrollController controller = makeControllerOnTallList();
+
+    scrollToThenAdvance(controller, 63.5);
+    EXPECT_EQ(offset(), 64);
+
+    setOutputScale(1.25);
+    controller.advance(kFrameMilliseconds120Hz);
+
+    EXPECT_FLOAT_EQ(offset(), 63.2F);
+    EXPECT_TRUE(controller.hasDispatchedScrollEvent());
+
+    controller.advance(kFrameMilliseconds120Hz);
+
+    EXPECT_FALSE(controller.hasDispatchedScrollEvent());
+}
+
+TEST_F(ScrollDevicePixelTest, AListMountsAtItsContentOffsetOnADevicePixel) {
+    commitScrollView(folly::dynamic::object("contentOffset", folly::dynamic::object("x", 0)("y", 40.5)));
+
+    EXPECT_EQ(offset(), 41);
+
+    setOutputScale(1.5);
+    react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
+
+    EXPECT_FLOAT_EQ(offset(), 62.0F / 1.5F);
 }
 
 /**
