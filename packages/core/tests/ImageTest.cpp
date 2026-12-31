@@ -808,6 +808,17 @@ TEST(AnimatedImageSceneTest, AnAdvanceThatCrossesAFrameBoundaryDamagesOnlyTheIma
     expectDamagedOnly(scene, kImageFrame);
 }
 
+TEST(AnimatedImageSceneTest, AnAnimationThatPlayedOutHoldsItsLastFrameAndNoLongerRuns) {
+    ImageCache cache{4 * kEntryByteCount};
+    const std::shared_ptr<const DecodedImageFrames> animation = makeAnimation(0);
+    RetainedScene scene = sceneShowingAnimation(cache, animation);
+
+    EXPECT_TRUE(scene.advanceImageAnimations(kFixtureFrameCount * kFixtureFrameMilliseconds));
+    EXPECT_FALSE(scene.advanceImageAnimations(kSixtyHertzMilliseconds));
+    EXPECT_FALSE(scene.hasRunningImageAnimation());
+    EXPECT_EQ(shownFrameIndex(scene, *animation), kFixtureFrameCount - 1);
+}
+
 TEST(AnimatedImageSceneTest, AClippedOutAnimationSchedulesNoFrameAndResumesFromWhereItPaused) {
     ImageCache cache{4 * kEntryByteCount};
     const std::shared_ptr<const DecodedImageFrames> animation = makeAnimation(kAnimatedImageRepeatsForever);

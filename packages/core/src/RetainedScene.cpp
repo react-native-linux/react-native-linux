@@ -1844,7 +1844,8 @@ bool RetainedScene::advanceImageAnimations(double frameMilliseconds) {
         SceneNode& node = nodes_.at(tag);
 
         if (!node.image.has_value() || node.image.value().frames == nullptr ||
-            !isAnimatedImage(*node.image.value().frames)) {
+            !isAnimatedImage(*node.image.value().frames) ||
+            hasPlayedOut(*node.image.value().frames, node.image.value().elapsedMilliseconds)) {
             continue;
         }
 

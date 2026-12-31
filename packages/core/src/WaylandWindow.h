@@ -326,7 +326,7 @@ public:
         std::function<void()> apply;
     };
 
-    bool waitForRedraw(std::chrono::milliseconds fallbackTimeout, std::optional<WaitInjection> injection = std::nullopt,
+    bool waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std::optional<WaitInjection> injection = std::nullopt,
                        std::span<const int> wakeDescriptors = {});
     bool isKeyHeld() const noexcept;
 
@@ -377,7 +377,7 @@ public:
 private:
     void bindGlobal(wl_registry* registry, uint32_t name, const char* interfaceName, uint32_t version);
     /** Returns whether anything arrived, on the display or on another descriptor it waits for. */
-    bool dispatchWithTimeout(std::chrono::milliseconds timeout, std::span<const int> wakeDescriptors = {});
+    bool dispatchWithTimeout(std::chrono::nanoseconds timeout, std::span<const int> wakeDescriptors = {});
     bool hasInputEndingIdleWait(bool isIdle) const noexcept;
     /**
      * Classifies one dispatch/flush/read-events return value through `classifyWaylandDispatchResult`

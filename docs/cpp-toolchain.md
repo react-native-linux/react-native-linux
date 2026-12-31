@@ -656,17 +656,18 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   single-instance bus and the automation socket, until the caret's next blink, and never longer than a second. Whatever
   publishes work from another thread calls `FrameWake::signal` after it, and the loop drains the eventfd before it
   reads any state, so a change lands either in that read or in the next wait. A Debug build reports `[rnl-window] an
-  idle wait expired with work pending` when the second passes and there is work nobody signalled, which fails every
-  e2e scenario. `idle-wake` also counts the sleeps (`maxIdleWaits`), and
-  `idle-wake-caret` does with a focused field.
+  idle wait expired with work pending` when the second passes and there is something to draw nobody signalled, which
+  fails every e2e scenario. It sees draw work only, and only while no field is focused, because the caret ends that
+  wait first. So every other producer needs its own test with `takeFrameWake`. `idle-wake` also counts the sleeps
+  (`maxIdleWaits`), and `idle-wake-caret` does with a focused field.
 
   A native delay on the frame thread is not a producer, so a new one needs a deadline in that wait. The caret blink is
-  the only one today. These keep the display's rate instead: an animated image on screen, an `onScroll` its throttle
+  the only one today. These keep the display's rate instead: an animated image on screen until its last repetition, an `onScroll` its throttle
   still owes, a held key, a WebGPU canvas waiting for the GPU, a `--screenshot` run its driver does not hold open and
   injected steps. JavaScript delays (Pressable, Gesture Handler, `Animated.delay`) are timers of their own thread,
   Reanimated's `withDelay` asks for every frame, and LayoutAnimation is not driven yet (#123). The first iteration
   after a sleep advances images, switches, spinners and scrolling by one display frame, because they start there; only
-  the caret counted the sleep.
+  the caret and `scrollEventThrottle` count the sleep.
 
   A window the compositor stopped pacing sleeps the same way once it has nothing to do. While it still animates, it
   keeps the stretched fallback interval.

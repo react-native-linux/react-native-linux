@@ -2,6 +2,7 @@
 #include "async/RuntimeContext.h"
 
 #ifdef RNL_ENABLE_WEBGPU_SHARING
+#include "../FrameWakeTestSupport.h"
 #include "../SceneTestSupport.h"
 #include "ScenePainter.h"
 #include "WebGPUReadback.h"
@@ -354,9 +355,19 @@ TEST_F(WebGPUAsyncTestDevice, PollSkipsContendedDeviceThenRetiresEmptySlotsDurin
     EXPECT_EQ(poll.wait_for(std::chrono::seconds(2)), std::future_status::ready);
     EXPECT_TRUE(active());
     lock.unlock();
-    poll.get();
+    EXPECT_TRUE(poll.get());
     pollWebGPUFrames();
     EXPECT_FALSE(active());
+    EXPECT_FALSE(pollWebGPUFrames());
+}
+
+// #711: a sleeping frame loop polls the GPU for a canvas's new frame only once something woke it.
+TEST_F(WebGPUAsyncTestDevice, ASharedFrameWakesTheFrameLoop) {
+    watch();
+    takeFrameWake();
+    submit();
+    EXPECT_TRUE(takeFrameWake());
+    EXPECT_FALSE(takeFrameWake());
 }
 
 TEST_F(WebGPUAsyncTestDevice, RetainedSnapshotPaintsAfterRetirementAndNodeDeletion) {

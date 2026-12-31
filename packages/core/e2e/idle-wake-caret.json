@@ -2,9 +2,9 @@
   "name": "idle-wake-caret",
   "bundle": "text-input-session.js",
   "ready": "text-input-session: committed surface 1",
-  "frames": 600,
+  "frames": 120,
   "minIdleGapMs": 2000,
-  "maxIdleWaits": 40,
+  "maxIdleWaits": 25,
   "steps": [
     "sleep 500",
     "key Tab press",

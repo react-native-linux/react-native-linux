@@ -216,20 +216,24 @@ bool isAnimatedImage(const DecodedImageFrames& decoded) {
            totalAnimationMilliseconds(decoded) > 0;
 }
 
+bool hasPlayedOut(const DecodedImageFrames& decoded, double elapsedMilliseconds) {
+    return decoded.repetitionCount != kAnimatedImageRepeatsForever &&
+           elapsedMilliseconds >=
+               totalAnimationMilliseconds(decoded) * (static_cast<double>(decoded.repetitionCount) + 1);
+}
+
 size_t animatedImageFrameIndex(const DecodedImageFrames& decoded, double elapsedMilliseconds) {
     if (!isAnimatedImage(decoded)) {
         return 0;
     }
 
     const size_t lastFrameIndex = decoded.frames.size() - 1;
-    const double totalDuration = totalAnimationMilliseconds(decoded);
-    const double playedOut = totalDuration * (static_cast<double>(decoded.repetitionCount) + 1);
 
-    if (decoded.repetitionCount != kAnimatedImageRepeatsForever && elapsedMilliseconds >= playedOut) {
+    if (hasPlayedOut(decoded, elapsedMilliseconds)) {
         return lastFrameIndex;
     }
 
-    const double phase = std::fmod(elapsedMilliseconds, totalDuration);
+    const double phase = std::fmod(elapsedMilliseconds, totalAnimationMilliseconds(decoded));
     double shownUntil = 0;
 
     for (size_t index = 0; index < lastFrameIndex; ++index) {

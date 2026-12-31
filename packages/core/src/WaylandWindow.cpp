@@ -49,6 +49,14 @@ constexpr bool closesWaylandWindow(WaylandDispatchOutcome outcome) noexcept {
     return outcome == WaylandDispatchOutcome::ProtocolError || outcome == WaylandDispatchOutcome::DisplayError;
 }
 
+// `poll` counts whole milliseconds, which is either too early for a caret blink or too late for a 120 Hz frame.
+int pollFor(std::span<pollfd> descriptors, std::chrono::nanoseconds timeout) {
+    const std::chrono::seconds seconds = std::chrono::floor<std::chrono::seconds>(timeout);
+    const timespec duration{.tv_sec = seconds.count(), .tv_nsec = (timeout - seconds).count()};
+
+    return ppoll(descriptors.data(), descriptors.size(), &duration, nullptr);
+}
+
 } // namespace
 
 const wl_registry_listener WaylandWindow::kRegistryListener{
@@ -396,7 +404,7 @@ std::optional<std::chrono::nanoseconds> WaylandWindow::refreshInterval() const {
 
 bool WaylandWindow::hasPresentedFirstFrame() const noexcept { return presentedFirstFrame_; }
 
-bool WaylandWindow::waitForRedraw(std::chrono::milliseconds fallbackTimeout, std::optional<WaitInjection> injection,
+bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std::optional<WaitInjection> injection,
                                   std::span<const int> wakeDescriptors) {
     const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + fallbackTimeout;
 
@@ -417,18 +425,12 @@ bool WaylandWindow::waitForRedraw(std::chrono::milliseconds fallbackTimeout, std
             continue;
         }
 
-        const std::chrono::milliseconds remaining =
-            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
-
-        if (remaining <= std::chrono::milliseconds::zero()) {
+        if (now >= deadline) {
             break;
         }
 
         const bool hasArrived = dispatchWithTimeout(
-            injection.has_value()
-                ? std::min(remaining, std::chrono::ceil<std::chrono::milliseconds>(injection->due - now))
-                : remaining,
-            wakeDescriptors);
+            (injection.has_value() ? std::min(deadline, injection->due) : deadline) - now, wakeDescriptors);
 
         isWoken = isIdle && hasArrived;
     }
@@ -443,7 +445,7 @@ bool WaylandWindow::hasInputEndingIdleWait(bool isIdle) const noexcept {
 }
 
 bool WaylandWindow::reportPendingDisplayError() {
-    dispatchWithTimeout(std::chrono::milliseconds::zero());
+    dispatchWithTimeout(std::chrono::nanoseconds::zero());
 
     return closed_;
 }
@@ -555,7 +557,7 @@ WaylandDispatchOutcome WaylandWindow::reportDispatchFailure(int result) {
     return outcome;
 }
 
-bool WaylandWindow::dispatchWithTimeout(std::chrono::milliseconds timeout, std::span<const int> wakeDescriptors) {
+bool WaylandWindow::dispatchWithTimeout(std::chrono::nanoseconds timeout, std::span<const int> wakeDescriptors) {
     bool hasDispatched = false;
 
     while (wl_display_prepare_read(display_) != 0) {
@@ -570,7 +572,7 @@ bool WaylandWindow::dispatchWithTimeout(std::chrono::milliseconds timeout, std::
 
     // Those events may be what the caller waits for, so it gets to look before this blocks.
     if (hasDispatched) {
-        timeout = std::chrono::milliseconds::zero();
+        timeout = std::chrono::nanoseconds::zero();
     }
 
     while (true) {
@@ -589,7 +591,7 @@ bool WaylandWindow::dispatchWithTimeout(std::chrono::milliseconds timeout, std::
         // Back-pressure on the display socket (#331): block for the same bounded timeout the read side polls
         // with, then retry the flush, rather than falling through to a read poll that never sends the request.
         pollfd flushPollDescriptor{.fd = wl_display_get_fd(display_), .events = POLLOUT, .revents = 0};
-        const int flushReadyDescriptors = poll(&flushPollDescriptor, 1, static_cast<int>(timeout.count()));
+        const int flushReadyDescriptors = pollFor({&flushPollDescriptor, 1}, timeout);
 
         if (flushReadyDescriptors <= 0 || (flushPollDescriptor.revents & POLLOUT) == 0) {
             wl_display_cancel_read(display_);
@@ -609,8 +611,7 @@ bool WaylandWindow::dispatchWithTimeout(std::chrono::milliseconds timeout, std::
         pollDescriptors_.push_back(pollfd{.fd = descriptor, .events = POLLIN, .revents = 0});
     }
 
-    const int readyDescriptors =
-        poll(pollDescriptors_.data(), pollDescriptors_.size(), static_cast<int>(timeout.count()));
+    const int readyDescriptors = pollFor(pollDescriptors_, timeout);
 
     if (readyDescriptors > 0 && (pollDescriptors_.front().revents & POLLIN) != 0) {
         if (closesWaylandWindow(reportDispatchFailure(wl_display_read_events(display_)))) {

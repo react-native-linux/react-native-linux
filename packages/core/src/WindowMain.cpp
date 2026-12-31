@@ -1830,8 +1830,7 @@ int main(int argc, char** argv) {
                     if (!isIdle) {
                         hasSleptOut = false;
 
-                        if (!window.waitForRedraw(std::chrono::ceil<std::chrono::milliseconds>(fallbackInterval),
-                                                  std::move(injection))) {
+                        if (!window.waitForRedraw(fallbackInterval, std::move(injection))) {
                             break;
                         }
 
@@ -1874,15 +1873,14 @@ int main(int argc, char** argv) {
                     ++idleWaits;
                     session->recordIdleWait(framePeriod);
 
-                    if (!window.waitForRedraw(std::chrono::ceil<std::chrono::milliseconds>(idleWait), std::nullopt,
-                                              wakeDescriptors)) {
+                    if (!window.waitForRedraw(idleWait, std::nullopt, wakeDescriptors)) {
                         break;
                     }
 
                     // `--frames` is how long a run lasts, so a sleep counts for the frames it spanned.
                     const std::chrono::nanoseconds slept = std::chrono::steady_clock::now() - fallbackNow;
 
-                    hasSleptOut = hasSleptOut && slept >= idleWait - std::chrono::milliseconds(1);
+                    hasSleptOut = hasSleptOut && slept >= idleWait;
                     elapsedFrames += static_cast<uint32_t>(slept / framePeriod);
                 }
             }

@@ -178,7 +178,7 @@ void WindowSession::deliverInput(std::vector<InputEvent> events) {
     fabricHost_->advanceImageAnimations(frameMilliseconds);
     fabricHost_->advanceControlAnimations(frameMilliseconds);
     fabricHost_->dispatchInput(events);
-    fabricHost_->advanceScroll(frameMilliseconds);
+    fabricHost_->advanceScroll(frameMilliseconds, elapsedMilliseconds);
     fabricHost_->induceEventBeat();
 }
 

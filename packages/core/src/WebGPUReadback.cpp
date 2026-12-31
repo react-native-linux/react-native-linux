@@ -1,6 +1,5 @@
 #include "WebGPUReadback.h"
 
-#include "FrameWake.h"
 #include "RetainedScene.h"
 #include "SurfaceRegistry.h"
 #include "WebGPURuntime.h"
@@ -79,7 +78,6 @@ bool WebGPUReadback::share(const wgpu::Device& device, const wgpu::Texture& text
         return fallback("copy");
     }
     push(slot);
-    FrameWake::shared().signal();
     route_ = Sharing;
     if (std::exchange(announced_, Sharing) != Sharing) {
         std::fprintf(stderr, "[WebGPU] route=shared\n");

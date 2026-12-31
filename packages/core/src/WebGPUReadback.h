@@ -1,5 +1,7 @@
 #pragma once
 
+#include "FrameWake.h"
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -145,6 +147,7 @@ private:
         slot.state = Slot::Pending;
         shared_.pending.push_back(&slot);
         shared_.latest = std::move(submitting_);
+        FrameWake::shared().signal();
     }
 
     std::shared_ptr<void> pollShared(auto producerReady, auto acquire, auto released, auto acquireComplete) {

@@ -141,9 +141,9 @@ public:
      * `UIManagerAnimationBackend::trigger` — before it returns, so an `Animated.event` value bound to
      * `contentOffset` is applied in the frame the scroll is applied in rather than in the one after it. This is
      * the only place that pushes it: both frame loops reach it through this call. See *Event-driven Animated* in
-     * docs/cpp-toolchain.md.
+     * docs/cpp-toolchain.md. The two durations are those of `ScrollController::advance`.
      */
-    bool advanceScroll(double frameMilliseconds);
+    bool advanceScroll(double frameMilliseconds, std::optional<double> elapsedMilliseconds = std::nullopt);
 
     /**
      * Advances the focused `<TextInput>`'s caret blink by one frame, and reports whether it changed phase. The

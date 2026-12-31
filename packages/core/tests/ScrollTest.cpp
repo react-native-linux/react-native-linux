@@ -1672,6 +1672,24 @@ TEST_F(ScrollControllerTest, TheThrottleGatesEmissionThroughConsecutiveMovingFra
     EXPECT_TRUE(controller.hasDispatchedScrollEvent());
 }
 
+// #711: the first frame after an idle sleep moves the content by one display frame, but the rest ran out the throttle.
+TEST_F(ScrollControllerTest, ARestLongerThanTheThrottleReportsTheNextMovementAtOnce) {
+    commitScrollView(folly::dynamic::object("scrollEventThrottle", 250));
+    ScrollController controller = makeController();
+
+    controller.dispatch({drag(5)});
+    controller.advance(kFrameMilliseconds60Hz, 300.0);
+    EXPECT_TRUE(controller.hasDispatchedScrollEvent());
+
+    controller.dispatch({drag(5)});
+    controller.advance(kFrameMilliseconds60Hz, 200.0);
+    EXPECT_FALSE(controller.hasDispatchedScrollEvent());
+
+    controller.dispatch({drag(5)});
+    controller.advance(kFrameMilliseconds60Hz, 60.0);
+    EXPECT_TRUE(controller.hasDispatchedScrollEvent());
+}
+
 TEST_F(ScrollControllerTest, AScrollToCommandMovesOnceAndAScrollToWhereYouAreEmitsNothing) {
     commitScrollView(folly::dynamic::object());
     ScrollController controller = makeController();

@@ -437,7 +437,7 @@ void FabricHost::injectFocusCommand(facebook::react::Tag tag) {
     mountingManager_->dispatchCommand(syntheticFocusTarget, "focus", folly::dynamic::object());
 }
 
-bool FabricHost::advanceScroll(double frameMilliseconds) {
+bool FabricHost::advanceScroll(double frameMilliseconds, std::optional<double> elapsedMilliseconds) {
     react_native_assert(std::this_thread::get_id() == owningThread_);
 
     // The frame's commands first, so a `scrollTo` committed since the last frame is applied by this one rather
@@ -472,7 +472,7 @@ bool FabricHost::advanceScroll(double frameMilliseconds) {
     // *Holding the visible content still* in docs/cpp-toolchain.md.
     scrollController_->applyMaintainedScrollOffsets(mountingManager_->takeMaintainedScrollOffsets());
 
-    const bool isScrolling = scrollController_->advance(frameMilliseconds);
+    const bool isScrolling = scrollController_->advance(frameMilliseconds, elapsedMilliseconds);
 
     // After the offsets are written and the frame's `onScroll` is dispatched, and before the beat releases either
     // onto the JavaScript thread: an event-driven animated value is therefore current in the scene this frame
