@@ -45,6 +45,7 @@ class NotificationCenter;
 class OpSQLiteModule;
 class SQLiteDatabases;
 struct FileSharing;
+struct DocumentPicking;
 class SecureStore;
 class UnistylesHost;
 class WebGPUModule;
@@ -152,6 +153,9 @@ public:
     /** What `ExpoSharing` hands a file to (#744); `WindowSession` points it at the OpenURI portal. */
     FileSharing& fileSharing() noexcept;
 
+    /** What `ExpoDocumentPicker` picks files with (#650); `WindowSession` points it at the FileChooser portal. */
+    DocumentPicking& documentPicking() noexcept;
+
     /** `ExpoAsset`'s downloads (#156); `WindowSession` gives them the application's cache directory. */
     ExpoAssetDownloads& expoAssetDownloads() noexcept;
 
@@ -203,6 +207,7 @@ private:
     std::unique_ptr<SecureStore> secureStore_;
     std::unique_ptr<ExpoNotifications> expoNotifications_;
     std::unique_ptr<FileSharing> fileSharing_;
+    std::unique_ptr<DocumentPicking> documentPicking_;
     std::shared_ptr<I18nModel> i18nModel_;
     std::shared_ptr<UnistylesHost> unistyles_;
     std::shared_ptr<std::string> bundleUrl_;

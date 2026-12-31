@@ -25,6 +25,7 @@ const scanTest = "packages/test-harness/e2e/document-scanner.json";
 const expoDesktopServicesTest = "packages/expo/e2e/expo-desktop-services.json";
 const expoRouterTest = "packages/test-harness/e2e/expo-router.json";
 const menuTest = "packages/test-harness/e2e/menu-view.json";
+const pickerTest = "packages/expo/e2e/expo-document-picker.json";
 const opSQLiteTest = "packages/test-harness/e2e/op-sqlite-reload.json";
 const nitroTest = "packages/test-harness/e2e/nitro-reload.json";
 const unistylesTest = "packages/test-harness/e2e/unistyles-dark.json";
@@ -163,7 +164,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "~58.0.4", issue: 648, packageName: "expo-network", state: "in progress" },
   { flagshipVersion: "~58.1.2", issue: 648, packageName: "expo-application", state: "in progress" },
   { flagshipVersion: "^0.2.2", issue: 649, packageName: "expo-paste-input", state: "blocked" },
-  { flagshipVersion: "~58.0.4", issue: 650, packageName: "expo-document-picker", state: "blocked" },
+  { flagshipVersion: "~58.0.4", packageName: "expo-document-picker", state: "works", test: pickerTest },
   { flagshipVersion: "~58.0.16", packageName: "expo-image-manipulator", state: "shimmed", test: imageTest },
   { flagshipVersion: "58.0.3", issue: 650, packageName: "expo-image-loader", state: "blocked" },
   {

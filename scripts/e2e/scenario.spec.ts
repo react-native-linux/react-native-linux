@@ -31,6 +31,7 @@ describe("parseScenario, field by field", () => {
       expectFailure: false,
       expectsExitAfter: null,
       fastRefresh: null,
+      filePortal: false,
       frameBudget: null,
       frames: EXPLICIT_FRAME_COUNT,
       harnessAutolinking: false,

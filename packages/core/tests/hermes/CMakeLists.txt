@@ -113,6 +113,7 @@ add_executable(rnl_core_hermes_tests
     CxxModuleTypeSurfaceTest.cpp
     DevBundleModulesTest.cpp
     ExpoAssetModuleTest.cpp
+    ExpoDocumentPickerModuleTest.cpp
     ExpoFetchModuleTest.cpp
     ExpoLocalizationTest.cpp
     ExpoNotificationsModuleTest.cpp

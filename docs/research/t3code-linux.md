@@ -65,7 +65,8 @@ Expo's Metro config turns `inlineRequires` off.
 | `FileSystem` | `expo-file-system` | registered (#676) |
 | `ExpoImage` | `expo-image` | registered (#273), with no method yet; the `ExpoImage` view mounts as ADR-0004's unregistered fallback, which lays out and draws nothing, until #273 registers it |
 | `ExponentImagePicker` | `expo-image-picker` | throws; #275 |
-| `ExpoImageManipulator`, `ExpoDocumentPicker` | `expo-image-manipulator`, `expo-document-picker` | throws; #650. `expo-document-picker` is imported lazily, so not at startup |
+| `ExpoImageManipulator` | `expo-image-manipulator` | throws; #650 |
+| `ExpoDocumentPicker` | `expo-document-picker`, imported lazily | registered (#650): `getDocumentAsync` over the FileChooser portal; the `expo-document-picker` e2e runs T3 Code's call against a fake portal |
 | the ten notification modules `expo-notifications`' index requires | `expo-notifications` | registered (#274): local notifications over `org.freedesktop.Notifications`, the push token rejecting with upstream's `ERR_UNAVAILABLE`; the `expo-notifications` e2e runs T3 Code's calls against a fake daemon |
 | `ExpoSecureStore` | `expo-secure-store` | registered (#270): the desktop keyring over the Secret Service, or an encrypted file when the session has none |
 | `ExpoSharing` | `expo-sharing` | registered (#744): `shareAsync` hands the file to the OpenURI portal's chooser; `isAvailableAsync` is `false` without a portal |
@@ -261,7 +262,7 @@ transitive package.
 | `expo-network` | `~58.0.4` | tracked | #648 | online and offline state of the connection layer; imports over `ExpoNetwork`, which answers `UNKNOWN` until the NetworkMonitor portal is read |
 | `expo-application` | `~58.1.2` | tracked | #648 | diagnostics screen; imports over `ExpoApplication`, whose identity is `null` until a `linux` build embeds it |
 | `expo-paste-input` | `^0.2.2` | tracked | #649 | both composer variants |
-| `expo-document-picker` | `~58.0.4` | tracked | #650 | composer attachments, imported lazily |
+| `expo-document-picker` | `~58.0.4` | works | `packages/expo/e2e/expo-document-picker.json` | composer attachments, imported lazily, over the FileChooser portal |
 | `expo-image-manipulator` | `~58.0.16` | shimmed | `packages/expo/e2e/image-imports.json` | Imports, but resizing for upload fails (#650). |
 | `expo-image-loader` | `58.0.3` | tracked | #650 | from expo-image-manipulator and expo-image-picker |
 | `@clerk/expo-native-components` | `0.4.4` | declined | #635 | native sign-in UI |

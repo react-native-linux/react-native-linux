@@ -417,6 +417,14 @@ target_sources(rnl_core_tests
 target_link_libraries(rnl_core_tests PRIVATE PkgConfig::RNL_TEST_SYSTEMD)
 # #744: expo-sharing's OpenURI portal over the same sd-bus, against a fake portal on a socket pair.
 target_sources(rnl_core_tests PRIVATE OpenUriPortalTest.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../src/OpenUriPortal.cpp)
+# #650: expo-document-picker's copies, and its FileChooser portal against a fake chooser on a socket pair.
+target_sources(rnl_core_tests
+    PRIVATE
+        DocumentPickerTest.cpp
+        FileChooserPortalTest.cpp
+        FakeFileChooser.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/DocumentPicker.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/FileChooserPortal.cpp)
 # #139: Reanimated's platform contract on Linux, against the vendored header it fills.
 target_sources(rnl_core_tests PRIVATE ReanimatedPlatformTest.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../src/ReanimatedPlatform.cpp)
 # #819: the Fantom render output of a view that names no component.

@@ -1,0 +1,16 @@
+{
+  "name": "expo-document-picker",
+  "bundle": "expo-document-picker.tsx",
+  "ready": "expo-document-picker:",
+  "frames": 600,
+  "windowFlags": ["--no-decorations", "--app-id", "org.reactnative.linux.e2e.picker"],
+  "filePortal": true,
+  "steps": ["click 60 40", "await expo-document-picker: pressed", "sleep 100"],
+  "expect": [
+    "expo-document-picker: 50% off.txt:4:text/plain:cached:half звіт.pdf:8:application/pdf:cached:%PDF-1.7 canceled=true",
+    "expo-document-picker: pressed",
+    "[fake-portal] OpenFile parent='' multiple=1",
+    "[fake-portal] OpenFile parent='' multiple=0"
+  ],
+  "reject": ["expo-document-picker: FAILED"]
+}

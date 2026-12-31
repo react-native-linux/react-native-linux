@@ -3,6 +3,7 @@
 #include "AsyncStorage.h"
 #include "DimensionsSource.h"
 #include "ExpoAsset.h"
+#include "ExpoDocumentPickerModule.h"
 #include "ExpoFileSystem.h"
 #include "ExpoSQLite.h"
 #include "ExpoSecureStore.h"
@@ -21,6 +22,10 @@
 #ifdef RNL_ENABLE_OPEN_URI_PORTAL
 #include "ExpoSharingModule.h"
 #include "OpenUriPortal.h"
+#endif
+
+#ifdef RNL_ENABLE_FILE_CHOOSER_PORTAL
+#include "FileChooserPortal.h"
 #endif
 
 #include <chrono>
@@ -92,6 +97,14 @@ WindowSession::WindowSession(const std::string& bundlePath, std::optional<std::s
     reactHost_.fileSharing().isAvailable = [portal] { return portal->isAvailable(); };
     reactHost_.fileSharing().share = [portal](const std::filesystem::path& file) { portal->openFile(file); };
 #endif
+#ifdef RNL_ENABLE_FILE_CHOOSER_PORTAL
+    reactHost_.documentPicking().choose = [chooser = FileChooserPortal()](const FileChooserRequest& request,
+                                                                          const std::atomic<bool>& stopping) {
+        return chooser.openFiles(request, stopping);
+    };
+#endif
+
+    reactHost_.documentPicking().cacheDirectory = cacheDirectory;
 
     if (cacheDirectory.has_value()) {
         reactHost_.expoAssetDownloads().setDirectory(cacheDirectory.value() / "expo-asset");

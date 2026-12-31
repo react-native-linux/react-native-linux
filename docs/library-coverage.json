@@ -938,6 +938,18 @@
       }
     ]
   },
+  "expo-document-picker": {
+    "version": "58.0.4",
+    "entries": [
+      {
+        "owners": ["expo-document-picker"],
+        "members": ["export.getDocumentAsync"],
+        "state": "deviating",
+        "reason": "The chooser has no parent window, so it is not modal to the application.",
+        "issue": "#1042"
+      }
+    ]
+  },
   "expo-image-picker": {
     "version": "58.0.10",
     "entries": [

@@ -34,6 +34,14 @@ it("checks runtime exports, including the enums in Localization.types", () => {
   );
 });
 
+it("checks the runtime exports of a package whose types module is plain ./types", () => {
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(path.join(directory, "types.d.ts"), "export type Options = string; export declare enum Mode { one }");
+  expect(problems('export * from "./types";')).toBe(
+    "expo-fixture: missing classifications for expo-fixture.export.Mode",
+  );
+});
+
 it.each([
   ["export * from '../Other.types';", "export * from ../Other.types"],
   ["export * from './unknown';", "export * from ./unknown"],
