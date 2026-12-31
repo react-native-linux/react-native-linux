@@ -1186,7 +1186,7 @@ The Hermes tag is derived, never hardcoded: `hermes-v${HERMES_VERSION_NAME}`. `s
 upstream and must not be used. The Hermes CMake library target is `hermesvm`, not `libhermes`.
 
 Re-vendoring on a React Native bump: edit `tag` in `scripts/vendor.lock.json`, run `bun run --filter @react-native-linux/core vendor`,
-reconfigure. The script re-clones when the pin changes and is a no-op when it has not.
+reconfigure. The script re-clones when the pin or the patch changes and is a no-op otherwise.
 
 That reconfigure is also the bump gate for *Upstream animated tests* below: `UpstreamTestDriftOracleTest` (#230)
 fails the build if any of the 41 vendored `tests/` directories under `ReactCommon` and `ReactCxxPlatform` was
@@ -1526,6 +1526,12 @@ trace and frame-timing budget, run against the vendored pin. A bump is:
 3. Triage every difference. A golden that changed is a behaviour change to explain in the pull request, not a golden
    to regenerate: regenerating one because it failed deletes the test.
 4. Only then adapt, each change citing the difference it answers.
+
+**Patch policy.** `scripts/vendor-react-native.ts` applies `scripts/react-native-pointer-capture.patch`, the C++
+sources of [react/react-native#60365](https://github.com/react/react-native/pull/60365) at commit `bd8d4bce78a3`: a
+captured view that unmounts no longer crashes the app, and a re-render keeps the capture (#948). The capture holds
+its node until the next event for that pointer, or until the runtime is destroyed; stopping the surface alone does
+not end it. Drop the patch when a React Native release contains the change.
 
 The weekly [next-minor workflow](../.github/workflows/next-minor.yml) changes the vendor tag, builds
 `hello_react` and `rnl_reanimated` and runs the golden suite. Codegen and E2E still need the full bump procedure.
@@ -5693,7 +5699,8 @@ under.
 on, and therefore whether a release is also a click. Everything else a desktop pointer implies —
 `pointerEnter`, `pointerLeave` between siblings, `pointerOver`, `pointerOut`, the hover chain, pointer capture and
 bubbling — is computed by upstream's `PointerEventsProcessor` when the event reaches `UIManagerBinding` on the
-JavaScript thread, and the platform's job is to feed it the raw events it expects.
+JavaScript thread, and the platform's job is to feed it the raw events it expects. A capture ends without a
+`lostpointercapture` event when its view leaves the tree, because React Native has no document target to receive it.
 
 `click` is the one exception. Upstream treats it as synthetic and passes it straight through without hover
 processing or listener filtering, so deciding that a press and a release on the same target are a press gesture is
@@ -9494,16 +9501,16 @@ abort with `unexpected memory mapping` when the kernel hands out more ASLR entro
 
 | Cache | Path | Key | Size |
 | --- | --- | --- | --- |
-| Vendored React Native | `third_party/react-native` | `rnl-vendor-react-native-ubuntu-24.04-<hash of scripts/vendor.lock.json + scripts/vendor-react-native.ts>` | ~18 MB |
+| Vendored React Native | `third_party/react-native` | `rnl-vendor-react-native-ubuntu-24.04-<hash of scripts/vendor.lock.json + scripts/vendor-react-native.ts + scripts/react-native-pointer-capture.patch>` | ~18 MB |
 | Vendored Skia | `third_party/skia` | `rnl-vendor-skia-ubuntu-24.04-<hash of scripts/skia.lock.json + scripts/vendor-skia.ts>` | ~93 MB |
 | Vendored fonts | `packages/core/fonts` | `rnl-vendor-fonts-ubuntu-24.04-<hash of scripts/fonts.lock.json + scripts/vendor-fonts.ts + scripts/vendor-fonts/>` | ~13 MB |
 | ccache | `.ccache` | `rnl-ccache-ubuntu-24.04-clang-18-<preset>-<hash of the CMake files and both lock files>-<run id>` | 2 GB ceiling per preset |
 | Bun install cache | `~/.bun/install/cache` | `bun-<os>-<hash of bun.lock>`, saved only from `main` | small |
 
-The three vendor caches are keyed on the lock file **and** the script that reads it, because a change to either
-can change the tree. Both keys are content-deterministic, so the plain `actions/cache` action is used and a miss saves
+The three vendor caches are keyed on the lock file **and** the script that reads it, plus React Native's patch,
+because a change to any of them can change the tree. Both keys are content-deterministic, so the plain `actions/cache` action is used and a miss saves
 automatically; both vendor scripts are no-ops on a hit, since they compare the restored `.vendor-stamp.json`
-against the lock.
+against the lock, and React Native's also against the patch's hash.
 
 ccache is split: `actions/cache/restore` on every event, `actions/cache/save` only on a push to `main`. A per-preset
 ccache is up to 2 GB and the repository-wide GitHub cache ceiling is 10 GB, so letting every pull request save its
