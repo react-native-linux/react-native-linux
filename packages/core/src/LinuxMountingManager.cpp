@@ -167,8 +167,9 @@ void LinuxMountingManager::setFocus(facebook::react::Tag tag, bool isFocusVisibl
                                     std::vector<facebook::react::Tag> focusedTextTags) {
     const std::lock_guard<std::mutex> guard(sceneMutex_);
 
-    scene_.setFocus(tag, isFocusVisible, std::move(focusedTextTags));
-    hasPendingDamage_ = true;
+    const bool hasChanged = scene_.setFocus(tag, isFocusVisible, std::move(focusedTextTags));
+
+    hasPendingDamage_ = hasPendingDamage_ || hasChanged;
 }
 
 void LinuxMountingManager::setEditorState(facebook::react::Tag tag, const SceneEditorState& editorState) {

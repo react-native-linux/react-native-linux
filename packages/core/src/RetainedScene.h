@@ -805,9 +805,9 @@ public:
      *
      * `tag` of zero is "nothing is focused", and `isFocusVisible` is false for a focus that came from a click:
      * the platform still knows where focus is — it is what the next Tab moves from — and the ring is what a
-     * pointer does not draw, so an invisible focus damages nothing.
+     * pointer does not draw, so an invisible focus damages nothing. Returns whether the mark changed.
      */
-    void setFocus(facebook::react::Tag tag, bool isFocusVisible,
+    bool setFocus(facebook::react::Tag tag, bool isFocusVisible,
                   std::vector<facebook::react::Tag> focusedTextTags = {});
 
     /**

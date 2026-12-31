@@ -16,15 +16,18 @@ using facebook::react::Rect;
 
 // `commit(width, hasDocs)` renders one paragraph with four links: `docs`, which holds a bold part and wraps at 200
 // points, `off`, which is disabled, `button`, and `hidden`, inside a paragraph that is not displayed. Tags are fixed,
-// so a second commit updates the same nodes.
+// so a second commit updates the same nodes. `commitField()` renders a field below the fold with a link inside its
+// text.
 constexpr char kLinkFixture[] = R"JAVASCRIPT(
 const fabric = globalThis.nativeFabricUIManager;
 const instances = {};
 const nodes = {};
 globalThis.events = [];
-fabric.registerEventHandler((instance, type) => {
+fabric.registerEventHandler((instance, type, payload) => {
   if (type === 'topClick') {
     globalThis.events.push(instance.name);
+  } else if (type === 'topScroll') {
+    globalThis.events.push(`scroll ${payload.contentOffset.y}`);
   }
 });
 const node = (tag, name, componentName, props, children = []) => {
@@ -56,6 +59,16 @@ globalThis.commit = (width, hasDocs) => {
   ]));
   fabric.completeRoot(1, children);
 };
+globalThis.commitField = () => {
+  const children = fabric.createChildSet();
+  fabric.appendChildToSet(children, node(40, 'list', 'ScrollView', { height: 100, width: 200, onScroll: true }, [
+    node(41, 'filler', 'View', { height: 400 }),
+    node(42, 'field', 'TextInput', { accessible: true, fontSize: 20, height: 40 }, [
+      node(43, 'inner', 'RCTVirtualText', link, [text(44, 'typed')]),
+    ]),
+  ]));
+  fabric.completeRoot(1, children);
+};
 commit(200, true);
 )JAVASCRIPT";
 
@@ -78,10 +91,15 @@ protected:
         fabricHost_->dispatchInput({});
     }
 
-    /** Presses the key and returns who was clicked by it. */
+    /** Presses the key and returns what it clicked and where it scrolled to. */
     std::string press(const std::string& key) {
-        fabricHost_->dispatchInput({InputEvent{.kind = InputEventKind::KeyPress, .key = key},
-                                    InputEvent{.kind = InputEventKind::KeyRelease, .key = key}});
+        return send({InputEvent{.kind = InputEventKind::KeyPress, .key = key},
+                     InputEvent{.kind = InputEventKind::KeyRelease, .key = key}});
+    }
+
+    std::string send(const std::vector<InputEvent>& events) {
+        fabricHost_->dispatchInput(events);
+        fabricHost_->advanceScroll(16);
         fabricHost_->induceEventBeat();
         reactHost_.drainJavaScriptThread();
 
@@ -151,6 +169,28 @@ TEST_F(LinkFocusTest, ALinkThatIsRemovedLosesFocusAndItsRing) {
 
     EXPECT_EQ(press("Enter"), "");
     EXPECT_TRUE(ringLines().empty());
+}
+
+TEST_F(LinkFocusTest, AClickFocusesTheLinkWithoutARing) {
+    press("Tab");
+
+    const facebook::react::Point point = ringLines().front().getCenter();
+
+    press("Tab");
+    send({InputEvent{.kind = InputEventKind::PointerButtonPress, .surfacePoint = point},
+          InputEvent{.kind = InputEventKind::PointerButtonRelease, .surfacePoint = point}});
+
+    EXPECT_TRUE(ringLines().empty());
+    EXPECT_EQ(press("Enter"), "docs");
+}
+
+// The text inside a field is the field's content: it has no paragraph to draw a ring in or to scroll to.
+TEST_F(LinkFocusTest, ALinkInsideAFieldIsNoTabStop) {
+    run("commitField()");
+
+    EXPECT_EQ(press("Tab"), "scroll 340");
+    EXPECT_EQ(press("Tab"), "");
+    EXPECT_EQ(press("Enter"), "");
 }
 
 } // namespace

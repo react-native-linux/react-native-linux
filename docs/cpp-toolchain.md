@@ -6062,8 +6062,11 @@ accent colour around that node's rounded border box. Two decisions are worth nam
 A link has no border box, so its paragraph is marked instead, together with the tags of the link and everything
 nested in it, and the painter strokes one ring per line from `textLineRects`. Those rings are the exception to the
 first rule: they stand 2 points clear of the glyphs on the left and right, and `primitiveDamageBounds` adds the same
-2 points. A link that `numberOfLines` cuts away entirely is still a Tab stop, with nothing to draw a ring around.
-Scroll-into-view uses the same rectangles, so a link far down a long paragraph is what is revealed, not the paragraph.
+2 points. Each line is cut to the paragraph first, so one that overflows it has no ring. A link that
+`numberOfLines` cuts away entirely is still a Tab stop, with nothing to draw a ring around. Scroll-into-view uses the
+same rectangles, so a link far down a long paragraph is what is revealed, not the paragraph. In an inverted list the
+target is measured unmirrored, so a focusable in a row taller than the viewport is scrolled to the wrong end of it
+(#1009).
 
 Damage is therefore the old node's frame plus the new one's, and the old one is damaged before the mark moves —
 a node whose only reason to be painted was the ring has no extent once the mark has left it. A focus that draws

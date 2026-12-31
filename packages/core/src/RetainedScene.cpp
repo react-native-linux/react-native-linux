@@ -1795,10 +1795,10 @@ void RetainedScene::setPlaceholderImageDecodeRequester(ImageDecodeRequester requ
     requestPlaceholderImageDecode_ = std::move(requester);
 }
 
-void RetainedScene::setFocus(facebook::react::Tag tag, bool isFocusVisible,
+bool RetainedScene::setFocus(facebook::react::Tag tag, bool isFocusVisible,
                              std::vector<facebook::react::Tag> focusedTextTags) {
     if (tag == focusedTag_ && isFocusVisible == isFocusVisible_ && focusedTextTags == focusedTextTags_) {
-        return;
+        return false;
     }
 
     // Only a ring that appears or disappears changes a pixel. The focused tag is tracked either way, because it
@@ -1814,6 +1814,8 @@ void RetainedScene::setFocus(facebook::react::Tag tag, bool isFocusVisible,
     if (isFocusVisible) {
         damageSubtree(tag);
     }
+
+    return true;
 }
 
 bool RetainedScene::setEditorState(facebook::react::Tag tag, const SceneEditorState& editorState) {

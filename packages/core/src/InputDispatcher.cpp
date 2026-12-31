@@ -1002,6 +1002,7 @@ void InputDispatcher::syncFocusables() {
         // click against a frame that is no longer mounted.
         if (std::shared_ptr<const facebook::react::ShadowNode> focused = newestFocusedNode(); focused != nullptr) {
             focusedNode_ = std::move(focused);
+            markFocus();
 
             return;
         }
@@ -1100,7 +1101,10 @@ void InputDispatcher::collectFocusables(const facebook::react::ShadowNode& shado
             focusableNodes_.push_back(child);
         }
 
-        collectFocusables(*child, isChildHidden, isChildOutsideOverlay);
+        // The text inside a field is its value, not links beside it.
+        const bool isField = std::dynamic_pointer_cast<const TextInputShadowNode>(child) != nullptr;
+
+        collectFocusables(*child, isChildHidden || isField, isChildOutsideOverlay);
     }
 }
 
