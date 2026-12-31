@@ -1186,7 +1186,7 @@ The Hermes tag is derived, never hardcoded: `hermes-v${HERMES_VERSION_NAME}`. `s
 upstream and must not be used. The Hermes CMake library target is `hermesvm`, not `libhermes`.
 
 Re-vendoring on a React Native bump: edit `tag` in `scripts/vendor.lock.json`, run `bun run --filter @react-native-linux/core vendor`,
-reconfigure. The script re-clones when the pin changes and is a no-op when it has not.
+reconfigure. The script re-clones when the pin or the patch changes and is a no-op otherwise.
 
 That reconfigure is also the bump gate for *Upstream animated tests* below: `UpstreamTestDriftOracleTest` (#230)
 fails the build if any of the 41 vendored `tests/` directories under `ReactCommon` and `ReactCxxPlatform` was

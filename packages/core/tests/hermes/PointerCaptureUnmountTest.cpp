@@ -26,13 +26,8 @@ constexpr facebook::react::Point kOffGrip{.x = 20, .y = 20};
 // JavaScript still holds its node, as a component's ref does; `rerenderGrip` replaces its node.
 constexpr char kCapture[] = R"JAVASCRIPT(
 const fabric = globalThis.nativeFabricUIManager;
-const turboModuleProxy = globalThis.__turboModuleProxy;
-const dom = typeof turboModuleProxy === 'function'
-  ? turboModuleProxy('NativeDOMCxx') : globalThis.nativeModuleProxy.NativeDOMCxx;
-const listeners = {
-  onPointerDown: true, onPointerMove: true, onPointerUp: true, onClick: true,
-  onGotPointerCapture: true, onLostPointerCapture: true,
-};
+const dom = globalThis.nativeModuleProxy.NativeDOMCxx;
+const listeners = { onPointerDown: true, onPointerMove: true, onPointerUp: true };
 const view = (tag, name, style) => {
   const handle = { name, stateNode: { node: null } };
   handle.stateNode.node = fabric.createNode(tag, 'View', 1, { position: 'absolute', ...style, ...listeners }, handle);
