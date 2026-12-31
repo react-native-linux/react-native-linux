@@ -185,14 +185,19 @@ ScrollAxisState aimAtSnapPoint(const ScrollAxisState& axis, bool isSettlingFromR
 }
 
 /**
- * One frame of the wheel. A notch moves the target of the ease that is running, or starts one from where the axis is
- * and at the speed it has, a fling's included. Snapping waits for the ease to end, so notches add up past the middle
- * of a page, and starts in that same frame, so both are one momentum bracket.
+ * One frame of the wheel. A notch moves the target of the ease that is running, or starts one from where the axis is.
+ * That ease takes over the speed of a fling in its direction and stops one that goes the other way. Snapping waits for
+ * the ease to end, so notches add up past the middle of a page, and starts in that same frame, so both are one momentum
+ * bracket.
  */
 void advanceWheelEase(ScrollTargetAxis& axis, double frameMilliseconds, double decelerationRate,
                       const ScrollAxisBounds& bounds, const ScrollSnapConfiguration& snapping) {
     if (axis.pendingNotches != 0.0) {
         const double from = axis.wheelEase.has_value() ? axis.wheelEase->target : axis.state.offset;
+
+        if (!axis.wheelEase.has_value() && axis.state.velocity * axis.pendingNotches < 0.0) {
+            axis.state.velocity = 0.0;
+        }
 
         axis.wheelEase = WheelEase{.target = from + axis.pendingNotches * kWheelNotchDistance};
     }

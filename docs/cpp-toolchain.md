@@ -5040,9 +5040,9 @@ target at rest. That is Chromium's behaviour; GTK 4 jumps.
 - Another notch moves the target by 40 points, keeps the velocity and takes 200 ms again, so *n* notches travel
   *n* × 40 points and one down and one up end where they began. The ease is shorter when the content already moves
   too fast to stop at the target without overshooting it.
-- A finger takes over at once, a `scrollTo` replaces the ease, and a notch ends a fling 40 points further on. A
-  `maintainVisibleContentPosition` correction moves the target with the content, and every frame clamps it to the
-  content that is mounted.
+- A finger takes over at once, a `scrollTo` replaces the ease, and a notch ends a fling 40 points further on, or
+  stops it and goes 40 points back. A `maintainVisibleContentPosition` correction moves the target with the content,
+  and every frame clamps it to the content that is mounted.
 - Snapping waits for the ease to end, so notches add up past the middle of a page. It starts in that same frame, so
   the ease and the snap are one momentum bracket.
 

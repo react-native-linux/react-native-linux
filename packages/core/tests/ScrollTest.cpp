@@ -2201,18 +2201,36 @@ TEST_F(ScrollWheelTest, ANotchDuringAFlingEndsItFortyPointsOn) {
     EXPECT_FALSE(controller.isScrollActive());
 }
 
-TEST_F(ScrollWheelTest, ANotchAgainstAFlingAtTheStartStaysInsideTheContent) {
+TEST_F(ScrollWheelTest, ANotchAgainstAFlingStopsItAtOnce) {
     ScrollController controller = makeControllerOnTallList();
 
-    turnAndAdvance(controller, 2, kEaseFrames);
-    controller.dispatch({drag(-70), scrollStop()});
-    advanceFrames(controller, 1);
+    // 6 points per millisecond.
+    controller.dispatch({drag(50), scrollStop()});
+    advanceFrames(controller, 2);
+
+    const double before = offset();
+
+    controller.dispatch({wheel(-1)});
+
+    const std::vector<double> offsets = advanceFrames(controller, kEaseFrames);
+
+    EXPECT_LT(offsets.front(), before);
+    EXPECT_LE(stepRange(offsets).second, 0);
+    EXPECT_FLOAT_EQ(offset(), before - kWheelNotchDistance);
+    EXPECT_FALSE(controller.isScrollActive());
+}
+
+TEST_F(ScrollWheelTest, ANotchBackDuringAFastEaseStaysInsideTheContent) {
+    ScrollController controller = makeControllerOnTallList();
+
+    turnAndAdvance(controller, 10, kEaseFrames);
+    turnAndAdvance(controller, -10, 20);
     controller.dispatch({wheel(1)});
 
     const std::vector<double> offsets = advanceFrames(controller, kEaseFrames);
 
     EXPECT_EQ(*std::min_element(offsets.begin(), offsets.end()), 0);
-    EXPECT_FLOAT_EQ(offset(), 10 + kWheelNotchDistance);
+    EXPECT_FLOAT_EQ(offset(), kWheelNotchDistance);
 }
 
 TEST_F(ScrollWheelTest, NotchesPastTheEndDoNotDelayTheWayBack) {
