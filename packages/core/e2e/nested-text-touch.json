@@ -17,6 +17,5 @@
     "nested-text-press: press outer",
     "nested-text-press: press image",
     "nested-text-press: press neighbour"
-  ],
-  "reject": ["nested-text-press: press restyled"]
+  ]
 }

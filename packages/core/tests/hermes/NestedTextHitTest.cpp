@@ -178,6 +178,18 @@ TEST(NestedTextHitTest, AChangedParagraphIsNotAnsweredFromTheLastOne) {
     EXPECT_EQ(tagAt(text, (2 * widthOf("Go on")) - 5, 10), 0);
     text = textOf({{kParagraphTag, "Go "}, {kLinkTag, "on"}}, 300, scaled);
     EXPECT_EQ(tagAt(text, (2 * widthOf("Go on")) - 5, 10), kLinkTag);
+
+    facebook::react::TextAttributes branded;
+
+    branded.fontFamily = "Brand";
+    text = textOf({{kParagraphTag, "documentation "}, {kLinkTag, "link"}}, 300, branded);
+
+    const float linkStart = widthOf("documentation link") - widthOf("link");
+
+    EXPECT_EQ(tagAt(text, linkStart + 1, 10), kLinkTag);
+    ASSERT_TRUE(registerApplicationFont("Brand", {RNL_VENDORED_FONT_DIR "/NotoSans-Bold.ttf"}));
+    EXPECT_EQ(tagAt(text, linkStart + 1, 10), kParagraphTag);
+    registerApplicationFonts("");
 }
 
 // A string freed by an unmount can have its address reused by the next one, which must not be taken for it.

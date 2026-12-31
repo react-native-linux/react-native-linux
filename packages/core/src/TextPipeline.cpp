@@ -896,8 +896,8 @@ std::vector<TextRect> textRects(const SceneTextContent& text) {
         const size_t endUtf16 = beginUtf16 + utf16LengthOfUtf8(drawn, drawn.size());
 
         if (!fragment.isAttachment()) {
-            for (const facebook::react::Rect& rect : toRects(rangeBoxes(*paragraph, beginUtf16, endUtf16))) {
-                rects.push_back({.tag = fragment.parentShadowView.tag, .rect = rect});
+            for (const auto& box : rangeBoxes(*paragraph, beginUtf16, endUtf16)) {
+                rects.push_back({.tag = fragment.parentShadowView.tag, .rect = toRect(box.rect)});
             }
         }
 

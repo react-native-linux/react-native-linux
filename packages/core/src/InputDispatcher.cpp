@@ -217,8 +217,7 @@ nestedTextAtPoint(const std::shared_ptr<const facebook::react::ShadowNode>& pain
 
     if (hit.text.has_value() && std::ranges::any_of(hit.text->attributedString->getFragments(), isNested)) {
         const facebook::react::Point point = hit.frameOrigin + pointerOffsetWithinTarget(transform, surfacePoint);
-        const facebook::react::Tag tag = textTagAtPoint(hit.text.value(), point);
-        const auto nested = tag == 0 ? nullptr : shadowNodeWithTag(painted, tag);
+        const auto nested = shadowNodeWithTag(painted, textTagAtPoint(hit.text.value(), point));
 
         if (nested != nullptr) {
             return nested;
