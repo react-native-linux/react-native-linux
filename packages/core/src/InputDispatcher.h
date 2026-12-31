@@ -181,6 +181,8 @@ private:
     void applyFocusTransition(const FocusTransition& transition, bool preventScroll = false);
     void updateTextInput();
     void scrollFocusedNodeIntoView() const;
+    void markFocus() const;
+    std::shared_ptr<const facebook::react::ShadowNode> paragraphOfFocusedLink() const;
     void scrollByKey(const InputEvent& event) const;
     std::shared_ptr<const facebook::react::ScrollViewShadowNode> keyboardScrollTarget() const;
     std::shared_ptr<const facebook::react::ShadowNode> focusableNode(facebook::react::Tag tag) const;

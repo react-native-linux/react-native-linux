@@ -71,6 +71,17 @@ TEST(LinuxMountingManagerPendingDamageTest, AFocusChangeSetsIt) {
     EXPECT_TRUE(mountingManager.hasPendingDamage());
 }
 
+// Every commit marks the focused node again, which must not cost a frame of its own.
+TEST(LinuxMountingManagerPendingDamageTest, AnUnchangedFocusLeavesItClear) {
+    LinuxMountingManager mountingManager;
+
+    mountingManager.setFocus(kTag, true, {kTag});
+    mountingManager.takeFrame();
+    mountingManager.setFocus(kTag, true, {kTag});
+
+    EXPECT_FALSE(mountingManager.hasPendingDamage());
+}
+
 TEST(LinuxMountingManagerPendingDamageTest, AnEditorStateThatMovedSetsIt) {
     LinuxMountingManager mountingManager;
 

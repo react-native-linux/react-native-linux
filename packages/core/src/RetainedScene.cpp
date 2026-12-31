@@ -1254,7 +1254,13 @@ facebook::react::Rect mappedBounds(const facebook::react::Rect& frame, const Sce
  * frame, so the frame is the whole extent.
  */
 facebook::react::Rect primitiveDamageBounds(const ScenePrimitive& primitive) {
-    facebook::react::Rect bounds = mappedBounds(shadowExtent(primitive.frame, primitive.shadows), primitive.matrix);
+    facebook::react::Rect extent = shadowExtent(primitive.frame, primitive.shadows);
+
+    if (!primitive.focusedTextTags.empty()) {
+        extent = outsetBy(extent, facebook::react::EdgeInsets{.left = kFocusRingWidth, .right = kFocusRingWidth});
+    }
+
+    facebook::react::Rect bounds = mappedBounds(extent, primitive.matrix);
 
     for (const SceneClip& clip : primitive.clips) {
         bounds = facebook::react::Rect::intersect(bounds, mappedBounds(clip.frame, clip.matrix));
@@ -1789,9 +1795,10 @@ void RetainedScene::setPlaceholderImageDecodeRequester(ImageDecodeRequester requ
     requestPlaceholderImageDecode_ = std::move(requester);
 }
 
-void RetainedScene::setFocus(facebook::react::Tag tag, bool isFocusVisible) {
-    if (tag == focusedTag_ && isFocusVisible == isFocusVisible_) {
-        return;
+bool RetainedScene::setFocus(facebook::react::Tag tag, bool isFocusVisible,
+                             std::vector<facebook::react::Tag> focusedTextTags) {
+    if (tag == focusedTag_ && isFocusVisible == isFocusVisible_ && focusedTextTags == focusedTextTags_) {
+        return false;
     }
 
     // Only a ring that appears or disappears changes a pixel. The focused tag is tracked either way, because it
@@ -1801,11 +1808,14 @@ void RetainedScene::setFocus(facebook::react::Tag tag, bool isFocusVisible) {
     }
 
     focusedTag_ = tag;
+    focusedTextTags_ = std::move(focusedTextTags);
     isFocusVisible_ = isFocusVisible;
 
     if (isFocusVisible) {
         damageSubtree(tag);
     }
+
+    return true;
 }
 
 bool RetainedScene::setEditorState(facebook::react::Tag tag, const SceneEditorState& editorState) {
@@ -2069,6 +2079,8 @@ void RetainedScene::appendPrimitives(SceneSnapshot& primitives, facebook::react:
     SceneVisit visit = visitNode(node, state, isOpacityLayer);
 
     visit.primitive.focusRing = isFocusVisible_ && tag == focusedTag_;
+    visit.primitive.focusedTextTags =
+        visit.primitive.focusRing ? focusedTextTags_ : std::vector<facebook::react::Tag>{};
 
     if (visit.primitive.editor.has_value()) {
         const auto editorState = editorStates_.find(tag);

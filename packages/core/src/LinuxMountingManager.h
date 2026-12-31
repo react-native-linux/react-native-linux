@@ -186,7 +186,8 @@ public:
      * Marks the focused node and whether it draws the focus ring. Called from the frame thread by the input
      * dispatcher, which is the other thing besides a mutation that changes what the next frame paints.
      */
-    void setFocus(facebook::react::Tag tag, bool isFocusVisible);
+    void setFocus(facebook::react::Tag tag, bool isFocusVisible,
+                  std::vector<facebook::react::Tag> focusedTextTags = {});
 
     /**
      * Publishes a `<TextInput>`'s caret, selection and composing run. Called from the frame thread by the text

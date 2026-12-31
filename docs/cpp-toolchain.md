@@ -5984,7 +5984,7 @@ wl_keyboard ─▶ WaylandSeat ─▶ InputQueue ─┐                         
                        InputDispatcher ◀──┘
                              │ syncFocusables, once per commit
                              ▼
-                        FocusModel ─┬─▶ ViewEventEmitter::onFocus / onBlur ─▶ EventQueue
+                        FocusModel ─┬─▶ EventEmitter::dispatchEvent focus / blur ─▶ EventQueue
                                     ├─▶ EventEmitter::dispatchEvent keyDown / keyUp
                                     ├─▶ TouchEventEmitter::onClick             (Enter, Space)
                                     ├─▶ LinuxMountingManager::setFocus         (the ring, and its damage)
@@ -6002,6 +6002,11 @@ a workaround dressed up: `Pressable` already sets `accessible` on every control 
 draws the same equivalence between the interactive-and-exposed set and the tab order, and
 react-native-macos#1655 is the bug filed when disabled controls stayed focusable. A `display: none` node is
 skipped as well, because Yoga has already decided it is not on screen.
+
+A link inside text is the one focusable that has no `accessible`: a `<Text>` nested in another one carries
+`TextProps`, and React Native's `Text.js` sends `isPressable` with them while the text has a press handler and is
+not disabled. That is the signal (#266). An outer `<Text onPress>` is a `<Paragraph>` and stays as React Native has
+it: focusable only when it is `accessible`.
 
 The set is read from the **committed shadow tree**, not from the retained scene. Both carry the tree and both
 carry mount order, but only the shadow tree carries the event emitters `onFocus` and `onBlur` go through, so
@@ -6045,6 +6050,15 @@ accent colour around that node's rounded border box. Two decisions are worth nam
 - A node that paints nothing else is **still painted for its ring**. A `<Pressable>` with no background is the
   common case, and a ring that only appeared on nodes the scene already had a reason to paint would be missing on
   exactly the controls that need it.
+
+A link has no border box, so its paragraph is marked instead, together with the tags of the link and everything
+nested in it, and the painter strokes one ring per line from `textLineRects`. Those rings are the exception to the
+first rule: they stand 2 points clear of the glyphs on the left and right, and `primitiveDamageBounds` adds the same
+2 points. Each line is cut to the paragraph first, so one that overflows it has no ring. A link that
+`numberOfLines` cuts away entirely is still a Tab stop, with nothing to draw a ring around. Scroll-into-view uses the
+same rectangles, so a link far down a long paragraph is what is revealed, not the paragraph. In an inverted list the
+target is measured unmirrored, so a focusable in a row taller than the viewport is scrolled to the wrong end of it
+(#1009).
 
 Damage is therefore the old node's frame plus the new one's, and the old one is damaged before the mark moves —
 a node whose only reason to be painted was the ring has no extent once the mark has left it. A focus that draws
@@ -6105,7 +6119,7 @@ The golden pair is `packages/core/goldens/focus.png` — the ring, after Tab —
 `packages/core/goldens/focus-click.png` — the same first box, focused by a click at its centre instead, with no
 ring at all. `hello_react --focus-click <bundle> <output.png> <x> <y>` is the second half of the rig
 `--focus-tab` is the first half of; both run `packages/core/test-bundles/focus.js` and both are registered in
-`goldens/fixtures.ts`.
+`goldens/fixtures.ts`. `packages/core/goldens/focus-link.png` is the ring around a link that wraps.
 
 `packages/core/goldens/focus-command.png` is the scroll-into-view regression proof: `hello_react
 --focus-command-golden <bundle> <output.png> <tag>` runs `packages/core/test-bundles/focus-scroll-list.js`, then
@@ -7004,7 +7018,7 @@ Through upstream's `TextInputEventEmitter`, so the payloads are the ones `TextIn
 `change` is emitted before `selectionChange` — a selection that arrived first would describe a string React has
 not been told about yet.
 
-`focus` and `blur` are the focus model's, dispatched by `InputDispatcher` through `ViewEventEmitter` as they are
+`focus` and `blur` are the focus model's, dispatched by `InputDispatcher` through `EventEmitter` as they are
 for every other focusable node. They carry no text or selection, which is a divergence from iOS and is listed as
 a deferral below rather than fixed by emitting a second event with the same name.
 
@@ -7191,7 +7205,7 @@ what is left in them needs a `UIManager` and a committed tree, and `--type` is t
 - **Selection handles and the context menu.** Both are touch and mouse affordances with their own hit testing;
   neither is on the M1 path and the Prime Directive says the second consumer has to exist first.
 - **Text shadows on a field.** The same deferral *Text* already records for `<Text>`.
-- **`onFocus` and `onBlur` payloads.** They arrive through `ViewEventEmitter` with no text or selection in them,
+- **`onFocus` and `onBlur` payloads.** They arrive through `EventEmitter` with no text or selection in them,
   because emitting a second event of the same name from `TextInputEventEmitter` would double them.
 - **`selectTextOnFocus`, `autoFocus` and programmatic `focus()`/`blur()`/`clear()`.** The first two are parsed
   and not acted on, and the third arrives as a Fabric command through `IMountingManager::dispatchCommand`, which

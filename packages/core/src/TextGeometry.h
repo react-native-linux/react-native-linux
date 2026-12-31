@@ -96,6 +96,13 @@ bool clipsToFrame(const facebook::react::ParagraphAttributes& paragraphAttribute
 facebook::react::Tag textTagAtPoint(const SceneTextContent& text, facebook::react::Point point);
 
 /**
+ * Where the text and the inline views of `tags` are drawn, one rectangle per line, in the coordinates of `text.frame`.
+ * The threading contract is `textTagAtPoint`'s.
+ */
+std::vector<facebook::react::Rect> textLineRects(const SceneTextContent& text,
+                                                 const std::vector<facebook::react::Tag>& tags);
+
+/**
  * One laid-out paragraph reduced to the numbers a layout consumer can be wrong about: how many lines it broke
  * into, how tall each of them is, how wide the longest one is, and how tall the whole is.
  *

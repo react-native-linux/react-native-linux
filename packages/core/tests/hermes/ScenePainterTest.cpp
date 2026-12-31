@@ -47,6 +47,35 @@ std::optional<SkIPoint> redInk(const SkPixmap& pixels) {
     return std::nullopt;
 }
 
+// The scene damages a focused link's paragraph and the ring's width beside it, so no ring may be drawn below that.
+TEST(ScenePainterTest, TheRingOfALinkStaysInsideWhatItsParagraphDamages) {
+    const sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(120, 120));
+    ASSERT_NE(surface, nullptr);
+    SceneSnapshot scene(1);
+    ScenePrimitive& primitive = scene.front();
+    primitive.frame = {{10, 10}, {70, 40}};
+    primitive.focusRing = true;
+    primitive.focusedTextTags = {0};
+    SceneTextContent& text = primitive.text.emplace();
+    text.frame = primitive.frame;
+
+    facebook::react::AttributedString attributedString = *coloredText(SK_ColorRED);
+    attributedString.getFragments().front().string = "Color Color Color";
+    text.attributedString = std::make_shared<const facebook::react::AttributedString>(std::move(attributedString));
+    ASSERT_EQ(textLineRects(text, primitive.focusedTextTags).size(), 3U);
+
+    paintScene(*surface->getCanvas(), scene, {});
+
+    // The column left of the paragraph holds nothing but the rings' left edges.
+    SkPixmap pixels;
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    EXPECT_NE(pixels.getColor(8, 20), kSceneBackgroundColor);
+
+    for (int y = 50; y < pixels.height(); ++y) {
+        EXPECT_EQ(pixels.getColor(8, y), kSceneBackgroundColor) << y;
+    }
+}
+
 TEST(ScenePainterTest, ReusesMovingParagraphAndInvalidatesWhenLayoutInputsChange) {
     const sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(224, 80));
     ASSERT_NE(surface, nullptr);

@@ -170,6 +170,13 @@ const fixtures: readonly GoldenFixture[] = [
     renderArguments: ["100", "120"],
     renderFlag: "--focus-click",
   },
+  // Issue #266: the second Tab reaches a link that wraps, and each of its two lines gets a ring.
+  {
+    bundleFileName: "focus-link.js",
+    goldenFileName: "focus-link.png",
+    renderArguments: ["2"],
+    renderFlag: "--focus-tab",
+  },
   // Issue #248's scroll-into-view regression proof: a programmatic focus() reveals an offscreen ScrollView child.
   // Tag 14 is row4, the fifth and last row focus-scroll-list.js stacks below the viewport at rest.
   {

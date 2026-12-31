@@ -19,10 +19,12 @@
 #include <react/renderer/components/modal/ModalHostViewShadowNode.h>
 #include <react/renderer/components/scrollview/ScrollViewShadowNode.h>
 #include <react/renderer/components/scrollview/ScrollViewState.h>
+#include <react/renderer/components/text/ParagraphShadowNode.h>
+#include <react/renderer/components/text/TextProps.h>
 #include <react/renderer/components/view/TouchEvent.h>
 #include <react/renderer/components/view/TouchEventEmitter.h>
-#include <react/renderer/components/view/ViewEventEmitter.h>
 #include <react/renderer/components/view/ViewProps.h>
+#include <react/renderer/components/view/accessibilityPropsConversions.h>
 #include <react/renderer/core/LayoutMetrics.h>
 #include <react/renderer/core/LayoutPrimitives.h>
 #include <react/renderer/core/LayoutableShadowNode.h>
@@ -182,14 +184,20 @@ bool isDisplayNone(const facebook::react::ShadowNode& shadowNode) {
     return layoutable != nullptr && layoutable->getLayoutMetrics().displayType == facebook::react::DisplayType::None;
 }
 
+/** The props of a `<Text>` inside another one, or null: the outer one is a `<Paragraph>`, which has `ViewProps`. */
+std::shared_ptr<const facebook::react::TextProps> nestedTextProps(const facebook::react::ShadowNode& shadowNode) {
+    return std::dynamic_pointer_cast<const facebook::react::TextProps>(shadowNode.getProps());
+}
+
 /**
  * Whether a node can hold focus.
  *
  * The `cxx` platform has no `focusable` prop — Android and tvOS add one on their own `HostPlatformViewProps` and
  * the shared `BaseViewProps` has none — so the signal is `accessible`, which is the prop `Pressable` already sets
  * on every control it renders and the one an out-of-tree platform can read without forking a vendored header.
- * `accessibilityState.disabled` removes it again, which is react-native-macos#1655. A `display: none` subtree is
- * `isDisplayNone`'s, because the rule is about ancestors and this function sees one node.
+ * `accessibilityState.disabled` removes it again, which is react-native-macos#1655. A nested `<Text>` has no such prop
+ * and is focusable when it is pressable, which `Text.js` says only while it is not disabled (#266). A `display: none`
+ * subtree is `isDisplayNone`'s, because the rule is about ancestors and this function sees one node.
  */
 bool isFocusableNode(const facebook::react::ShadowNode& shadowNode) {
     // A `<Switch>` is focusable because it is a control, not because the app remembered to say so: `Switch.js`
@@ -201,6 +209,10 @@ bool isFocusableNode(const facebook::react::ShadowNode& shadowNode) {
 
     if (switchProps != nullptr) {
         return !switchProps->disabled;
+    }
+
+    if (const auto textProps = nestedTextProps(shadowNode); textProps != nullptr) {
+        return textProps->textAttributes.isPressable.value_or(false);
     }
 
     const std::shared_ptr<const facebook::react::ViewProps> viewProps =
@@ -264,15 +276,60 @@ nestedTextAtPoint(const std::shared_ptr<const facebook::react::ShadowNode>& pain
  * `accessibilityRole="link"` reach `isActivationKey` the same way (#320) — `AccessibilityProps`' constructor
  * only ever populates the `accessibilityRole` string from the literal `accessibilityRole` raw prop (#259), so
  * `role` alone would otherwise reach here as the empty string `isActivationKey` treats as a button. Only
- * `ViewProps` carries either prop, so a node whose props are not a `ViewProps` — none of `isFocusableNode`'s
- * candidates are anything else — activates on both keys too.
+ * `ViewProps` and a nested `<Text>` carry either prop, so any other node activates on both keys too.
  */
 std::string accessibilityRoleOf(const facebook::react::ShadowNode& shadowNode) {
+    if (const auto textProps = nestedTextProps(shadowNode); textProps != nullptr) {
+        const facebook::react::TextAttributes& attributes = textProps->textAttributes;
+
+        return effectiveAccessibilityRole(
+            attributes.accessibilityRole.has_value() ? toString(attributes.accessibilityRole.value()) : std::string{},
+            attributes.role.value_or(facebook::react::Role::None));
+    }
+
     const std::shared_ptr<const facebook::react::ViewProps> viewProps =
         std::dynamic_pointer_cast<const facebook::react::ViewProps>(shadowNode.getProps());
 
     return viewProps == nullptr ? std::string{}
                                 : effectiveAccessibilityRole(viewProps->accessibilityRole, viewProps->role);
+}
+
+std::vector<facebook::react::Tag> tagsOfSubtree(const facebook::react::ShadowNode& shadowNode) {
+    std::vector<facebook::react::Tag> tags{shadowNode.getTag()};
+
+    for (const std::shared_ptr<const facebook::react::ShadowNode>& child : shadowNode.getChildren()) {
+        const std::vector<facebook::react::Tag> childTags = tagsOfSubtree(*child);
+
+        tags.insert(tags.end(), childTags.begin(), childTags.end());
+    }
+
+    return tags;
+}
+
+/** The box around a link's lines, given its paragraph's frame, or that frame when the link has no lines to show. */
+facebook::react::Rect linkFrame([[maybe_unused]] const facebook::react::ShadowNode& paragraph,
+                                [[maybe_unused]] const facebook::react::ShadowNode& link,
+                                const facebook::react::LayoutMetrics& paragraphMetrics) {
+#ifdef RNL_ENABLE_TEXT_GEOMETRY
+    const auto& state = dynamic_cast<const facebook::react::ParagraphShadowNode&>(paragraph).getStateData();
+    const std::vector<facebook::react::Rect> lines = textLineRects(
+        {.attributedString = std::make_shared<const facebook::react::AttributedString>(state.attributedString),
+         .paragraphAttributes = state.paragraphAttributes,
+         .frame = insetBy(paragraphMetrics.frame, paragraphMetrics.contentInsets)},
+        tagsOfSubtree(link));
+
+    if (!lines.empty()) {
+        facebook::react::Rect frame = lines.front();
+
+        for (const facebook::react::Rect& line : lines) {
+            frame.unionInPlace(line);
+        }
+
+        return frame;
+    }
+#endif
+
+    return paragraphMetrics.frame;
 }
 
 /**
@@ -825,8 +882,11 @@ void InputDispatcher::emitActivation(const InputEvent& event) const {
         return;
     }
 
-    emitter->dispatchEvent("click", makeActivationPayload(event, absoluteOrigin(*focusedNode_)),
-                           facebook::react::RawEvent::Category::Discrete);
+    const std::shared_ptr<const facebook::react::ShadowNode> paragraph = paragraphOfFocusedLink();
+
+    emitter->dispatchEvent(
+        "click", makeActivationPayload(event, absoluteOrigin(paragraph == nullptr ? *focusedNode_ : *paragraph)),
+        facebook::react::RawEvent::Category::Discrete);
 
     // The same click a press produces, and therefore the same toggle: Space and Enter on a focused switch go
     // through one emission rather than through a keyboard path of their own.
@@ -862,21 +922,13 @@ void InputDispatcher::emitSwitchChange(const facebook::react::ShadowNode& shadow
         facebook::react::SwitchEventEmitter::OnChange{.value = !switchProps->value, .target = shadowNode.getTag()});
 }
 
+/** `ViewEventEmitter::onFocus` and `onBlur`, sent through the base class because a link's emitter is no view's. */
 void InputDispatcher::emitFocusEvent(const facebook::react::ShadowNode& shadowNode, bool isFocused) const {
-    const std::shared_ptr<const facebook::react::ViewEventEmitter> emitter =
-        std::dynamic_pointer_cast<const facebook::react::ViewEventEmitter>(shadowNode.getEventEmitter());
+    const facebook::react::SharedEventEmitter& emitter = shadowNode.getEventEmitter();
 
-    if (emitter == nullptr) {
-        return;
+    if (emitter != nullptr) {
+        emitter->dispatchEvent(isFocused ? "focus" : "blur");
     }
-
-    if (isFocused) {
-        emitter->onFocus();
-
-        return;
-    }
-
-    emitter->onBlur();
 }
 
 void InputDispatcher::syncFocusables() {
@@ -941,6 +993,7 @@ void InputDispatcher::syncFocusables() {
         // click against a frame that is no longer mounted.
         if (std::shared_ptr<const facebook::react::ShadowNode> focused = newestFocusedNode(); focused != nullptr) {
             focusedNode_ = std::move(focused);
+            markFocus();
 
             return;
         }
@@ -1025,6 +1078,7 @@ void InputDispatcher::refreshFocusables() {
 
     if (focusModel_.focusedTag() != kNoTag) {
         focusedNode_ = focusableNode(focusModel_.focusedTag());
+        markFocus();
     }
 }
 
@@ -1038,7 +1092,10 @@ void InputDispatcher::collectFocusables(const facebook::react::ShadowNode& shado
             focusableNodes_.push_back(child);
         }
 
-        collectFocusables(*child, isChildHidden, isChildOutsideOverlay);
+        // The text inside a field is its value, not links beside it.
+        const bool isField = std::dynamic_pointer_cast<const TextInputShadowNode>(child) != nullptr;
+
+        collectFocusables(*child, isChildHidden || isField, isChildOutsideOverlay);
     }
 }
 
@@ -1068,13 +1125,38 @@ void InputDispatcher::applyFocusTransition(const FocusTransition& transition, bo
         emitFocusEvent(*focusedNode_, true);
     }
 
-    mountingManager_->setFocus(focusModel_.focusedTag(), focusModel_.isFocusVisible());
+    markFocus();
     textInputController_.setFocusedNode(focusedNode_);
     updateTextInput();
 
     if (transition.focusedTag != kNoTag && !preventScroll) {
         scrollFocusedNodeIntoView();
     }
+}
+
+/** The paragraph a focused link is part of, or null when the focused node is no nested `<Text>`. */
+std::shared_ptr<const facebook::react::ShadowNode> InputDispatcher::paragraphOfFocusedLink() const {
+    if (focusedNode_ == nullptr || syncedRoot_ == nullptr || nestedTextProps(*focusedNode_) == nullptr) {
+        return nullptr;
+    }
+
+    return deepestAncestorMatching(
+        *focusedNode_, *syncedRoot_, [](const std::shared_ptr<const facebook::react::ShadowNode>& child) {
+            return std::dynamic_pointer_cast<const facebook::react::ParagraphShadowNode>(child) != nullptr;
+        });
+}
+
+/** Marks the focused node in the scene, where a link is not a node: its paragraph is marked, with the link's parts. */
+void InputDispatcher::markFocus() const {
+    const std::shared_ptr<const facebook::react::ShadowNode> paragraph = paragraphOfFocusedLink();
+
+    if (paragraph == nullptr) {
+        mountingManager_->setFocus(focusModel_.focusedTag(), focusModel_.isFocusVisible());
+
+        return;
+    }
+
+    mountingManager_->setFocus(paragraph->getTag(), focusModel_.isFocusVisible(), tagsOfSubtree(*focusedNode_));
 }
 
 /**
@@ -1111,8 +1193,11 @@ void InputDispatcher::scrollFocusedNodeIntoView() const {
 
     const facebook::react::Size viewportSize = scrollView->getLayoutMetrics().frame.size;
     const facebook::react::Point contentOffset = scrollView->getStateData().contentOffset;
+    const std::shared_ptr<const facebook::react::ShadowNode> paragraph = paragraphOfFocusedLink();
+    const facebook::react::LayoutMetrics targetMetrics = uiManager_->getRelativeLayoutMetrics(
+        paragraph == nullptr ? *focusedNode_ : *paragraph, scrollView.get(), {.includeTransform = false});
     const facebook::react::Rect targetFrame =
-        uiManager_->getRelativeLayoutMetrics(*focusedNode_, scrollView.get(), {.includeTransform = false}).frame;
+        paragraph == nullptr ? targetMetrics.frame : linkFrame(*paragraph, *focusedNode_, targetMetrics);
 
     const std::optional<double> nextX =
         computeScrollIntoViewOffset(contentOffset.x, viewportSize.width, targetFrame.origin.x, targetFrame.size.width);

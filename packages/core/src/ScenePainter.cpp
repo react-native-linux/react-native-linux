@@ -745,7 +745,18 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, Paragraph
     }
 
     // Last, so the ring is never covered by the node's own content.
-    if (primitive.focusRing) {
+    if (primitive.text.has_value() && !primitive.focusedTextTags.empty()) {
+        // Text can overflow its paragraph, and `primitiveDamageBounds` reports the paragraph.
+        for (const facebook::react::Rect& line : textLineRects(primitive.text.value(), primitive.focusedTextTags)) {
+            const facebook::react::Rect visible = facebook::react::Rect::intersect(line, primitive.frame);
+
+            if (visible.size.height > 0) {
+                paintFocusRing(canvas,
+                               {.bounds = outsetBy(visible, facebook::react::EdgeInsets{.left = kFocusRingWidth,
+                                                                                        .right = kFocusRingWidth})});
+            }
+        }
+    } else if (primitive.focusRing) {
         paintFocusRing(canvas, borderBox);
     }
 }
