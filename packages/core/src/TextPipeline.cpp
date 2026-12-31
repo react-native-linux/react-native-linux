@@ -828,6 +828,12 @@ facebook::react::AttributedString ellipsizedAttributedString(const facebook::rea
     return truncated;
 }
 
+struct LaidOutParagraph {
+    std::unique_ptr<skia::textlayout::Paragraph> paragraph;
+    /** The string that was laid out instead of the authored one, when the search had to cut it. */
+    std::optional<facebook::react::AttributedString> ellipsized;
+};
+
 /**
  * `head` and `middle` are a search rather than a setting: SkParagraph only ever truncates at the tail, so the
  * text that survives is found by asking the same shaper, at the same width, how many leading — or leading and
@@ -838,18 +844,19 @@ facebook::react::AttributedString ellipsizedAttributedString(const facebook::rea
  * `isEditorField` is the caller saying which of the two public entry points below it is: a `<Paragraph>`, whose
  * string nothing else addresses by offset, or a `<TextInput>`, whose every offset addresses this same string.
  */
-std::optional<facebook::react::AttributedString>
-searchedEllipsis(skia::textlayout::Paragraph& whole, const facebook::react::AttributedString& attributedString,
-                 const facebook::react::ParagraphAttributes& paragraphAttributes, float maximumWidth,
-                 bool isEditorField) {
+LaidOutParagraph layoutParagraphForField(const facebook::react::AttributedString& attributedString,
+                                         const facebook::react::ParagraphAttributes& paragraphAttributes,
+                                         float maximumWidth, bool isEditorField) {
     const std::optional<EllipsizeSide> side =
         searchedEllipsizeSide(EllipsizeCandidate{.ellipsizeMode = paragraphAttributes.ellipsizeMode,
                                                  .maximumNumberOfLines = paragraphAttributes.maximumNumberOfLines,
                                                  .hasInlineAttachment = hasInlineAttachment(attributedString),
                                                  .isEditorField = isEditorField});
+    std::unique_ptr<skia::textlayout::Paragraph> paragraph =
+        buildAndLayoutParagraph(attributedString, paragraphAttributes, maximumWidth);
 
-    if (!side.has_value() || !whole.didExceedMaxLines()) {
-        return std::nullopt;
+    if (!side.has_value() || !paragraph->didExceedMaxLines()) {
+        return {.paragraph = std::move(paragraph), .ellipsized = std::nullopt};
     }
 
     const std::vector<std::string> transformedTexts = transformedFragmentTexts(attributedString);
@@ -865,21 +872,10 @@ searchedEllipsis(skia::textlayout::Paragraph& whole, const facebook::react::Attr
                                             paragraphAttributes, maximumWidth)
                         ->didExceedMaxLines();
         });
+    facebook::react::AttributedString ellipsized = ellipsizedAttributedString(attributedString, transformedTexts, plan);
 
-    return ellipsizedAttributedString(attributedString, transformedTexts, plan);
-}
-
-std::unique_ptr<skia::textlayout::Paragraph>
-layoutParagraphForField(const facebook::react::AttributedString& attributedString,
-                        const facebook::react::ParagraphAttributes& paragraphAttributes, float maximumWidth,
-                        bool isEditorField) {
-    std::unique_ptr<skia::textlayout::Paragraph> paragraph =
-        buildAndLayoutParagraph(attributedString, paragraphAttributes, maximumWidth);
-    const std::optional<facebook::react::AttributedString> ellipsized =
-        searchedEllipsis(*paragraph, attributedString, paragraphAttributes, maximumWidth, isEditorField);
-
-    return ellipsized.has_value() ? buildAndLayoutParagraph(*ellipsized, paragraphAttributes, maximumWidth)
-                                  : std::move(paragraph);
+    return {.paragraph = buildAndLayoutParagraph(ellipsized, paragraphAttributes, maximumWidth),
+            .ellipsized = std::move(ellipsized)};
 }
 
 struct TextRect {
@@ -889,16 +885,8 @@ struct TextRect {
 
 /** Where each `<Text>` of the paragraph is drawn, one rectangle per line and direction run. */
 std::vector<TextRect> textRects(const SceneTextContent& text) {
-    const auto width = static_cast<float>(text.frame.size.width);
-    std::unique_ptr<skia::textlayout::Paragraph> paragraph =
-        buildAndLayoutParagraph(*text.attributedString, text.paragraphAttributes, width);
-    const std::optional<facebook::react::AttributedString> ellipsized =
-        searchedEllipsis(*paragraph, *text.attributedString, text.paragraphAttributes, width, false);
-
-    if (ellipsized.has_value()) {
-        paragraph = buildAndLayoutParagraph(*ellipsized, text.paragraphAttributes, width);
-    }
-
+    const auto [paragraph, ellipsized] = layoutParagraphForField(*text.attributedString, text.paragraphAttributes,
+                                                                 static_cast<float>(text.frame.size.width), false);
     const auto& drawnString = ellipsized.has_value() ? *ellipsized : *text.attributedString;
     std::vector<TextRect> rects;
     size_t beginUtf16 = 0;
@@ -959,7 +947,7 @@ layoutParagraph(const facebook::react::AttributedString& attributedString,
                 const facebook::react::ParagraphAttributes& paragraphAttributes, float maximumWidth) {
     paragraphLayoutCounter.fetch_add(1, std::memory_order_relaxed);
 
-    return layoutParagraphForField(attributedString, paragraphAttributes, maximumWidth, false);
+    return layoutParagraphForField(attributedString, paragraphAttributes, maximumWidth, false).paragraph;
 }
 
 uint64_t paragraphLayoutCount() { return paragraphLayoutCounter.load(std::memory_order_relaxed); }
@@ -1047,7 +1035,7 @@ layoutEditorParagraph(const facebook::react::AttributedString& attributedString,
     untruncated.maximumNumberOfLines = 0;
     untruncated.ellipsizeMode = facebook::react::EllipsizeMode::Clip;
 
-    return layoutParagraphForField(attributedString, untruncated, maximumWidth, true);
+    return layoutParagraphForField(attributedString, untruncated, maximumWidth, true).paragraph;
 }
 
 EditorGeometry measureEditorGeometry(const SceneTextContent& text, const SceneEditorContent& editor) {

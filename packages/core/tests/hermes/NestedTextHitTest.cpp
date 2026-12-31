@@ -241,6 +241,8 @@ TEST(NestedTextHitTest, ALinkThatIsGoneFromTheTreeLeavesThePressToTheParagraph) 
 }
 
 // An outer `<Text>` starting with a link, a second link holding an inline view, and a log of who receives a press.
+// Below it, two paragraphs of one link per 30-point line: one upside down from y = 100, and one in an inverted list,
+// whose row is flipped back and so is drawn from y = 240 instead of its frame's 200.
 constexpr char kLinkFixture[] = R"JAVASCRIPT(
 const fabric = globalThis.nativeFabricUIManager;
 const instances = [];
@@ -262,8 +264,19 @@ const paragraph = node('paragraph', 'Paragraph', { fontSize: 20, width: 400, pad
   text(' and '),
   node('imageLink', 'RCTVirtualText', {}, [node('image', 'View', { width: 60, height: 20, backgroundColor: 0xff0000ff | 0 })]),
 ]);
+const flip = [{ scaleY: -1 }];
+const twoLinks = (name, props) => node(name, 'Paragraph', { fontSize: 20, lineHeight: 30, transform: flip, ...props }, [
+  node(`${name}First`, 'RCTVirtualText', {}, [text('documentation')]),
+  text('\n'),
+  node(`${name}Second`, 'RCTVirtualText', {}, [text('documentation')]),
+]);
+const absolute = { position: 'absolute', left: 0, width: 400 };
 const children = fabric.createChildSet();
 fabric.appendChildToSet(children, paragraph);
+fabric.appendChildToSet(children, twoLinks('flipped', { ...absolute, top: 100 }));
+fabric.appendChildToSet(children, node('list', 'View', { ...absolute, top: 200, height: 100, transform: flip }, [
+  twoLinks('row', {}),
+]));
 fabric.completeRoot(1, children);
 )JAVASCRIPT";
 
@@ -311,6 +324,11 @@ TEST(NestedTextHitTest, APressIsSentToTheTextUnderIt) {
     }
 
     EXPECT_EQ(pressedAt({.x = imageX + 5, .y = 22}), pressOf("image"));
+
+    EXPECT_EQ(pressedAt({.x = 30, .y = 115}), pressOf("flippedSecond"));
+    EXPECT_EQ(pressedAt({.x = 30, .y = 145}), pressOf("flippedFirst"));
+    EXPECT_EQ(pressedAt({.x = 30, .y = 255}), pressOf("rowFirst"));
+    EXPECT_EQ(pressedAt({.x = 30, .y = 285}), pressOf("rowSecond"));
 
     fabricHost->stopSurface();
     reactHost.drainJavaScriptThread();
