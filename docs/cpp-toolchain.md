@@ -6011,6 +6011,11 @@ draws the same equivalence between the interactive-and-exposed set and the tab o
 react-native-macos#1655 is the bug filed when disabled controls stayed focusable. A `display: none` node is
 skipped as well, because Yoga has already decided it is not on screen.
 
+A link inside text is the one focusable that has no `accessible`: a `<Text>` nested in another one carries
+`TextProps`, and React Native's `Text.js` sends `isPressable` with them while the text has a press handler and is
+not disabled. That is the signal (#266). An outer `<Text onPress>` is a `<Paragraph>` and stays as React Native has
+it: focusable only when it is `accessible`.
+
 The set is read from the **committed shadow tree**, not from the retained scene. Both carry the tree and both
 carry mount order, but only the shadow tree carries the event emitters `onFocus` and `onBlur` go through, so
 reading the scene would cost a second lookup to emit anything. It is not a per-frame walk, and not a per-commit one
@@ -6053,6 +6058,12 @@ accent colour around that node's rounded border box. Two decisions are worth nam
 - A node that paints nothing else is **still painted for its ring**. A `<Pressable>` with no background is the
   common case, and a ring that only appeared on nodes the scene already had a reason to paint would be missing on
   exactly the controls that need it.
+
+A link has no border box, so its paragraph is marked instead, together with the tags of the link and everything
+nested in it, and the painter strokes one ring per line from `textLineRects`. Those rings are the exception to the
+first rule: they stand 2 points clear of the glyphs on the left and right, and `primitiveDamageBounds` adds the same
+2 points. A link that `numberOfLines` cuts away entirely is still a Tab stop, with nothing to draw a ring around.
+Scroll-into-view uses the same rectangles, so a link far down a long paragraph is what is revealed, not the paragraph.
 
 Damage is therefore the old node's frame plus the new one's, and the old one is damaged before the mark moves —
 a node whose only reason to be painted was the ring has no extent once the mark has left it. A focus that draws
@@ -6113,7 +6124,7 @@ The golden pair is `packages/core/goldens/focus.png` — the ring, after Tab —
 `packages/core/goldens/focus-click.png` — the same first box, focused by a click at its centre instead, with no
 ring at all. `hello_react --focus-click <bundle> <output.png> <x> <y>` is the second half of the rig
 `--focus-tab` is the first half of; both run `packages/core/test-bundles/focus.js` and both are registered in
-`goldens/fixtures.ts`.
+`goldens/fixtures.ts`. `packages/core/goldens/focus-link.png` is the ring around a link that wraps.
 
 `packages/core/goldens/focus-command.png` is the scroll-into-view regression proof: `hello_react
 --focus-command-golden <bundle> <output.png> <tag>` runs `packages/core/test-bundles/focus-scroll-list.js`, then

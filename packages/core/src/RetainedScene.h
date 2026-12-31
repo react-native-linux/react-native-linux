@@ -248,6 +248,9 @@ struct DecodedImageFrames {
 
 constexpr int32_t kAnimatedImageRepeatsForever = -1;
 
+/** The focus ring's width, which the painter strokes and the damage of a focused link has to include. */
+constexpr float kFocusRingWidth = 2.0F;
+
 /**
  * Everything a `<Image>` needs to be drawn that does not need Skia: which source to draw, how to fit it into the
  * frame, and the colours it is drawn with.
@@ -375,6 +378,13 @@ struct ScenePrimitive {
      * node also damages its ring.
      */
     bool focusRing{false};
+
+    /**
+     * For a focused link in this paragraph's text, the link's own `<Text>` and everything nested in it: the ring is
+     * then drawn around their lines instead of the border box, and reaches `kFocusRingWidth` past them on the left and
+     * right.
+     */
+    std::vector<facebook::react::Tag> focusedTextTags;
     bool isScrollIndicator{false};
 
     /**
@@ -797,7 +807,8 @@ public:
      * the platform still knows where focus is — it is what the next Tab moves from — and the ring is what a
      * pointer does not draw, so an invisible focus damages nothing.
      */
-    void setFocus(facebook::react::Tag tag, bool isFocusVisible);
+    void setFocus(facebook::react::Tag tag, bool isFocusVisible,
+                  std::vector<facebook::react::Tag> focusedTextTags = {});
 
     /**
      * Publishes where a `<TextInput>`'s caret, selection and composing run are, and damages that field when any
@@ -907,6 +918,7 @@ private:
     SceneDamage damage_;
     std::unordered_map<facebook::react::Tag, SceneEditorState> editorStates_;
     facebook::react::Tag focusedTag_{0};
+    std::vector<facebook::react::Tag> focusedTextTags_;
     bool isFocusVisible_{false};
     DecodedImageProvider decodedImages_;
     ImageDecodeRequester requestPlaceholderImageDecode_;

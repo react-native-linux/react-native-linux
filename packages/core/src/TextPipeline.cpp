@@ -881,9 +881,10 @@ LaidOutParagraph layoutParagraphForField(const facebook::react::AttributedString
 struct TextRect {
     facebook::react::Tag tag;
     facebook::react::Rect rect;
+    bool isAttachment;
 };
 
-/** Where each `<Text>` of the paragraph is drawn, one rectangle per line and direction run. */
+/** Where each `<Text>` and inline view of the paragraph is drawn, one rectangle per line and direction run. */
 std::vector<TextRect> textRects(const SceneTextContent& text) {
     const auto [paragraph, ellipsized] = layoutParagraphForField(*text.attributedString, text.paragraphAttributes,
                                                                  static_cast<float>(text.frame.size.width), false);
@@ -895,10 +896,10 @@ std::vector<TextRect> textRects(const SceneTextContent& text) {
         const std::string drawn = transformedFragmentText(fragment);
         const size_t endUtf16 = beginUtf16 + utf16LengthOfUtf8(drawn, drawn.size());
 
-        if (!fragment.isAttachment()) {
-            for (const auto& box : rangeBoxes(*paragraph, beginUtf16, endUtf16)) {
-                rects.push_back({.tag = fragment.parentShadowView.tag, .rect = toRect(box.rect)});
-            }
+        for (const auto& box : rangeBoxes(*paragraph, beginUtf16, endUtf16)) {
+            rects.push_back({.tag = fragment.parentShadowView.tag,
+                             .rect = toRect(box.rect),
+                             .isAttachment = fragment.isAttachment()});
         }
 
         beginUtf16 = endUtf16;
@@ -909,6 +910,31 @@ std::vector<TextRect> textRects(const SceneTextContent& text) {
 
 std::atomic<uint64_t> paragraphLayoutCounter{0};
 std::atomic<uint64_t> fontGeneration{0};
+
+/** `textRects`, kept for the paragraph this thread asked for last. */
+const std::vector<TextRect>& lastTextRects(const SceneTextContent& text) {
+    struct LastParagraph {
+        std::weak_ptr<const facebook::react::AttributedString> attributedString;
+        facebook::react::ParagraphAttributes attributes;
+        facebook::react::Float width;
+        uint64_t fontGeneration;
+        std::vector<TextRect> rects;
+    };
+
+    thread_local LastParagraph last;
+    const uint64_t generation = applicationFontGeneration();
+
+    if (last.attributedString.lock() != text.attributedString || last.attributes != text.paragraphAttributes ||
+        last.width != text.frame.size.width || last.fontGeneration != generation) {
+        last = {.attributedString = text.attributedString,
+                .attributes = text.paragraphAttributes,
+                .width = text.frame.size.width,
+                .fontGeneration = generation,
+                .rects = textRects(text)};
+    }
+
+    return last.rects;
+}
 
 /**
  * Every face in `fontDirectory`, under its family name and under its PostScript name. Expo's `expo-font` config
@@ -1146,30 +1172,34 @@ facebook::react::Tag textTagAtPoint(const SceneTextContent& text, facebook::reac
         return 0;
     }
 
-    struct LastParagraph {
-        std::weak_ptr<const facebook::react::AttributedString> attributedString;
-        facebook::react::ParagraphAttributes attributes;
-        facebook::react::Float width;
-        uint64_t fontGeneration;
-        std::vector<TextRect> rects;
-    };
+    const std::vector<TextRect>& rects = lastTextRects(text);
+    const auto hit = std::ranges::find_if(rects, [&](TextRect candidate) {
+        return !candidate.isAttachment && candidate.rect.containsPoint(point - text.frame.origin);
+    });
 
-    thread_local LastParagraph last;
-    const uint64_t generation = applicationFontGeneration();
+    return hit == rects.end() ? 0 : hit->tag;
+}
 
-    if (last.attributedString.lock() != text.attributedString || last.attributes != text.paragraphAttributes ||
-        last.width != text.frame.size.width || last.fontGeneration != generation) {
-        last = {.attributedString = text.attributedString,
-                .attributes = text.paragraphAttributes,
-                .width = text.frame.size.width,
-                .fontGeneration = generation,
-                .rects = textRects(text)};
+std::vector<facebook::react::Rect> textLineRects(const SceneTextContent& text,
+                                                 const std::vector<facebook::react::Tag>& tags) {
+    std::vector<facebook::react::Rect> lines;
+
+    for (const TextRect& part : lastTextRects(text)) {
+        if (std::ranges::find(tags, part.tag) == tags.end()) {
+            continue;
+        }
+
+        const facebook::react::Rect rect{.origin = part.rect.origin + text.frame.origin, .size = part.rect.size};
+
+        // Every rectangle on one line has that line's top and height.
+        if (!lines.empty() && lines.back().origin.y == rect.origin.y) {
+            lines.back().unionInPlace(rect);
+        } else {
+            lines.push_back(rect);
+        }
     }
 
-    const auto hit = std::ranges::find_if(
-        last.rects, [&](TextRect candidate) { return candidate.rect.containsPoint(point - text.frame.origin); });
-
-    return hit == last.rects.end() ? 0 : hit->tag;
+    return lines;
 }
 
 TextSegments segmentText(const std::string& text) {

@@ -163,10 +163,11 @@ bool LinuxMountingManager::advanceControlAnimations(double frameMilliseconds) {
     return hasAdvanced;
 }
 
-void LinuxMountingManager::setFocus(facebook::react::Tag tag, bool isFocusVisible) {
+void LinuxMountingManager::setFocus(facebook::react::Tag tag, bool isFocusVisible,
+                                    std::vector<facebook::react::Tag> focusedTextTags) {
     const std::lock_guard<std::mutex> guard(sceneMutex_);
 
-    scene_.setFocus(tag, isFocusVisible);
+    scene_.setFocus(tag, isFocusVisible, std::move(focusedTextTags));
     hasPendingDamage_ = true;
 }
 

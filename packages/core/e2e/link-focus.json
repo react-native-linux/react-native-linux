@@ -1,0 +1,32 @@
+{
+  "name": "link-focus",
+  "bundle": "link-focus.tsx",
+  "ready": "link-focus: committed",
+  "frames": 600,
+  "steps": [
+    "sleep 500",
+    "key Tab press",
+    "key Tab release",
+    "sleep 150",
+    "key Return press",
+    "key Return release",
+    "sleep 150",
+    "key Tab press",
+    "key Tab release",
+    "sleep 150",
+    "key Return press",
+    "key Return release",
+    "sleep 150",
+    "key Tab press",
+    "key Tab release",
+    "sleep 500"
+  ],
+  "expect": [
+    "link-focus: committed",
+    "link-focus: press first",
+    "link-focus: scroll 720",
+    "link-focus: press last",
+    "link-focus: scroll 0"
+  ],
+  "reject": ["link-focus: press disabled"]
+}

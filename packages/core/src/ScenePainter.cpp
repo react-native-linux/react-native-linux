@@ -745,7 +745,12 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, Paragraph
     }
 
     // Last, so the ring is never covered by the node's own content.
-    if (primitive.focusRing) {
+    if (primitive.text.has_value() && !primitive.focusedTextTags.empty()) {
+        for (const facebook::react::Rect& line : textLineRects(primitive.text.value(), primitive.focusedTextTags)) {
+            paintFocusRing(canvas, {.bounds = outsetBy(line, facebook::react::EdgeInsets{.left = kFocusRingWidth,
+                                                                                         .right = kFocusRingWidth})});
+        }
+    } else if (primitive.focusRing) {
         paintFocusRing(canvas, borderBox);
     }
 }

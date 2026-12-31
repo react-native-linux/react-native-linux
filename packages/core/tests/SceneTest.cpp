@@ -1822,6 +1822,30 @@ TEST(RetainedSceneFocusTest, AFocusChangeDamagesExactlyTheFocusedFrame) {
     expectRect(boundsOf(damage), makeRect(10, 20, 200, 100));
 }
 
+// The rings around a link's lines reach past the paragraph when the link starts or ends at its edge.
+TEST(RetainedSceneFocusTest, AFocusedLinkMarksItsParagraphAndDamagesTheRingsBesideIt) {
+    RetainedScene scene = sceneWithPaintedChild();
+
+    scene.setFocus(2, true, {5, 6});
+
+    const SceneSnapshot focused = scene.snapshot();
+
+    ASSERT_EQ(focused.size(), 1U);
+    EXPECT_TRUE(focused[0].focusRing);
+    EXPECT_EQ(focused[0].focusedTextTags, (std::vector<Tag>{5, 6}));
+    scene.takeDamage();
+
+    scene.setFocus(2, true, {7});
+
+    EXPECT_EQ(scene.snapshot()[0].focusedTextTags, std::vector<Tag>{7});
+    expectRect(boundsOf(scene.takeDamage()), makeRect(8, 20, 204, 100));
+
+    scene.setFocus(2, false, {7});
+
+    EXPECT_TRUE(scene.snapshot()[0].focusedTextTags.empty());
+    expectRect(boundsOf(scene.takeDamage()), makeRect(8, 20, 204, 100));
+}
+
 TEST(RetainedSceneFocusTest, MovingFocusDamagesBothTheOldAndTheNewNode) {
     RetainedScene scene = sceneWithPaintedChild();
 
