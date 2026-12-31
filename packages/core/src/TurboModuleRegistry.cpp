@@ -1434,10 +1434,9 @@ TurboModuleRegistry::TurboModuleRegistry(
     moduleFactories_.emplace("ExpoSecureStore", [jsInvoker, &store = *secureStore_]() {
         return makeExpoSecureStoreModule(jsInvoker, store);
     });
-    moduleFactories_.emplace("ExpoDocumentPicker",
-                             [jsInvoker, &picking = *documentPicking_, &fileSystem = *fileSystemHost_]() {
-                                 return makeExpoDocumentPickerModule(jsInvoker, picking, fileSystem);
-                             });
+    moduleFactories_.emplace("ExpoDocumentPicker", [jsInvoker, &picking = *documentPicking_]() {
+        return makeExpoDocumentPickerModule(jsInvoker, picking);
+    });
     moduleFactories_.emplace(
         "ExpoSharing", [jsInvoker, &sharing = *fileSharing_]() { return makeExpoSharingModule(jsInvoker, sharing); });
 #ifdef RNL_HAS_SHARE

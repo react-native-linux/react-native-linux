@@ -71,6 +71,7 @@ TEST_F(DocumentPickerTest, CopiesIntoTheCacheUnderANewNameAndKeepsTheOriginalNam
     EXPECT_GT(first.lastModified, 0);
     EXPECT_EQ(first.mimeType, "text/plain");
     EXPECT_NE(first.uri, second.uri);
+    EXPECT_EQ(std::filesystem::status(cache).permissions(), std::filesystem::perms::owner_all);
     EXPECT_TRUE(first.uri.starts_with(uriOf(cache)));
     EXPECT_TRUE(first.uri.ends_with(".txt"));
     EXPECT_EQ(std::filesystem::file_size(react_native_linux::pathFromFileUri(first.uri)), 4U);

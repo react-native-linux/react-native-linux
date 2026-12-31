@@ -19,22 +19,22 @@ class TurboModule;
 
 namespace react_native_linux {
 
-struct FileSystemHost;
-
 /**
  * What `ExpoDocumentPicker` picks files with. `WindowSession` points `choose` at the FileChooser portal
  * (`FileChooserPortal.h`); a host that leaves it alone says it has none.
  *
- * Threading contract: `choose` and `mimeGlobs` are assigned before the bundle runs. `choose` is called only from
- * `worker`, its own because a chooser stays open as long as the user likes, and must return soon after `stopping`
- * turns true, which the destructor sets before the worker joins. `isPicking` is set on the JavaScript thread and
- * cleared on the worker.
+ * Threading contract: `choose`, `cacheDirectory` and `mimeGlobs` are assigned before the bundle runs. `choose` is
+ * called only from `worker`, its own because a chooser stays open as long as the user likes, and must return soon after
+ * `stopping` turns true, which the destructor sets before the worker joins. `isPicking` is set on the JavaScript thread
+ * and cleared on the worker.
  */
 struct DocumentPicking {
     std::function<std::optional<std::vector<std::string>>(const FileChooserRequest&, const std::atomic<bool>& stopping)>
         choose = [](const FileChooserRequest&, const std::atomic<bool>&) -> std::optional<std::vector<std::string>> {
         throw std::runtime_error("this host has no desktop portal to pick files through");
     };
+    /** The application's cache directory, which copies go under; unset on a host that has none. */
+    std::optional<std::filesystem::path> cacheDirectory;
     std::filesystem::path mimeGlobs = kSystemMimeGlobs;
     std::atomic<bool> isPicking{false};
     std::atomic<bool> stopping{false};
@@ -55,7 +55,6 @@ struct DocumentPicking {
  * the web's alone, and a second call while a chooser is open rejects.
  */
 std::shared_ptr<facebook::react::TurboModule>
-makeExpoDocumentPickerModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker, DocumentPicking& picking,
-                             const FileSystemHost& fileSystem);
+makeExpoDocumentPickerModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker, DocumentPicking& picking);
 
 } // namespace react_native_linux

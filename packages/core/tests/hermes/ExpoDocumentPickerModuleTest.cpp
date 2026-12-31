@@ -1,7 +1,5 @@
 #include "ExpoDocumentPickerModule.h"
 
-#include "../ScopedEnvironment.h"
-#include "ExpoFileSystem.h"
 #include "OnJavaScriptThread.h"
 #include "ReactHost.h"
 
@@ -52,7 +50,7 @@ protected:
     void TearDown() override { std::filesystem::remove_all(root_); }
 
     void configure(ReactHost& reactHost) const {
-        reactHost.fileSystem().applicationDirectory = root_ / "org.example.app";
+        reactHost.documentPicking().cacheDirectory = root_ / "cache" / "org.example.app";
         reactHost.documentPicking().mimeGlobs = root_ / "globs2";
     }
 
@@ -69,11 +67,9 @@ protected:
     }
 
     std::filesystem::path root_;
-    ScopedEnvironment cacheHome_{"XDG_CACHE_HOME", "/nonexistent"};
 };
 
 TEST_F(ExpoDocumentPickerModuleTest, AnswersWithTheChosenFilesAndWithCanceled) {
-    const ScopedEnvironment cacheHome("XDG_CACHE_HOME", (root_ / "cache").c_str());
     const std::string original = "file://" + (root_ / "notes.txt").string();
     std::vector<FileChooserRequest> requests;
     ReactHost reactHost;
@@ -115,7 +111,6 @@ TEST_F(ExpoDocumentPickerModuleTest, AnswersWithTheChosenFilesAndWithCanceled) {
 }
 
 TEST_F(ExpoDocumentPickerModuleTest, RemovesTheCopiesItMadeWhenALaterPickFails) {
-    const ScopedEnvironment cacheHome("XDG_CACHE_HOME", (root_ / "cache").c_str());
     ReactHost reactHost;
 
     configure(reactHost);
@@ -163,6 +158,7 @@ TEST_F(ExpoDocumentPickerModuleTest, RejectsWithoutAPortalOrACacheDirectory) {
                     "  await pick({ copyToCacheDirectory: false });"
                     "  await pick({ copyToCacheDirectory: false });"
                     "  await pick({});"
+                    "  await pick({ type: [] });"
                     "  try { ExpoDocumentPicker.getDocumentAsync(); } catch (error) { lines.push('threw'); }"
                     "  finish();"
                     "})();");
@@ -170,11 +166,11 @@ TEST_F(ExpoDocumentPickerModuleTest, RejectsWithoutAPortalOrACacheDirectory) {
     const std::string refused = "Failed to pick a document: this host has no desktop portal to pick files through\n";
 
     EXPECT_EQ(awaitGlobalString(reactHost, "pickerTrace"),
-              refused + refused + "ERR_UNAVAILABLE: This host has no cache directory to copy documents into.\nthrew");
+              refused + refused + "ERR_UNAVAILABLE: This host has no cache directory to copy documents into.\n" +
+                  "ERR_DOCUMENT_PICKER_OPTIONS_EMPTY_LIST: The 'type' argument must be a non-empty array.\nthrew");
 }
 
 TEST_F(ExpoDocumentPickerModuleTest, ClosingTheApplicationStopsAnOpenChooserAndCopiesNothing) {
-    const ScopedEnvironment cacheHome("XDG_CACHE_HOME", (root_ / "cache").c_str());
     std::atomic<bool> isWaiting{false};
     std::atomic<bool> wasStopped{false};
 

@@ -314,7 +314,11 @@ FileSharing& ReactHost::fileSharing() noexcept {
     return turboModuleRegistry_->fileSharing();
 }
 
-DocumentPicking& ReactHost::documentPicking() noexcept { return turboModuleRegistry_->documentPicking(); }
+DocumentPicking& ReactHost::documentPicking() noexcept {
+    react_native_assert(std::this_thread::get_id() == owningThread_);
+
+    return turboModuleRegistry_->documentPicking();
+}
 
 LinuxWorkletsModule& ReactHost::worklets() noexcept {
     react_native_assert(std::this_thread::get_id() == owningThread_);

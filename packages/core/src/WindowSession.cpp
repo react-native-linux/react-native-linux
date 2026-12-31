@@ -104,6 +104,8 @@ WindowSession::WindowSession(const std::string& bundlePath, std::optional<std::s
     };
 #endif
 
+    reactHost_.documentPicking().cacheDirectory = cacheDirectory;
+
     if (cacheDirectory.has_value()) {
         reactHost_.expoAssetDownloads().setDirectory(cacheDirectory.value() / "expo-asset");
     }

@@ -6,7 +6,6 @@
 #include <ReactCommon/TurboModule.h>
 #include <algorithm>
 #include <cstddef>
-#include <cstdlib>
 #include <exception>
 #include <jsi/jsi.h>
 #include <utility>
@@ -76,9 +75,8 @@ Value rejected(Runtime& runtime, const char* message, const char* code) {
  */
 class ExpoDocumentPickerModule final : public TurboModule {
 public:
-    ExpoDocumentPickerModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker, DocumentPicking& picking,
-                             const FileSystemHost& fileSystem)
-        : TurboModule("ExpoDocumentPicker", std::move(jsInvoker)), picking_(picking), fileSystem_(fileSystem) {
+    ExpoDocumentPickerModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker, DocumentPicking& picking)
+        : TurboModule("ExpoDocumentPicker", std::move(jsInvoker)), picking_(picking) {
         methodMap_["getDocumentAsync"] = {
             1, [](Runtime& runtime, TurboModule& turboModule, const Value* arguments, std::size_t count) {
                 auto& module = static_cast<ExpoDocumentPickerModule&>(turboModule);
@@ -93,6 +91,11 @@ private:
         FileChooserRequest request{.multiple = options.getProperty(runtime, "multiple").asBool(),
                                    .mimeTypes = facebook::react::bridging::fromJs<std::vector<std::string>>(
                                        runtime, options.getProperty(runtime, "type"), jsInvoker_)};
+        if (request.mimeTypes.empty()) {
+            return rejected(runtime, "The 'type' argument must be a non-empty array.",
+                            "ERR_DOCUMENT_PICKER_OPTIONS_EMPTY_LIST");
+        }
+
         // Upstream's JavaScript sends `type` as a list, `*/*` by default, which filters nothing.
         if (std::ranges::find(request.mimeTypes, "*/*") != request.mimeTypes.end()) {
             request.mimeTypes.clear();
@@ -101,17 +104,11 @@ private:
         std::optional<std::filesystem::path> copyInto;
 
         if (options.getProperty(runtime, "copyToCacheDirectory").asBool()) {
-            const char* home = std::getenv("HOME");
-            const std::optional<std::filesystem::path> cache =
-                fileSystemDirectories(fileSystem_.applicationDirectory, std::getenv("XDG_CACHE_HOME"),
-                                      home == nullptr ? "" : home)
-                    .cache;
-
-            if (!cache.has_value() || fileSystem_.applicationDirectory.empty()) {
+            if (!picking_.cacheDirectory.has_value()) {
                 return rejected(runtime, "This host has no cache directory to copy documents into.", "ERR_UNAVAILABLE");
             }
 
-            copyInto = cache.value() / "DocumentPicker";
+            copyInto = picking_.cacheDirectory.value() / "DocumentPicker";
         }
 
         if (picking_.isPicking.exchange(true)) {
@@ -139,14 +136,13 @@ private:
     }
 
     DocumentPicking& picking_;
-    const FileSystemHost& fileSystem_;
 };
 
 } // namespace
 
 std::shared_ptr<TurboModule> makeExpoDocumentPickerModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
-                                                          DocumentPicking& picking, const FileSystemHost& fileSystem) {
-    return std::make_shared<ExpoDocumentPickerModule>(std::move(jsInvoker), picking, fileSystem);
+                                                          DocumentPicking& picking) {
+    return std::make_shared<ExpoDocumentPickerModule>(std::move(jsInvoker), picking);
 }
 
 } // namespace react_native_linux

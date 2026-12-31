@@ -89,6 +89,8 @@ PickedDocument pickedDocument(const std::string& uri, const std::optional<std::f
 
     if (copyInto.has_value()) {
         std::filesystem::create_directories(copyInto.value());
+        // The copy does not keep its source's mode, so the directory keeps a private file private.
+        std::filesystem::permissions(copyInto.value(), std::filesystem::perms::owner_all);
 
         const std::string identifier = randomUuid();
         const std::string extension = path.extension().string();
