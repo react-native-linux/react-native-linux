@@ -12,8 +12,6 @@
 
 namespace facebook::react {
 
-inline constexpr char kScreenChromeName[] = "ViewManagerAdapter_ScreenChrome";
-
 /** The progressive blur view of `@rnw-community/react-native-screen-chrome`, with its Android defaults. */
 struct ScreenChromeProps final : react_native_linux::BackdropProps {
     std::string position{"top"};
@@ -32,6 +30,8 @@ struct ScreenChromeProps final : react_native_linux::BackdropProps {
             .isBottom = position == "bottom", .plateau = std::isfinite(plateau) ? std::clamp(plateau, 0.0F, 1.0F) : 0};
     }
 };
+
+inline constexpr char kScreenChromeName[] = "ViewManagerAdapter_ScreenChrome";
 
 using ScreenChromeComponentDescriptor =
     ConcreteComponentDescriptor<ConcreteViewShadowNode<kScreenChromeName, ScreenChromeProps>>;

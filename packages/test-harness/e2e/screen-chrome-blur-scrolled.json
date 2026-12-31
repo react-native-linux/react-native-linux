@@ -3,6 +3,7 @@
   "bundle": "screen-chrome-blur.tsx",
   "ready": "screen-chrome-blur: dark false reduced false",
   "frames": 600,
+  "frameBudget": { "minFrames": 12 },
   "harnessAutolinking": true,
   "windowFlags": ["--no-decorations"],
   "steps": ["move 640 360", "wheel down 30", "sleep 1500"],
