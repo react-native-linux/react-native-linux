@@ -91,12 +91,12 @@ void respond(sd_bus* bus, const std::string& handle, std::uint32_t code, const s
 }
 
 /** As the broker would say it: the client takes `NameOwnerChanged` from no other sender. */
-void loseName(sd_bus* bus, const char* name) {
+void changeOwner(sd_bus* bus, const char* name, const std::string& from, const std::string& to) {
     sd_bus_message* signal = nullptr;
 
     sd_bus_message_new_signal(bus, &signal, "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameOwnerChanged");
     sd_bus_message_set_sender(signal, "org.freedesktop.DBus");
-    sd_bus_message_append(signal, "sss", name, ":1.7", "");
+    sd_bus_message_append(signal, "sss", name, from.c_str(), to.c_str());
     sd_bus_send(bus, signal, nullptr);
     sd_bus_message_unref(signal);
 }
@@ -137,10 +137,12 @@ void FakeFileChooser::answer(sd_bus_message* call) {
 
     sd_bus_reply_method_return(call, "o", handle.c_str());
 
-    if (behavior_.leaves) {
-        loseName(bus, "org.example.Other");
-        loseName(bus, "org.freedesktop.portal.Desktop");
-    } else if (!behavior_.neverResponds) {
+    if (behavior_.ownerChange.has_value()) {
+        changeOwner(bus, "org.example.Other", ":1.7", "");
+        changeOwner(bus, "org.freedesktop.portal.Desktop", behavior_.ownerChange->first, behavior_.ownerChange->second);
+    }
+
+    if (!behavior_.neverResponds) {
         const bool picks = index < behavior_.selections.size();
 
         // Another request's answer, which a caller must not take for its own.

@@ -79,7 +79,7 @@ TEST(FileChooserPortalTest, StopsWaitingWhenTheApplicationCloses) {
     closing.join();
 }
 
-TEST(FileChooserPortalTest, ThrowsWithoutABusWhenRefusedOrWhenThePortalLeaves) {
+TEST(FileChooserPortalTest, ThrowsWithoutABusOrWhenRefused) {
     const std::atomic<bool> stopping{false};
 
     EXPECT_NE(failureOf([&] {
@@ -88,8 +88,19 @@ TEST(FileChooserPortalTest, ThrowsWithoutABusWhenRefusedOrWhenThePortalLeaves) {
               std::string::npos);
     EXPECT_EQ(failureOf([] { (void)Rig({.failsCalls = true}).open(); }),
               "the FileChooser portal refused it: org.freedesktop.DBus.Error.AccessDenied");
-    EXPECT_EQ(failureOf([] { (void)Rig({.leaves = true}).open(); }),
-              "the FileChooser portal went away while its chooser was open");
+}
+
+TEST(FileChooserPortalTest, ThrowsWhenThePortalThatTookTheCallLeavesOrHandsItsNameOver) {
+    const std::string gone = "the FileChooser portal went away while its chooser was open";
+
+    EXPECT_EQ(failureOf([] { (void)Rig({.ownerChange = {{":1.7", ""}}}).open(); }), gone);
+    EXPECT_EQ(failureOf([] { (void)Rig({.ownerChange = {{":1.7", ":1.8"}}}).open(); }), gone);
+}
+
+TEST(FileChooserPortalTest, KeepsWaitingForAPortalThatTheCallStarted) {
+    Rig rig({.selections = {{"file:///tmp/a"}}, .ownerChange = {{"", ":1.7"}}});
+
+    EXPECT_EQ(rig.open(), std::vector<std::string>{"file:///tmp/a"});
 }
 
 } // namespace

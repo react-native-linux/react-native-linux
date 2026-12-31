@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include <string>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
 
@@ -97,6 +98,11 @@ TEST_F(DocumentPickerTest, RefusesWhatIsNotAReadableLocalFile) {
               "'" + directory_.filename().string() + "' is not a readable file");
     EXPECT_EQ(failureOf([&] { (void)pickedDocument(uriOf(directory_ / "gone"), std::nullopt, globs_, stopping_); }),
               "'gone' is not a readable file");
+
+    // Opening a FIFO for reading blocks until something writes to it, unless the open does not block.
+    ASSERT_EQ(::mkfifo((directory_ / "pipe").c_str(), S_IRUSR | S_IWUSR), 0);
+    EXPECT_EQ(failureOf([&] { (void)pickedDocument(uriOf(directory_ / "pipe"), std::nullopt, globs_, stopping_); }),
+              "'pipe' is not a readable file");
 
     // The superuser reads a file whatever its mode says.
     if (::geteuid() != 0) {

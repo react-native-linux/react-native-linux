@@ -5,7 +5,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
+#include <fcntl.h>
 #include <fstream>
+#include <memory>
 #include <stdexcept>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -20,26 +23,26 @@ constexpr std::int64_t kNanosecondsPerMillisecond = 1'000'000;
 constexpr std::size_t kCopyChunkBytes = 1024UL * 1024UL;
 constexpr std::size_t kMaximumFileNameBytes = 255;
 
-/** `from`'s bytes in a new file `to`, in chunks so that `stopping` ends a long copy. A failed copy leaves no file. */
-std::uintmax_t copyUnlessStopping(const std::filesystem::path& from, const std::filesystem::path& to,
+/** `source`'s bytes in a new file `to`, in chunks so that `stopping` ends a long copy. A failed copy leaves no file. */
+std::uintmax_t copyUnlessStopping(std::FILE& source, const std::filesystem::path& to, const std::string& name,
                                   const std::atomic<bool>& stopping) {
-    std::ifstream source(from, std::ios::binary);
     std::ofstream copy(to, std::ios::binary);
     std::vector<char> chunk(kCopyChunkBytes);
     std::uintmax_t copied = 0;
 
-    while (!stopping.load() && source && copy) {
-        source.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-        copy.write(chunk.data(), source.gcount());
-        copied += static_cast<std::uintmax_t>(source.gcount());
+    while (!stopping.load() && copy && std::feof(&source) == 0 && std::ferror(&source) == 0) {
+        const std::size_t count = std::fread(chunk.data(), 1, chunk.size(), &source);
+
+        copy.write(chunk.data(), static_cast<std::streamsize>(count));
+        copied += count;
     }
 
     copy.close();
 
-    if (!source.eof() || !copy) {
+    if (std::feof(&source) == 0 || !copy) {
         std::filesystem::remove(to);
 
-        throw std::runtime_error("'" + from.filename().string() + "' could not be copied");
+        throw std::runtime_error("'" + name + "' could not be copied");
     }
 
     return copied;
@@ -79,9 +82,13 @@ PickedDocument pickedDocument(const std::string& uri, const std::optional<std::f
     std::filesystem::path path = pathFromFileUri(uri);
     const std::string name = path.filename().string();
 
+    // Opened once and checked by its descriptor, so what is copied is what was checked; a FIFO cannot block the open.
+    const std::unique_ptr<std::FILE, int (*)(std::FILE*)> source(
+        ::fdopen(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK), "rb"), &std::fclose);
+
     struct stat status {};
 
-    if (::stat(path.c_str(), &status) != 0 || !S_ISREG(status.st_mode) || ::access(path.c_str(), R_OK) != 0) {
+    if (source == nullptr || ::fstat(::fileno(source.get()), &status) != 0 || !S_ISREG(status.st_mode)) {
         throw std::runtime_error("'" + name + "' is not a readable file");
     }
 
@@ -97,7 +104,7 @@ PickedDocument pickedDocument(const std::string& uri, const std::optional<std::f
         const bool keepsExtension = identifier.size() + extension.size() <= kMaximumFileNameBytes;
         const std::filesystem::path copy = copyInto.value() / (keepsExtension ? identifier + extension : identifier);
 
-        size = copyUnlessStopping(path, copy, stopping);
+        size = copyUnlessStopping(*source, copy, name, stopping);
         path = copy;
     }
 

@@ -4,8 +4,10 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <systemd/sd-bus.h>
+#include <utility>
 #include <vector>
 
 // jscpd:ignore-end
@@ -35,8 +37,11 @@ public:
         std::uint32_t cancelCode{1};
         bool failsCalls{false};
         bool neverResponds{false};
-        /** Instead of responding, the portal's name loses its owner, after another name's does. */
-        bool leaves{false};
+        /**
+         * Before responding, another name loses its owner and then the portal's name changes from the first to the
+         * second; a caller that takes that for the portal leaving never reads the response.
+         */
+        std::optional<std::pair<std::string, std::string>> ownerChange;
         std::function<void(const std::string& line)> log;
     };
 

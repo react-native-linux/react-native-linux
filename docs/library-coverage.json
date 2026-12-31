@@ -944,8 +944,9 @@
       {
         "owners": ["expo-document-picker"],
         "members": ["export.getDocumentAsync"],
-        "state": "implemented",
-        "test": "packages/expo/test-bundles/expo-document-picker.tsx"
+        "state": "deviating",
+        "reason": "The chooser has no parent window, so it is not modal to the application.",
+        "issue": "#1042"
       }
     ]
   },

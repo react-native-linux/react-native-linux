@@ -16,8 +16,8 @@ constexpr char kPath[] = "/org/freedesktop/portal/desktop";
 constexpr char kInterface[] = "org.freedesktop.portal.FileChooser";
 constexpr std::uint32_t kMimeTypeFilter = 1;
 constexpr std::uint64_t kStoppingPollMicroseconds = 50'000;
-constexpr char kPortalLeftMatch[] = "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',"
-                                    "member='NameOwnerChanged',arg0='org.freedesktop.portal.Desktop',arg2=''";
+constexpr char kPortalOwnerMatch[] = "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',"
+                                     "member='NameOwnerChanged',arg0='org.freedesktop.portal.Desktop'";
 
 using Message = std::unique_ptr<sd_bus_message, decltype(&sd_bus_message_unref)>;
 
@@ -68,8 +68,14 @@ int onResponse(sd_bus_message* message, void* userData, sd_bus_error* /*error*/)
     return 0;
 }
 
-int onPortalLeft(sd_bus_message* /*message*/, void* userData, sd_bus_error* /*error*/) {
-    static_cast<Answer*>(userData)->isPortalGone = true;
+/** The portal that took the call has left when its name had an owner; an empty one is a portal the call started. */
+int onPortalOwnerChanged(sd_bus_message* message, void* userData, sd_bus_error* /*error*/) {
+    const char* name = nullptr;
+    const char* oldOwner = nullptr;
+
+    if (sd_bus_message_read(message, "ss", &name, &oldOwner) > 0 && *oldOwner != '\0') {
+        static_cast<Answer*>(userData)->isPortalGone = true;
+    }
 
     return 0;
 }
@@ -125,7 +131,7 @@ std::optional<std::vector<std::string>> FileChooserPortal::openFiles(const FileC
     sd_bus_set_method_call_timeout(bus.get(), timeout_.count());
     sd_bus_match_signal(bus.get(), nullptr, nullptr, nullptr, "org.freedesktop.portal.Request", "Response", &onResponse,
                         &answer);
-    sd_bus_add_match(bus.get(), nullptr, kPortalLeftMatch, &onPortalLeft, &answer);
+    sd_bus_add_match(bus.get(), nullptr, kPortalOwnerMatch, &onPortalOwnerChanged, &answer);
 
     SdBusError error;
     sd_bus_message* reply = nullptr;
