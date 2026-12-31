@@ -23,7 +23,6 @@
 #include <react/renderer/components/text/TextProps.h>
 #include <react/renderer/components/view/TouchEvent.h>
 #include <react/renderer/components/view/TouchEventEmitter.h>
-#include <react/renderer/components/view/ViewEventEmitter.h>
 #include <react/renderer/components/view/ViewProps.h>
 #include <react/renderer/components/view/accessibilityPropsConversions.h>
 #include <react/renderer/core/LayoutMetrics.h>
@@ -923,21 +922,13 @@ void InputDispatcher::emitSwitchChange(const facebook::react::ShadowNode& shadow
         facebook::react::SwitchEventEmitter::OnChange{.value = !switchProps->value, .target = shadowNode.getTag()});
 }
 
+/** `ViewEventEmitter::onFocus` and `onBlur`, sent through the base class because a link's emitter is no view's. */
 void InputDispatcher::emitFocusEvent(const facebook::react::ShadowNode& shadowNode, bool isFocused) const {
-    const std::shared_ptr<const facebook::react::ViewEventEmitter> emitter =
-        std::dynamic_pointer_cast<const facebook::react::ViewEventEmitter>(shadowNode.getEventEmitter());
+    const facebook::react::SharedEventEmitter& emitter = shadowNode.getEventEmitter();
 
-    if (emitter == nullptr) {
-        return;
+    if (emitter != nullptr) {
+        emitter->dispatchEvent(isFocused ? "focus" : "blur");
     }
-
-    if (isFocused) {
-        emitter->onFocus();
-
-        return;
-    }
-
-    emitter->onBlur();
 }
 
 void InputDispatcher::syncFocusables() {

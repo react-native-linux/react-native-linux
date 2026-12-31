@@ -24,8 +24,13 @@ const instances = {};
 const nodes = {};
 globalThis.events = [];
 fabric.registerEventHandler((instance, type, payload) => {
+  if (instance === null) {
+    return;
+  }
   if (type === 'topClick') {
     globalThis.events.push(instance.name);
+  } else if (type === 'topFocus' || type === 'topBlur') {
+    globalThis.events.push(`${type} ${instance.name}`);
   } else if (type === 'topScroll') {
     globalThis.events.push(`scroll ${payload.contentOffset.y}`);
   }
@@ -91,7 +96,7 @@ protected:
         fabricHost_->dispatchInput({});
     }
 
-    /** Presses the key and returns what it clicked and where it scrolled to. */
+    /** Presses the key and returns what it clicked, focused and blurred, and where it scrolled to. */
     std::string press(const std::string& key) {
         return send({InputEvent{.kind = InputEventKind::KeyPress, .key = key},
                      InputEvent{.kind = InputEventKind::KeyRelease, .key = key}});
@@ -134,10 +139,10 @@ private:
 };
 
 TEST_F(LinkFocusTest, TabReachesEveryLinkThatCanBePressedAndTheRoleDecidesTheKey) {
-    EXPECT_EQ(press("Tab"), "");
+    EXPECT_EQ(press("Tab"), "topFocus docs");
     EXPECT_EQ(press(" "), "");
     EXPECT_EQ(press("Enter"), "docs");
-    EXPECT_EQ(press("Tab"), "");
+    EXPECT_EQ(press("Tab"), "topBlur docs,topFocus button");
     EXPECT_EQ(press(" "), "button");
     EXPECT_EQ(press("Enter"), "button");
     press("Tab");
@@ -185,12 +190,13 @@ TEST_F(LinkFocusTest, AClickFocusesTheLinkWithoutARing) {
 }
 
 // The text inside a field is the field's content: it has no paragraph to draw a ring in or to scroll to.
+// Enter submits the field, which blurs it.
 TEST_F(LinkFocusTest, ALinkInsideAFieldIsNoTabStop) {
     run("commitField()");
 
-    EXPECT_EQ(press("Tab"), "scroll 340");
+    EXPECT_EQ(press("Tab"), "topFocus field,scroll 340");
     EXPECT_EQ(press("Tab"), "");
-    EXPECT_EQ(press("Enter"), "");
+    EXPECT_EQ(press("Enter"), "topBlur field");
 }
 
 } // namespace

@@ -7,10 +7,7 @@
   },
   "ScrollView": { "state": "traversed", "scenario": "focus-tab-scroll.json" },
   "Paragraph": { "state": "not-traversed", "issue": "#624" },
-  "Text": {
-    "state": "not-interactive",
-    "reason": "A virtual fragment inside a Paragraph with no host view; focusable link fragments are #266."
-  },
+  "Text": { "state": "traversed", "scenario": "link-focus.json" },
   "RawText": { "state": "not-interactive", "reason": "A string leaf inside a Paragraph with no host view." },
   "TextInput": { "state": "traversed", "scenario": "text-input.json" },
   "ActivityIndicatorView": { "state": "not-interactive", "reason": "Display only; it has no press or value handler." },

@@ -1,5 +1,5 @@
 // Issue #266: Tab reaches the links inside text, Enter opens them, and a link below the fold is scrolled to by its own
-// lines, not by the paragraph around it.
+// lines, not by the paragraph around it. The view around them hears each focus and blur.
 import { AppRegistry, ScrollView, Text, View } from "react-native";
 import { useEffect } from "react";
 
@@ -16,7 +16,7 @@ const App = (): React.JSX.Element => {
   }, []);
 
   return (
-    <View style={{ backgroundColor: "white", flex: 1 }}>
+    <View onBlur={() => log("blur")} onFocus={() => log("focus")} style={{ backgroundColor: "white", flex: 1 }}>
       <ScrollView
         onScroll={(event) => log(`scroll ${Math.round(event.nativeEvent.contentOffset.y)}`)}
         style={{ flexGrow: 0, height: 200 }}

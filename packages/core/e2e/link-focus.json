@@ -23,9 +23,14 @@
   ],
   "expect": [
     "link-focus: committed",
+    "link-focus: focus",
     "link-focus: press first",
+    "link-focus: blur",
+    "link-focus: focus",
     "link-focus: scroll 720",
     "link-focus: press last",
+    "link-focus: blur",
+    "link-focus: focus",
     "link-focus: scroll 0"
   ],
   "reject": ["link-focus: press disabled"]
