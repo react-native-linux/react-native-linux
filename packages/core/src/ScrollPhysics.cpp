@@ -14,8 +14,8 @@ namespace {
 
 /**
  * React Native accepts `decelerationRate` values this curve has no finite answer for: `0` means "stop the moment
- * the finger lifts" and `1` means "never stop", and both the momentum integral and the wheel impulse divide by
- * `log(rate)`. The rate is therefore confined to the range where that division is defined.
+ * the finger lifts" and `1` means "never stop", and the momentum integral divides by `log(rate)`. The rate is therefore
+ * confined to the range where that division is defined.
  *
  * `0.5` per millisecond has decayed to 1.5e-5 of its velocity inside one 60 Hz frame, which is the "stop at once"
  * end of the range; `0.9999` takes about forty seconds to come to rest, which is the other.

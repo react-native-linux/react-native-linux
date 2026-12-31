@@ -9173,7 +9173,7 @@ extraction from `ImageState`, the `resizeMode` mapping, the opacity fold into th
 damage all live in `RetainedScene.cpp` and `LinuxMountingManager.cpp` and are covered by `RetainedSceneImageTest`.
 
 `ScrollPhysics.cpp` is inside it and `ScrollController.cpp` is outside it, and that split is the same one again:
-the deceleration integral, the wheel impulse, the clamp, the stop threshold and the drag velocity are pure
+the deceleration integral, the wheel ease, the clamp, the stop threshold and the drag velocity are pure
 arithmetic over doubles with no React types in them at all, and what is left in the controller is a `UIManager`
 hit test, an ancestor walk, a state update and three emitter calls — none of which exists without a committed
 shadow tree. `--scroll-to` is the test for that half. The scene half of scrolling is inside the gate: the

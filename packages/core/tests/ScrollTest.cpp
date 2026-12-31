@@ -2326,8 +2326,8 @@ TEST_F(ScrollControllerTest, AFingerMidMomentumTakesOverAndRunsTheTrackedPath) {
 }
 
 /**
- * #48: a gesture with no axis_stop still terminates - the wheel path has no stop at all, and the deceleration
- * ends it (pinned with the settle budget the other controller tests use).
+ * #48: a gesture with no axis_stop still terminates - the wheel path has no stop at all, and the ease ends
+ * it (pinned with the settle budget the other controller tests use).
  */
 TEST_F(ScrollControllerTest, AWheelGestureWithoutAStopStillTerminates) {
     commitScrollView(folly::dynamic::object());
