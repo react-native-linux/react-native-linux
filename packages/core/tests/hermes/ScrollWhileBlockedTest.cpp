@@ -66,6 +66,24 @@ protected:
         settle();
     }
 
+    // Mounts these `[componentName, props]` pairs, tagged from 2 up, in a ScrollView with the tag after theirs.
+    void loadScrollViewAround(const std::string& children) {
+        load(std::make_unique<facebook::react::JSBigStdString>("const children = [" + children + R"JAVASCRIPT(];
+const fabric = globalThis.nativeFabricUIManager;
+globalThis.handles = [...children, ['ScrollView', { width: 300, height: 200 }]].map(([componentName, props], index) => {
+  const handle = { stateNode: {} };
+  handle.stateNode.node = fabric.createNode(2 + index, componentName, 1, props, handle);
+  return handle;
+});
+const nodes = globalThis.handles.map(({ stateNode }) => stateNode.node);
+const scrollView = nodes.pop();
+nodes.forEach((child) => fabric.appendChild(scrollView, child));
+const root = fabric.createChildSet();
+fabric.appendChildToSet(root, scrollView);
+fabric.completeRoot(1, root);
+)JAVASCRIPT"));
+    }
+
     void settle() {
         for (int count = 0; count < 3; count++) {
             reactHost_.drainJavaScriptThread();
@@ -131,22 +149,7 @@ TEST_F(ScrollWhileBlockedTest, AScrollKeepsTheFrameLoopAwakeUntilItEnds) {
     constexpr facebook::react::Tag kContentTag = 2;
     constexpr int kFrameLimit = 1000;
 
-    load(std::make_unique<facebook::react::JSBigStdString>(R"JAVASCRIPT(
-const fabric = globalThis.nativeFabricUIManager;
-globalThis.handles = [
-  ['View', { height: 3000, backgroundColor: 0xff3366cc | 0 }],
-  ['ScrollView', { width: 300, height: 200 }],
-].map(([componentName, props], index) => {
-  const handle = { stateNode: {} };
-  handle.stateNode.node = fabric.createNode(2 + index, componentName, 1, props, handle);
-  return handle;
-});
-const [content, scrollView] = globalThis.handles.map(({ stateNode }) => stateNode.node);
-fabric.appendChild(scrollView, content);
-const root = fabric.createChildSet();
-fabric.appendChildToSet(root, scrollView);
-fabric.completeRoot(1, root);
-)JAVASCRIPT"));
+    loadScrollViewAround("['View', { height: 3000, backgroundColor: 0xff3366cc | 0 }]");
 
     BlockedJavaScript block(reactHost_);
     int framesWithoutAPicture = 0;
@@ -208,24 +211,8 @@ TEST_F(ScrollWhileBlockedTest, TheInputMethodIsToldWhereTheFocusedFieldIsPainted
     CursorRectangleSink sink;
 
     fabricHost_->setTextInputFocusSink(&sink);
-    load(std::make_unique<facebook::react::JSBigStdString>(R"JAVASCRIPT(
-const fabric = globalThis.nativeFabricUIManager;
-globalThis.handles = [
-  ['View', { height: 100 }],
-  ['TextInput', { accessible: true, height: 48, text: 'abc' }],
-  ['View', { height: 600 }],
-  ['ScrollView', { width: 300, height: 200 }],
-].map(([componentName, props], index) => {
-  const handle = { stateNode: {} };
-  handle.stateNode.node = fabric.createNode(2 + index, componentName, 1, props, handle);
-  return handle;
-});
-const [spacer, field, filler, scrollView] = globalThis.handles.map(({ stateNode }) => stateNode.node);
-[spacer, field, filler].forEach((child) => fabric.appendChild(scrollView, child));
-const root = fabric.createChildSet();
-fabric.appendChildToSet(root, scrollView);
-fabric.completeRoot(1, root);
-)JAVASCRIPT"));
+    loadScrollViewAround("['View', { height: 100 }], ['TextInput', { accessible: true, height: 48, text: 'abc' }], "
+                         "['View', { height: 600 }]");
     fabricHost_->injectFocusCommand(3);
     settle();
 
