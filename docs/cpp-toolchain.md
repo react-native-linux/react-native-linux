@@ -6013,8 +6013,10 @@ skipped as well, because Yoga has already decided it is not on screen.
 
 The set is read from the **committed shadow tree**, not from the retained scene. Both carry the tree and both
 carry mount order, but only the shadow tree carries the event emitters `onFocus` and `onBlur` go through, so
-reading the scene would cost a second lookup to emit anything. It is not a per-frame walk: a commit produces one
-new root object, so an unchanged root pointer is an unchanged focusable set, and the walk runs once per commit.
+reading the scene would cost a second lookup to emit anything. It is not a per-frame walk, and not a per-commit one
+either, because every scroll step commits. A new root only marks the set stale and checks that the focused node is
+still mounted, visible and enabled. The walk runs when something reads the set: Tab, a press, a touch, a `focus`
+command, a `<Modal>` that presents or dismisses, or a focused node that failed that check.
 
 ### Traversal, and what the model owns
 
@@ -6777,9 +6779,9 @@ The editor keeps the unmasked buffer. `EditorModel::displayText` replaces each g
 in `TextInputState`. Before that asynchronous update arrives, retained-scene masking protects drawn text and both
 automation tree dumps. Upstream Yoga measurement during that interval is tracked separately in #877.
 
-Every mounted field gets a buffer. `InputDispatcher` collects `TextInput` nodes in the same per-commit walk that
-collects focusables and hands them to the controller, so a field that is never focused still publishes its masked
-string on the first frame. The headless render paths dispatch one empty input frame before reading the scene for
+Every mounted field gets a buffer. On each commit `InputDispatcher` compares the tree with the last one it processed,
+skips the subtrees they share, and hands every new or changed `TextInput` node to the controller, so a field that is
+never focused still publishes its masked string on the first frame. The headless render paths dispatch one empty input frame before reading the scene for
 the same reason — a frame is not only what the compositor sent, it is also where fields publish.
 react-native-macos#423 is the bug this arrangement is shaped around.
 
@@ -7372,9 +7374,9 @@ subtree extent, so a modal with a backdrop damages the whole surface and a trans
 `LinuxMountingManager::topmostOverlayTag`, and finds its node in the committed tree.
 
 - *Focus trap.* `InputDispatcher::collectFocusables` still walks the whole tree, and every mounted field still
-  reaches `TextInputController::setMountedFields`, so a draft beneath a modal keeps its buffer. Only the tags
+  reaches `TextInputController::adoptField`, so a draft beneath a modal keeps its buffer. Only the tags
   handed to `FocusModel::setFocusableTags` are filtered to the overlay's subtree. The dispatcher re-reads them when
-  the committed root or the topmost overlay changes. A dismissal can be committed before it is mounted, so for a
+  the topmost overlay changes, and on demand after a commit. A dismissal can be committed before it is mounted, so for a
   moment the scene still presents an overlay the committed tree no longer holds. The dispatcher then keeps its
   last settled state until the mount, so a nested dismissal restores one level rather than all of them.
 - *Initial focus and restore.* `FocusModel` keeps a stack of presented overlays and their invokers. An overlay it

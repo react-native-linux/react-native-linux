@@ -81,7 +81,7 @@ protected:
             commitOptions);
 
         mountedField_ = newestFieldNode();
-        controller_->setMountedFields({mountedField_});
+        controller_->adoptField(mountedField_);
     }
 
     std::shared_ptr<const TextInputShadowNode> newestFieldNode() {
@@ -351,7 +351,7 @@ protected:
                               std::make_shared<const ChildList>())}));
         mountedField_ = newestFieldNode();
         controller_ = std::make_unique<TextInputController>(uiManager_, mountingManager_, kSurfaceId);
-        controller_->setMountedFields({mountedField_});
+        controller_->adoptField(mountedField_);
         controller_->setFocusedNode(mountedField_);
     }
 
@@ -391,6 +391,31 @@ protected:
         facebook::react::ComponentDescriptorParameters{
             .eventDispatcher = stateDispatcher_, .contextContainer = contextContainer_, .flavor = nullptr}};
 };
+
+/** The mask is a state write of its own, so a field nobody focuses shows its text until the dispatcher knows it. */
+TEST_F(StateRecordingTextInputControllerTest, APasswordFieldFromASkippedCommitIsMaskedInTheNextFrame) {
+    constexpr Tag kLaterFieldTag = 21;
+    const auto makeRecordedField = [this](Tag tag, folly::dynamic props) {
+        return react_native_linux::makeConfiguredShadowNode(stateFieldDescriptor_, tag, kSurfaceId, contextContainer_,
+                                                            std::move(props), std::make_shared<const ChildList>());
+    };
+    const auto password =
+        makeRecordedField(kFieldTag, folly::dynamic::object("secureTextEntry", true)("text", "sample"));
+    react_native_linux::InputDispatcher dispatcher(uiManager_, mountingManager_, kSurfaceId);
+    dispatcher.dispatch({});
+
+    react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>(ChildList{password}));
+    react_native_linux::commitChildren(
+        *shadowTree_, std::make_shared<const ChildList>(
+                          ChildList{password, makeRecordedField(kLaterFieldTag, folly::dynamic::object())}));
+    dispatcher.dispatch({});
+    dispatcher.finishInputFrame();
+
+    const auto writes = takeStateWrites();
+    ASSERT_EQ(writes.size(), 1U);
+    uiManager_->updateState(writes.front());
+    EXPECT_EQ(newestFieldNode()->getStateData().attributedStringBox.getValue().getString(), "••••••");
+}
 
 void StateRecordingTextInputControllerTest::expectEmptyWritesOnReveal(const std::vector<InputEvent>& events) {
     constexpr Tag kSecondFieldTag = 21;
@@ -544,7 +569,7 @@ TEST_F(StateRecordingTextInputControllerTest, DisablingSecureEntryWithNewTextUse
 
     commitRecordedProps(
         folly::dynamic::object("secureTextEntry", false)("text", "public")("mostRecentEventCount", eventCount));
-    controller_->setMountedFields({newestFieldNode()});
+    controller_->adoptField(newestFieldNode());
     controller_->publishPendingChange();
     EXPECT_TRUE(takeStateWrites().empty());
 

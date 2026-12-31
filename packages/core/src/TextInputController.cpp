@@ -102,37 +102,27 @@ void TextInputController::TextInputField::adoptShadowNode(const std::shared_ptr<
     editor.setSecure(props.secureTextEntry);
 }
 
-void TextInputController::setMountedFields(const std::vector<std::shared_ptr<const TextInputShadowNode>>& shadowNodes) {
-    std::unordered_map<facebook::react::Tag, TextInputField> mounted;
+void TextInputController::adoptField(const std::shared_ptr<const TextInputShadowNode>& shadowNode) {
+    const auto [entry, isNew] = fields_.try_emplace(shadowNode->getTag());
+    TextInputField& field = entry->second;
 
-    mounted.reserve(shadowNodes.size());
+    field.adoptShadowNode(shadowNode);
 
-    for (const std::shared_ptr<const TextInputShadowNode>& shadowNode : shadowNodes) {
-        const auto existing = fields_.find(shadowNode->getTag());
+    if (!isNew) {
+        reconcile(field);
 
-        if (existing != fields_.end()) {
-            existing->second.adoptShadowNode(shadowNode);
-            reconcile(existing->second);
-            mounted.emplace(shadowNode->getTag(), std::move(existing->second));
-
-            continue;
-        }
-
-        // A field is seeded from its own state rather than from zero, so a `defaultValue` and a mounted `value`
-        // are there to be edited rather than replaced by the first keystroke.
-        const std::string reactTreeText = shadowNode->getStateData().reactTreeAttributedString.getString();
-        TextInputField field;
-
-        field.adoptShadowNode(shadowNode);
-        field.editor.setSegmenter(kPlatformTextSegmenter);
-        field.editor.setText(reactTreeText);
-        field.editor.setSelectionRange(reactTreeText.size(), reactTreeText.size());
-        field.reactTreeText = reactTreeText;
-        field.emittedText = reactTreeText;
-        mounted.emplace(shadowNode->getTag(), std::move(field));
+        return;
     }
 
-    fields_ = std::move(mounted);
+    // A field is seeded from its own state rather than from zero, so a `defaultValue` and a mounted `value`
+    // are there to be edited rather than replaced by the first keystroke.
+    const std::string reactTreeText = shadowNode->getStateData().reactTreeAttributedString.getString();
+
+    field.editor.setSegmenter(kPlatformTextSegmenter);
+    field.editor.setText(reactTreeText);
+    field.editor.setSelectionRange(reactTreeText.size(), reactTreeText.size());
+    field.reactTreeText = reactTreeText;
+    field.emittedText = reactTreeText;
 }
 
 void TextInputController::setFocusedNode(const std::shared_ptr<const facebook::react::ShadowNode>& shadowNode) {
