@@ -261,6 +261,10 @@ bool readBooleanArgument(const folly::dynamic& args, size_t index) {
 }
 
 void applyDestination(ScrollTargetAxis& axis, const ScrollDestination& destination) {
+    // Of two commands in one frame the last one wins, also when the content is already where it asks for.
+    axis.pendingOffset.reset();
+    axis.pendingVelocity.reset();
+
     if (!destination.hasWork) {
         return;
     }

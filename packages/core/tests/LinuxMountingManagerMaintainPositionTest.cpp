@@ -411,9 +411,10 @@ TEST(LinuxMountingManagerMaintainPositionTest, RowsPrependedWhileTheFrameThreadS
     });
     float controllerOffset = kStartOffset;
     float scrolled = 0.0F;
+    int checkedFrames = 0;
     int displacedFrames = 0;
 
-    while (!hasMountedAll) {
+    do {
         for (const MaintainedScrollOffset& maintained : mountingManager.takeMaintainedScrollOffsets()) {
             controllerOffset += maintained.correction.y;
         }
@@ -429,10 +430,13 @@ TEST(LinuxMountingManagerMaintainPositionTest, RowsPrependedWhileTheFrameThreadS
         if (mountingManager.frameInRoot(kFirstRowTag + 1, kSurfaceTag).value().origin.y != -scrolled) {
             displacedFrames++;
         }
-    }
+
+        checkedFrames++;
+    } while (!hasMountedAll);
 
     mountingThread.join();
 
+    EXPECT_GT(checkedFrames, 0);
     EXPECT_EQ(displacedFrames, 0);
 }
 

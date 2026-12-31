@@ -1853,6 +1853,21 @@ TEST_F(ScrollControllerTest, AnAnimatedScrollToTheStartInTheFrameOfAPrependEndsA
                 0, 1);
 }
 
+TEST_F(ScrollControllerTest, TheLastOfTwoScrollsInAFrameWinsAlsoWhenTheContentIsAlreadyThere) {
+    ScrollController controller = makeControllerAtTheEndOfTenRows();
+    const auto scrollTo = [](double offset) {
+        return SceneCommand{.tag = 20, .name = "scrollTo", .args = folly::dynamic::array(0, offset, false)};
+    };
+
+    scrollToThenAdvance(controller, 100);
+    commitTenRowsChanged(0, 2, 0);
+    react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
+    controller.dispatchCommands({scrollTo(200), scrollTo(300)});
+    advanceAsTheHostDoes(controller);
+
+    EXPECT_EQ(mountingManager_->scrollOffset(20).value().y, 300);
+}
+
 TEST_F(ScrollControllerTest, AScrollToEndInTheFrameOfAnAppendThatAlsoTrimsReachesTheEnd) {
     for (const bool isAnimated : {true, false}) {
         ScrollController controller = makeControllerAtTheEndOfTenRows();

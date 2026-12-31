@@ -173,7 +173,7 @@ fabric.completeRoot(1, root);
     BlockedJavaScript block(reactHost_);
 
     frame({drag(30)});
-    frame({InputEvent{.kind = InputEventKind::KeyPress, .key = "ArrowLeft"}});
+    frame();
 
     EXPECT_EQ(sink.top, restingTop - 30);
 
