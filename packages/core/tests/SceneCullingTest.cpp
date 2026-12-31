@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <thread>
 #include <utility>
@@ -287,6 +288,21 @@ TEST(SceneCullingTest, ARowAnAnimationMovesWithoutACommitIsFoundWhereItIsNow) {
     EXPECT_FALSE(list.isVisible(rowTag(30)));
 }
 
+TEST(SceneCullingTest, ADescendantAnAnimationMovesIsFoundThroughEveryAncestor) {
+    List list;
+    const Tag child = rowTag(30) + 1;
+
+    // Row 30 is at 1500, so its child moves to 100, beside the 200-point wide rows.
+    addChild(list.scene, rowTag(30), makePaintedView(child, makeRect(250, 0, 40, 40), red()));
+    EXPECT_FALSE(list.isVisible(child));
+
+    list.scene.applyAnimatedProps(
+        child, folly::dynamic::object("transform", folly::dynamic::array(folly::dynamic::object("translateY", -1400))));
+
+    EXPECT_TRUE(list.isVisible(child));
+    EXPECT_EQ(list.scene.findNodeAtPoint(kSurfaceTag, {.x = 260, .y = 110}).tag, child);
+}
+
 TEST(SceneCullingTest, AChildListedUnderAFormerParentAfterItsDeletionIsSkipped) {
     List list;
     const ShadowView row = rowAt(1, propsWithBackground(blue()));
@@ -324,6 +340,32 @@ TEST(SceneCullingTest, TextIsKeptForAsFarAsItsGlyphsCanReachAndNoFurther) {
     attachment.parentShadowView = makeView(kFirstRowTag + 3, makeRect(0, 0, 10, 300));
     ASSERT_TRUE(attachment.isAttachment());
     EXPECT_TRUE(isTextVisibleFrom(650, {attachment, fragmentOf("a", 10)}));
+}
+
+TEST(SceneCullingTest, ALineHeightBoundsHowFarALongMessageIsTrustedToReach) {
+    static constexpr int kMessageCount = 40;
+    static constexpr float kMessageHeight = 340;
+    const auto paintedMessages = [](float lineHeight) {
+        List list;
+        AttributedString::Fragment message = fragmentOf(std::string(1000, 'a'), 14);
+
+        message.textAttributes.lineHeight = lineHeight;
+
+        for (int row = 0; row < kMessageCount; ++row) {
+            addChild(list.scene, kContentTag,
+                     makeText(rowTag(row) + 1,
+                              makeRect(0, static_cast<float>(row) * kMessageHeight, 400, kMessageHeight), {message}));
+        }
+
+        list.scrollTo(20 * kMessageHeight);
+
+        return std::ranges::count_if(std::views::iota(0, kMessageCount),
+                                     [&list](int row) { return list.isVisible(rowTag(row) + 1); });
+    };
+
+    // The viewport shows message 20 alone; the others are above it, kept for the 71 lines each could have.
+    EXPECT_EQ(paintedMessages(20), 5);
+    EXPECT_EQ(paintedMessages(std::numeric_limits<float>::quiet_NaN()), 9);
 }
 
 TEST(SceneCullingTest, AFieldsTextNeverLeavesItsBox) {

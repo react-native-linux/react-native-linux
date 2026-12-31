@@ -1329,7 +1329,8 @@ constexpr facebook::react::Float kGlyphReachInFontSizes = 3;
  * Glyphs draw outside the measured frame (see *Vertical metrics (#110)* in docs/cpp-toolchain.md) and only
  * SkParagraph knows by how much, so this counts instead: every byte is at most one font size wide, and greedy
  * wrapping leaves at most half of a line empty. A short frame is overhung by those lines and by nothing else.
- * Combining marks stacked higher than `kGlyphReachInFontSizes` can still exceed it.
+ * Combining marks stacked higher than `kGlyphReachInFontSizes` can still exceed it, and so can the lines a short
+ * frame has no room for when they mix font sizes under one small `lineHeight`.
  */
 facebook::react::Rect textExtent(const facebook::react::Rect& frame, const SceneTextContent& text) {
     using facebook::react::Float;
@@ -1347,9 +1348,10 @@ facebook::react::Rect textExtent(const facebook::react::Rect& frame, const Scene
         const facebook::react::Size attachment = fragment.parentShadowView.layoutMetrics.frame.size;
         const facebook::react::Size shadowOffset = attributes.textShadowOffset.value_or(facebook::react::Size{});
 
-        // `fmax` answers with the other operand for the NaN React Native spells "unset" with.
+        // The NaN React Native spells "unset" with fails every comparison, and `fmax` answers with the other operand.
         fontSize = std::max(fontSize, size);
-        lineHeight = std::fmax(std::max(lineHeight, size * kGlyphReachInFontSizes), attributes.lineHeight);
+        lineHeight =
+            std::max(lineHeight, attributes.lineHeight > 0 ? attributes.lineHeight : size * kGlyphReachInFontSizes);
         advance += static_cast<Float>(fragment.string.size()) * (size + std::fmax(attributes.letterSpacing, 0.0F));
         shadowReach = std::max(shadowReach, std::max(std::abs(shadowOffset.width), std::abs(shadowOffset.height)) +
                                                 (std::fmax(attributes.textShadowRadius, 0.0F) * 3));
