@@ -1,7 +1,7 @@
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
 import { AppRegistry, Text, TextInput } from "react-native";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 type Screens = { Board: undefined; Settings: undefined; More: undefined };
 
@@ -9,10 +9,10 @@ const Stack = createNativeStackNavigator<Screens>();
 
 function Field({ name, onSubmit, keepFocus }: { name: string; onSubmit: () => void; keepFocus?: boolean }) {
   const field = useRef<TextInput>(null);
+  useEffect(() => field.current?.focus(), []);
   return (
     <TextInput
       ref={field}
-      autoFocus
       submitBehavior="submit"
       style={{ height: 48, margin: 8 }}
       onFocus={() => console.log(`stack: ${name} focus`)}
