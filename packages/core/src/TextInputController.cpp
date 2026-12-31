@@ -821,8 +821,13 @@ facebook::react::TextInputEventEmitter::Metrics TextInputController::makeMetrics
  */
 facebook::react::Rect TextInputController::contentBox(const TextInputShadowNode& shadowNode) const {
     const facebook::react::LayoutMetrics layoutMetrics = shadowNode.getLayoutMetrics();
+    // The committed frame is behind the painted one while a surrounding `<ScrollView>` moves.
+    const std::optional<facebook::react::Rect> paintedFrame =
+        mountingManager_->frameInRoot(shadowNode.getTag(), surfaceId_);
     const facebook::react::Point origin =
-        uiManager_->getRelativeLayoutMetrics(shadowNode, nullptr, {.includeTransform = true}).frame.origin;
+        paintedFrame.has_value()
+            ? paintedFrame.value().origin
+            : uiManager_->getRelativeLayoutMetrics(shadowNode, nullptr, {.includeTransform = true}).frame.origin;
     const facebook::react::EdgeInsets& insets = layoutMetrics.contentInsets;
 
     return facebook::react::Rect{

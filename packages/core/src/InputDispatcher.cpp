@@ -225,6 +225,12 @@ bool isFocusableNode(const facebook::react::ShadowNode& shadowNode) {
     return !viewProps->accessibilityState.has_value() || !viewProps->accessibilityState.value().disabled;
 }
 
+/** The committed offset is behind the scene's while JavaScript is busy, and is all there is before the mount. */
+facebook::react::Point scrollOffsetOnScreen(const LinuxMountingManager& mountingManager,
+                                            const facebook::react::ScrollViewShadowNode& scrollView) {
+    return mountingManager.scrollOffset(scrollView.getTag()).value_or(scrollView.getStateData().contentOffset);
+}
+
 /**
  * The committed shadow node a scene tag names. Node identity is the Fabric tag on both sides, so this is the whole
  * translation from "what was painted here" to "what can receive an event"; a tag the scene holds and this tree
@@ -1238,7 +1244,7 @@ void InputDispatcher::scrollFocusedNodeIntoView() const {
         std::static_pointer_cast<const facebook::react::ScrollViewShadowNode>(scrollViewAncestor);
 
     const facebook::react::Size viewportSize = scrollView->getLayoutMetrics().frame.size;
-    const facebook::react::Point contentOffset = scrollView->getStateData().contentOffset;
+    const facebook::react::Point contentOffset = scrollOffsetOnScreen(*mountingManager_, *scrollView);
     const std::shared_ptr<const facebook::react::ShadowNode> paragraph = paragraphOfFocusedLink();
     const facebook::react::LayoutMetrics targetMetrics = uiManager_->getRelativeLayoutMetrics(
         paragraph == nullptr ? *focusedNode_ : *paragraph, scrollView.get(), {.includeTransform = false});
@@ -1376,9 +1382,8 @@ std::shared_ptr<const facebook::react::ScrollViewShadowNode> InputDispatcher::ke
  * `scrollFocusedNodeIntoView` does, so a keyboard scroll reaches `VirtualizedList` as the same event cadence a
  * wheel does. `scrollEnabled={false}` is refused there rather than tested here, for the same reason.
  *
- * The offset read is the committed `ScrollViewState`'s, which is the same offset the scroll-into-view geometry
- * reads and lags the controller's authoritative one by the event beat that publishes it — so two scroll keys
- * inside a single frame aim at one destination rather than two. Keys arrive one per frame from the compositor.
+ * The offset read is the last frame's, so two scroll keys inside a single frame aim at one destination rather than
+ * two. Keys arrive one per frame from the compositor.
  */
 void InputDispatcher::scrollByKey(const InputEvent& event) const {
     if (focusedNode_ != nullptr && isTextInputComponent(focusedNode_->getComponentName())) {
@@ -1402,7 +1407,7 @@ void InputDispatcher::scrollByKey(const InputEvent& event) const {
     const facebook::react::Size viewportSize = scrollView->getLayoutMetrics().frame.size;
     const facebook::react::Size contentSize = scrollView->getStateData().getContentSize();
     const facebook::react::EdgeInsets contentInset = scrollView->getConcreteProps().contentInset;
-    const facebook::react::Point contentOffset = scrollView->getStateData().contentOffset;
+    const facebook::react::Point contentOffset = scrollOffsetOnScreen(*mountingManager_, *scrollView);
 
     const ScrollAxisBounds bounds = intent->isHorizontal ? ScrollAxisBounds{.contentLength = contentSize.width,
                                                                             .viewportLength = viewportSize.width,

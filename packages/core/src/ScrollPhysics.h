@@ -91,8 +91,8 @@ double velocityForTravel(double distance, double decelerationRate);
 
 /**
  * Applies a directly tracked delta — a touchpad finger, which moves the content one-to-one — and reports the
- * velocity that delta implies over the frame it arrived in. That velocity is what the fling starts from when the
- * finger lifts.
+ * velocity that delta implies over the frame it arrived in, or over one touchpad report if the frame was shorter.
+ * That velocity is what the fling starts from when the finger lifts.
  */
 ScrollAxisState dragAxis(const ScrollAxisState& axis, double delta, double frameMilliseconds,
                          const ScrollAxisBounds& bounds);

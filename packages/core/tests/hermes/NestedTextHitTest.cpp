@@ -223,7 +223,6 @@ TEST(NestedTextHitTest, AnUnmountedParagraphIsForgotten) {
 TEST(NestedTextHitTest, ALinkInARowScrolledIntoViewTakesThePress) {
     constexpr Point kPress{.x = 5, .y = 60};
     const Rect viewport = makeRect(0, 0, 300, 100);
-    const auto scrollAt = [&](float y) { return makeScrollView(20, viewport, {.x = 0, .y = y}, viewport); };
     ShadowView row = makeParagraph(kParagraphTag, makeRect(0, 1050, 300, 40), "");
     RetainedScene scene;
 
@@ -232,11 +231,11 @@ TEST(NestedTextHitTest, ALinkInARowScrolledIntoViewTakesThePress) {
             facebook::react::ParagraphState{*textOf({{kLinkTag, "documentation"}}, 300).attributedString, {}, {}}),
         facebook::react::ShadowNodeFamily::Weak{});
     scene.createSurfaceRoot(kSurfaceTag, kSurfaceSize);
-    addChild(scene, kSurfaceTag, scrollAt(0));
+    addChild(scene, kSurfaceTag, makeScrollView(20, viewport, {}, viewport));
     addChild(scene, 20, row);
 
     for (const float offset : {0.0F, 1000.0F, 0.0F, 1000.0F}) {
-        scene.updateNode(scrollAt(offset));
+        scene.setScrollOffset(20, Point{.x = 0, .y = offset});
 
         const bool isShown = offset > 0;
         const SceneHit hit = scene.findNodeAtPoint(kSurfaceTag, kPress);

@@ -516,9 +516,13 @@ struct SceneAccessibility {
     facebook::react::AccessibilityValue value;
 };
 
-/** What a `<ScrollView>`'s overlay indicators are drawn from (#49): its content size and which axes may show one. */
+/**
+ * What a `<ScrollView>`'s overlay indicators are drawn from (#49): its content size and which axes may show one. The
+ * inset is only for `LinuxMountingManager::takeMountedScroll`.
+ */
 struct SceneScrollIndicators {
     facebook::react::Size content;
+    facebook::react::EdgeInsets inset;
     bool vertical{true};
     bool horizontal{true};
 };
@@ -537,17 +541,6 @@ struct SceneMaintainedScroll {
     ScrollAxisBounds verticalBounds;
     std::vector<ScrollChildFrame> horizontalChildren;
     std::vector<ScrollChildFrame> verticalChildren;
-
-    /**
-     * The offset the last mount moved this ScrollView to, held until `ScrollViewState` carries it back.
-     *
-     * The platform's copy of the offset is written back through `ConcreteState::updateState`, so the state lags
-     * the scene by at least a commit — and until it catches up, the `contentOffset` arriving on a `ShadowView` is
-     * a *stale* number rather than a newer one. Preferring this over it is what makes two prepends in a row
-     * compound: without it the second is measured from the offset the first already superseded, and 120 becomes
-     * 280 twice instead of 440. It is cleared the moment the state agrees, which is the acknowledgement.
-     */
-    std::optional<facebook::react::Point> adoptedOffset;
 };
 
 struct SceneNode {
@@ -611,12 +604,14 @@ struct SceneNode {
     std::optional<SceneActivityIndicatorContent> activityIndicator;
 
     /**
-     * The `contentOffset` a `<ScrollView>` mounted with, and the marker that this node is one at all.
+     * Where a `<ScrollView>` is scrolled to on screen, and the marker that this node is one at all. `ScrollViewState`
+     * seeds it at the mount; then only `setScrollOffset` and `maintainScrollPositions` change it, because an offset in
+     * a later commit can only be an older copy of this one.
      *
      * Fabric lays a ScrollView's children out relative to the ScrollView itself and never moves them, so scrolling
      * is entirely this number: children are composed from the frame origin minus it. That is the same
-     * `-contentOffset` translation `ScrollViewShadowNode::getContentOriginOffset` applies for hit testing, so the
-     * picture and the hit test agree by construction.
+     * `-contentOffset` translation `ScrollViewShadowNode::getContentOriginOffset` applies, but with an offset that can
+     * be newer than the shadow tree's, so only the scene's own hit test always agrees with the picture.
      */
     std::optional<facebook::react::Point> scrollContentOffset;
 
@@ -658,15 +653,23 @@ struct RejectedNonFiniteProp {
 using SceneNodes = std::unordered_map<facebook::react::Tag, SceneNode>;
 
 /**
- * Where a mounting transaction moved a maintaining `<ScrollView>`'s content to, for whoever owns the scroll
- * position.
+ * How far a mounting transaction moved a maintaining `<ScrollView>`'s content, for whoever owns the scroll position.
+ * It is a difference, because the content can have been scrolled on by the time the owner reads it.
  *
  * The scene applies the adjustment to itself, so the picture the mount produces is already correct; this is how
  * the platform's own copy of the offset is told about it, and it is drained the way a command queue is.
  */
 struct MaintainedScrollOffset {
     facebook::react::Tag tag{};
-    facebook::react::Point offset{};
+    facebook::react::Point correction{};
+};
+
+/** The sizes a mounted `<ScrollView>` scrolls within, and the corrections its mounts made for them. */
+struct MountedScroll {
+    facebook::react::Size viewportSize;
+    facebook::react::Size contentSize;
+    facebook::react::EdgeInsets contentInset;
+    facebook::react::Point correction{};
 };
 
 struct ScenePaintState;
@@ -909,6 +912,15 @@ public:
      * *Holding the visible content still* in docs/cpp-toolchain.md.
      */
     std::vector<MaintainedScrollOffset> maintainScrollPositions();
+
+    /** Where a mounted `<ScrollView>` is scrolled to on screen, or nothing for any other tag. */
+    std::optional<facebook::react::Point> scrollOffset(facebook::react::Tag tag) const;
+
+    /**
+     * Moves a mounted `<ScrollView>`'s content and damages it. Returns whether that changed anything, which an offset
+     * that is not finite never does.
+     */
+    bool setScrollOffset(facebook::react::Tag tag, facebook::react::Point offset);
 
     /**
      * The non-finite values the mutations just applied carried, in arrival order, for its caller to count and

@@ -180,6 +180,59 @@ void LinuxMountingManager::setEditorState(facebook::react::Tag tag, const SceneE
     hasPendingDamage_ = hasPendingDamage_ || hasChanged;
 }
 
+void LinuxMountingManager::setScrollOffset(facebook::react::Tag tag, facebook::react::Point offset) {
+    const std::lock_guard<std::mutex> guard(sceneMutex_);
+
+    for (const MaintainedScrollOffset& maintained : maintainedScrollOffsets_) {
+        if (maintained.tag == tag) {
+            offset += maintained.correction;
+        }
+    }
+
+    const bool hasChanged = scene_.setScrollOffset(tag, offset);
+
+    hasPendingDamage_ = hasPendingDamage_ || hasChanged;
+}
+
+std::optional<MountedScroll> LinuxMountingManager::takeMountedScroll(facebook::react::Tag tag) {
+    const std::lock_guard<std::mutex> guard(sceneMutex_);
+    const auto entry = scene_.nodes().find(tag);
+
+    if (entry == scene_.nodes().end() || !entry->second.scrollIndicators.has_value()) {
+        return std::nullopt;
+    }
+
+    const SceneScrollIndicators& content = entry->second.scrollIndicators.value();
+    MountedScroll mounted{.viewportSize = entry->second.layoutMetrics.frame.size,
+                          .contentSize = content.content,
+                          .contentInset = content.inset};
+
+    std::erase_if(maintainedScrollOffsets_, [tag, &mounted](const MaintainedScrollOffset& maintained) {
+        if (maintained.tag != tag) {
+            return false;
+        }
+
+        mounted.correction += maintained.correction;
+
+        return true;
+    });
+
+    return mounted;
+}
+
+std::optional<facebook::react::Point> LinuxMountingManager::scrollOffset(facebook::react::Tag tag) const {
+    const std::lock_guard<std::mutex> guard(sceneMutex_);
+
+    return scene_.scrollOffset(tag);
+}
+
+std::optional<facebook::react::Rect> LinuxMountingManager::frameInRoot(facebook::react::Tag tag,
+                                                                       facebook::react::SurfaceId surfaceId) const {
+    const std::lock_guard<std::mutex> guard(sceneMutex_);
+
+    return scene_.frameInRoot(tag, surfaceId);
+}
+
 SceneFrame LinuxMountingManager::takeFrame() {
     const std::lock_guard<std::mutex> guard(sceneMutex_);
 

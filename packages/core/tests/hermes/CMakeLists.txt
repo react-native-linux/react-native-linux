@@ -138,6 +138,7 @@ add_executable(rnl_core_hermes_tests
     RuntimeSchedulerErrorTest.cpp
     SafeAreaContextTest.cpp
     SQLiteModuleTest.cpp
+    ScrollWhileBlockedTest.cpp
     StatusBarManagerModuleTest.cpp
     TextDecoderTest.cpp
     TextInputCommandTest.cpp
