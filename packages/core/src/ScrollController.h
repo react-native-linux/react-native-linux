@@ -20,7 +20,7 @@ namespace react_native_linux {
 
 /**
  * One axis of one `<ScrollView>`: the position and velocity the physics owns, plus what arrived for it since the
- * last frame.
+ * last frame. The position is exact, so steps smaller than a device pixel add up.
  *
  * Deltas and notches are separate because they mean different things. A touchpad delta is displacement that has
  * already happened and moves the content one-to-one; a wheel notch moves the target of the ease, so its distance is

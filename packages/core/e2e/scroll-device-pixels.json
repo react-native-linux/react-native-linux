@@ -1,0 +1,22 @@
+{
+  "name": "scroll-device-pixels",
+  "bundle": "scroll-device-pixels.js",
+  "ready": "scroll-device-pixels: committed",
+  "frames": 900,
+  "steps": [
+    "sleep 500",
+    "move 160 100",
+    "sleep 100",
+    "wheel down 3",
+    "await scroll-device-pixels: topMomentumScrollEnd",
+    "click 160 100",
+    "await scroll-device-pixels: topScroll at 64",
+    "sleep 500"
+  ],
+  "expect": ["scroll-device-pixels: topMomentumScrollEnd at 121", "scroll-device-pixels: topScroll at 64"],
+  "reject": [".5"],
+  "screenshot": {
+    "golden": "scroll-device-pixels.png",
+    "maxDifferentPixels": 40
+  }
+}

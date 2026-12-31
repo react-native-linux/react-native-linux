@@ -56,6 +56,7 @@
 #include <react/renderer/graphics/Color.h>
 #include <react/renderer/graphics/Rect.h>
 #include <react/renderer/graphics/Transform.h>
+#include <react/renderer/graphics/rounding.h>
 #include <react/renderer/imagemanager/primitives.h>
 #include <react/utils/ContextContainer.h>
 
@@ -1031,7 +1032,8 @@ void readScrollContent(SceneNode& node, const facebook::react::ShadowView& shado
     }
 
     if (!node.scrollContentOffset.has_value()) {
-        node.scrollContentOffset = scrollState->getData().contentOffset;
+        node.scrollContentOffset = facebook::react::roundToPixel<&std::round>(scrollState->getData().contentOffset,
+                                                                              node.layoutMetrics.pointScaleFactor);
     }
 
     node.clipsChildren = true;
@@ -1741,12 +1743,15 @@ std::vector<MaintainedScrollOffset> RetainedScene::maintainScrollPositions() {
         std::vector<ScrollChildFrame> horizontalChildren = contentChildFrames(nodes_, node, true);
         std::vector<ScrollChildFrame> verticalChildren = contentChildFrames(nodes_, node, false);
         const facebook::react::Point offset = node.scrollContentOffset.value();
-        const facebook::react::Point adjusted{.x = static_cast<facebook::react::Float>(maintainedScrollOffset(
-                                                  offset.x, maintained.horizontalChildren, horizontalChildren,
-                                                  maintained.maintaining, maintained.horizontalBounds)),
-                                              .y = static_cast<facebook::react::Float>(maintainedScrollOffset(
-                                                  offset.y, maintained.verticalChildren, verticalChildren,
-                                                  maintained.maintaining, maintained.verticalBounds))};
+        const facebook::react::Point exact{.x = static_cast<facebook::react::Float>(maintainedScrollOffset(
+                                               offset.x, maintained.horizontalChildren, horizontalChildren,
+                                               maintained.maintaining, maintained.horizontalBounds)),
+                                           .y = static_cast<facebook::react::Float>(maintainedScrollOffset(
+                                               offset.y, maintained.verticalChildren, verticalChildren,
+                                               maintained.maintaining, maintained.verticalBounds))};
+        // The end of a list with a fractional inset is not on a device pixel, so neither is an offset clamped to it.
+        const facebook::react::Point adjusted =
+            facebook::react::roundToPixel<&std::round>(exact, node.layoutMetrics.pointScaleFactor);
 
         maintained.horizontalChildren = std::move(horizontalChildren);
         maintained.verticalChildren = std::move(verticalChildren);
