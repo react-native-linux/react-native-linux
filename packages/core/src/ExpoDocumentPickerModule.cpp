@@ -43,15 +43,31 @@ folly::dynamic pickResult(const DocumentPicking& picking, const FileChooserReque
 
     folly::dynamic assets = folly::dynamic::array;
 
-    for (const std::string& uri : uris.value()) {
-        if (picking.stopping.load()) {
-            break;
+    try {
+        for (const std::string& uri : uris.value()) {
+            assets.push_back(assetOf(pickedDocument(uri, copyInto, picking.mimeGlobs, picking.stopping)));
+        }
+    } catch (...) {
+        if (copyInto.has_value()) {
+            for (const folly::dynamic& asset : assets) {
+                std::filesystem::remove(pathFromFileUri(asset["uri"].getString()));
+            }
         }
 
-        assets.push_back(assetOf(pickedDocument(uri, copyInto, picking.mimeGlobs)));
+        throw;
     }
 
     return folly::dynamic::object("canceled", false)("assets", std::move(assets));
+}
+
+/** A rejection with the `code` upstream's native modules give their errors. */
+Value rejected(Runtime& runtime, const char* message, const char* code) {
+    const facebook::jsi::Object error = facebook::jsi::JSError(runtime, message).value().asObject(runtime);
+    const facebook::jsi::Object promise = runtime.global().getPropertyAsObject(runtime, "Promise");
+
+    error.setProperty(runtime, "code", code);
+
+    return promise.getPropertyAsFunction(runtime, "reject").callWithThis(runtime, promise, error);
 }
 
 /**
@@ -83,8 +99,6 @@ private:
         }
 
         std::optional<std::filesystem::path> copyInto;
-        facebook::react::AsyncPromise<folly::dynamic> promise(runtime, jsInvoker_);
-        Value promiseObject = promise.get(runtime);
 
         if (options.getProperty(runtime, "copyToCacheDirectory").asBool()) {
             const char* home = std::getenv("HOME");
@@ -94,20 +108,19 @@ private:
                     .cache;
 
             if (!cache.has_value() || fileSystem_.applicationDirectory.empty()) {
-                promise.reject(facebook::react::Error("This host has no cache directory to copy documents into."));
-
-                return promiseObject;
+                return rejected(runtime, "This host has no cache directory to copy documents into.", "ERR_UNAVAILABLE");
             }
 
             copyInto = cache.value() / "DocumentPicker";
         }
 
         if (picking_.isPicking.exchange(true)) {
-            promise.reject(
-                facebook::react::Error("Different document picking in progress. Await other document picking first."));
-
-            return promiseObject;
+            return rejected(runtime, "Different document picking in progress. Await other document picking first.",
+                            "ERR_PICKING_IN_PROGRESS");
         }
+
+        facebook::react::AsyncPromise<folly::dynamic> promise(runtime, jsInvoker_);
+        Value promiseObject = promise.get(runtime);
 
         picking_.worker.post([promise = std::move(promise), request = std::move(request),
                               copyInto = std::move(copyInto), &picking = picking_]() mutable {

@@ -1,7 +1,7 @@
 import "./install-whatwg-url.ts";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
-import { AppRegistry, View } from "react-native";
+import { AppRegistry, Pressable } from "react-native";
 import { useEffect } from "react";
 
 const describeAsset = async (asset: DocumentPicker.DocumentPickerAsset): Promise<string> => {
@@ -38,7 +38,14 @@ const ExpoDocumentPickerApp = (): React.JSX.Element => {
     void report();
   }, []);
 
-  return <View style={{ backgroundColor: "#101418", flex: 1 }} />;
+  return (
+    <Pressable
+      onPress={() => {
+        console.log("expo-document-picker: pressed");
+      }}
+      style={{ backgroundColor: "#101418", flex: 1 }}
+    />
+  );
 };
 
 AppRegistry.registerComponent("ExpoDocumentPickerApp", () => ExpoDocumentPickerApp);

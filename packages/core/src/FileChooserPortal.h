@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DocumentPicker.h"
+#include "OpenUriPortal.h"
 #include "SdBus.h"
 
 #include <atomic>
@@ -22,7 +23,7 @@ namespace react_native_linux {
 class FileChooserPortal final {
 public:
     explicit FileChooserPortal(SdBusOpener openBus = sd_bus_open_user,
-                               std::chrono::microseconds timeout = std::chrono::seconds(5));
+                               std::chrono::microseconds timeout = kPortalCallTimeout);
 
     /**
      * Blocks until the user answers, so never on the JavaScript thread. Returns the chosen URIs, or `nullopt` when the

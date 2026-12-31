@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -32,10 +33,11 @@ struct PickedDocument {
 
 /**
  * The file at the chooser's `uri`, copied under a new name into `copyInto` when there is one, as
- * `expo-document-picker` copies into its cache. Throws for anything but a readable regular file on this machine.
+ * `expo-document-picker` copies into its cache. Throws for anything but a readable regular file on this machine, and
+ * for a copy that fails or that `stopping` cuts short.
  */
 [[nodiscard]] PickedDocument pickedDocument(const std::string& uri,
                                             const std::optional<std::filesystem::path>& copyInto,
-                                            const std::filesystem::path& mimeGlobs);
+                                            const std::filesystem::path& mimeGlobs, const std::atomic<bool>& stopping);
 
 } // namespace react_native_linux
