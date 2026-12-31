@@ -92,11 +92,12 @@ inline PointerTargetTransform transformOfHit(const SceneHit& hit) {
  * because text arrives as a commit and a field that also inserted the keys would double every composed
  * character.
  *
- * Threading contract: `dispatch` runs on the platform frame thread. Everything it touches is documented as
- * callable from any thread — `ShadowTreeRegistry::visit` and `ShadowTree::getCurrentRevision` take a shared lock,
- * shadow nodes are immutable once committed, `EventQueue::enqueueEvent` takes its own mutex, and the mounting
- * manager's focus mark is written under the same mutex that guards the scene. The scene hit test takes that mutex
- * too, which is the mutex an animation frame's synchronous prop update already writes under, so a press is
+ * Threading contract: `dispatch` and `dispatchCommands` run on the platform frame thread, which alone marks the
+ * focusable list stale, rebuilds it and reads it; a commit on another thread is only noticed there. Everything it
+ * touches is documented as callable from any thread — `ShadowTreeRegistry::visit` and `ShadowTree::getCurrentRevision`
+ * take a shared lock, shadow nodes are immutable once committed, `EventQueue::enqueueEvent` takes its own mutex, and
+ * the mounting manager's focus mark is written under the same mutex that guards the scene. The scene hit test takes
+ * that mutex too, which is the mutex an animation frame's synchronous prop update already writes under, so a press is
  * answered against one frame's scene state rather than against half of two. `onHardwareBackPress` is called on the
  * frame thread too, so it must only hand the event to the JavaScript thread, never run JavaScript itself.
  */
@@ -154,7 +155,27 @@ private:
     void emitFocusEvent(const facebook::react::ShadowNode& shadowNode, bool isFocused) const;
     void emitSwitchChange(const facebook::react::ShadowNode& shadowNode) const;
 
+    /** Follows the newest commit: adopts its changed fields, keeps or blurs the focused node, marks the list stale. */
     void syncFocusables();
+
+    /**
+     * Hands over every field that is new or changed since `previous`, focused or not, because an unfocused field
+     * still has its password mask to apply. `previous` is the last tree this walked, so a skipped revision loses
+     * nothing, and a subtree both trees share is not visited.
+     */
+    void adoptChangedFields(const facebook::react::ShadowNode& shadowNode, const facebook::react::ShadowNode* previous);
+
+    /**
+     * The focused node's clone in `syncedRoot_`, or null when it or an ancestor no longer lets it hold focus. A family
+     * never changes parent, so a node focused inside the topmost `<Modal>` is still inside it.
+     */
+    std::shared_ptr<const facebook::react::ShadowNode> newestFocusedNode() const;
+
+    /**
+     * Rebuilds the focusable list if a commit left it stale. Everything that reads `focusableNodes_`, or asks
+     * `focusModel_` to move focus to a tag, calls this first.
+     */
+    void refreshFocusables();
     void collectFocusables(const facebook::react::ShadowNode& shadowNode, bool isHidden, bool isOutsideOverlay);
     std::shared_ptr<const facebook::react::ShadowNode> scopeRoot() const;
     void applyFocusTransition(const FocusTransition& transition, bool preventScroll = false);
@@ -163,7 +184,7 @@ private:
     void scrollByKey(const InputEvent& event) const;
     std::shared_ptr<const facebook::react::ScrollViewShadowNode> keyboardScrollTarget() const;
     std::shared_ptr<const facebook::react::ShadowNode> focusableNode(facebook::react::Tag tag) const;
-    facebook::react::Tag focusableAncestorTag(const facebook::react::ShadowNode& shadowNode) const;
+    facebook::react::Tag focusableAncestorTag(const facebook::react::ShadowNode& shadowNode);
 
     std::shared_ptr<facebook::react::UIManager> uiManager_;
     std::shared_ptr<LinuxMountingManager> mountingManager_;
@@ -171,7 +192,7 @@ private:
     PointerRouter router_;
     FocusModel focusModel_;
     std::vector<std::shared_ptr<const facebook::react::ShadowNode>> focusableNodes_;
-    std::vector<std::shared_ptr<const TextInputShadowNode>> textInputNodes_;
+    bool areFocusablesStale_{false};
     std::shared_ptr<const facebook::react::ShadowNode> focusedNode_;
     std::shared_ptr<const facebook::react::ShadowNode> syncedRoot_;
 

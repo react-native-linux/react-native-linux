@@ -11,7 +11,6 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
-#include <vector>
 
 #include <react/renderer/components/textinput/TextInputEventEmitter.h>
 #include <react/renderer/core/ReactPrimitives.h>
@@ -67,10 +66,10 @@ public:
                         std::shared_ptr<LinuxMountingManager> mountingManager, facebook::react::SurfaceId surfaceId);
 
     /**
-     * Refreshes the `<TextInput>` nodes once per commit in mount order. Each field keeps its buffer until
-     * its node leaves the tree.
+     * Takes a `<TextInput>` node a commit added or changed. A known field keeps its buffer until
+     * `reconcileFields`, which adopts a new controlled value and drops a field whose node left the tree.
      */
-    void setMountedFields(const std::vector<std::shared_ptr<const TextInputShadowNode>>& shadowNodes);
+    void adoptField(const std::shared_ptr<const TextInputShadowNode>& shadowNode);
 
     /**
      * Follows the focus model. A field that loses focus keeps its buffer, so tabbing away and back does not

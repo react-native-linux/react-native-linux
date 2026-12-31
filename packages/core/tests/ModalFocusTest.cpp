@@ -204,13 +204,17 @@ private:
         })};
     ComponentDescriptorParameters parameters_{
         .eventDispatcher = eventDispatcher_, .contextContainer = contextContainer_, .flavor = nullptr};
+
+protected:
     facebook::react::ViewComponentDescriptor viewDescriptor_{parameters_};
+    facebook::react::ShadowTree* shadowTree_{nullptr};
+
+private:
     react_native_linux::SwitchComponentDescriptor switchDescriptor_{parameters_};
     react_native_linux::TextInputComponentDescriptor fieldDescriptor_{parameters_};
     react_native_linux::ModalHostComponentDescriptor modalDescriptor_{parameters_};
     facebook::react::ScrollViewComponentDescriptor scrollViewDescriptor_{parameters_};
     react_native_linux::PassThroughShadowTreeDelegate shadowTreeDelegate_;
-    facebook::react::ShadowTree* shadowTree_{nullptr};
 };
 
 TEST_F(ModalFocusTest, PresentingMovesFocusInsideAndTabCyclesOnlyThere) {
@@ -224,6 +228,141 @@ TEST_F(ModalFocusTest, PresentingMovesFocusInsideAndTabCyclesOnlyThere) {
 
     EXPECT_EQ(takeFocusedTags(), (std::vector<Tag>{kFirstButtonTag, kSecondButtonTag, kFirstButtonTag, kSecondButtonTag,
                                                    kFirstButtonTag}));
+}
+
+/** Everything a commit alone can do to focus, with no input in the frame that notices it (#994). */
+class FocusAcrossCommitsTest : public ModalFocusTest {
+protected:
+    std::shared_ptr<const ShadowNode> container(ChildList children, folly::dynamic props = folly::dynamic::object()) {
+        return node(viewDescriptor_, kContainerTag, std::move(props), std::move(children));
+    }
+
+    /** Focuses the button inside the container, then commits `children` and runs a frame without input. */
+    void replaceFocusedTreeWith(ChildList children) {
+        present({container({button(kInvokerTag)})});
+        focus(kInvokerTag);
+        takeEvents();
+        present(std::move(children));
+        dispatcher_->dispatch({});
+    }
+
+    /** As `replaceFocusedTreeWith`, but as React commits a prop change: the same families, cloned. */
+    void cloneFocusedTreeWith(folly::dynamic containerProps, folly::dynamic buttonProps) {
+        present({container({button(kInvokerTag)})});
+        focus(kInvokerTag);
+        takeEvents();
+
+        const auto mounted = shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
+        const auto clone = cloneWithProps(*mounted->getChildren().front(), std::move(buttonProps));
+
+        present(
+            {cloneWithProps(*mounted, std::move(containerProps), std::make_shared<const ChildList>(ChildList{clone}))});
+        dispatcher_->dispatch({});
+    }
+
+    std::shared_ptr<const ShadowNode> cloneWithProps(const ShadowNode& shadowNode, folly::dynamic props,
+                                                     std::shared_ptr<const ChildList> children = nullptr) {
+        return shadowNode.clone(
+            {.props = viewDescriptor_.cloneProps(facebook::react::PropsParserContext{kSurfaceId, *contextContainer_},
+                                                 shadowNode.getProps(), facebook::react::RawProps{std::move(props)}),
+             .children = std::move(children)});
+    }
+
+    static constexpr Tag kContainerTag = 60;
+    const std::vector<std::string> blurOnly_{"21:topBlur"};
+};
+
+TEST_F(FocusAcrossCommitsTest, UnmountingTheFocusedNodeBlursIt) {
+    replaceFocusedTreeWith({container({})});
+
+    EXPECT_EQ(takeEvents(), blurOnly_);
+}
+
+TEST_F(FocusAcrossCommitsTest, HidingTheFocusedNodeBlursIt) {
+    cloneFocusedTreeWith(folly::dynamic::object(), folly::dynamic::object("display", "none"));
+
+    EXPECT_EQ(takeEvents(), blurOnly_);
+}
+
+TEST_F(FocusAcrossCommitsTest, HidingAnAncestorOfTheFocusedNodeBlursIt) {
+    cloneFocusedTreeWith(folly::dynamic::object("display", "none"), folly::dynamic::object());
+
+    EXPECT_EQ(takeEvents(), blurOnly_);
+}
+
+TEST_F(FocusAcrossCommitsTest, DisablingTheFocusedNodeBlursIt) {
+    cloneFocusedTreeWith(folly::dynamic::object(),
+                         folly::dynamic::object("accessibilityState", folly::dynamic::object("disabled", true)));
+
+    EXPECT_EQ(takeEvents(), blurOnly_);
+}
+
+TEST_F(FocusAcrossCommitsTest, MovingTheFocusedNodeToAnotherParentKeepsItsFocus) {
+    replaceFocusedTreeWith({container({}), button(kInvokerTag)});
+    dispatcher_->dispatch({keyPress("Enter")});
+
+    EXPECT_EQ(takeEvents(), (std::vector<std::string>{"21:topKeyDown", "21:topClick"}));
+}
+
+/** Space activates a button and not a link, so a stale clone would still click. */
+TEST_F(FocusAcrossCommitsTest, TheFocusedNodeAnswersWithItsNewestProps) {
+    cloneFocusedTreeWith(folly::dynamic::object(), folly::dynamic::object("accessibilityRole", "link"));
+    dispatcher_->dispatch({keyPress(" ")});
+
+    EXPECT_EQ(takeEvents(), (std::vector<std::string>{"21:topKeyDown"}));
+}
+
+TEST_F(FocusAcrossCommitsTest, TabFollowsTheOrderOfTheNewestCommit) {
+    const std::shared_ptr<const ShadowNode> first = button(kFirstButtonTag);
+    const std::shared_ptr<const ShadowNode> focused = button(kInvokerTag);
+    const std::shared_ptr<const ShadowNode> second = button(kSecondButtonTag);
+
+    present({first, focused, second});
+    focus(kInvokerTag);
+    present({second, focused, first});
+    dispatcher_->dispatch({});
+    takeEvents();
+
+    dispatcher_->dispatch({keyPress("Tab")});
+
+    EXPECT_EQ(takeFocusedTags(), (std::vector<Tag>{kFirstButtonTag}));
+}
+
+TEST_F(FocusAcrossCommitsTest, APressFocusesANodeFromTheNewestCommit) {
+    present({button(kFirstButtonTag)});
+    dispatcher_->dispatch({});
+    present({button(kFirstButtonTag), button(kSecondButtonTag)});
+    dispatcher_->dispatch({press(50, 60)});
+
+    EXPECT_EQ(takeFocusedTags(), (std::vector<Tag>{kSecondButtonTag}));
+}
+
+TEST_F(FocusAcrossCommitsTest, TheFirstKeyReachesAFieldTheSameFrameMounted) {
+    present({button(kInvokerTag)});
+    dispatcher_->dispatch({});
+    present({field(kFieldTag), button(kInvokerTag)});
+    dispatcher_->dispatch({keyPress("Tab"), keyPress("a")});
+    dispatcher_->finishInputFrame();
+
+    const std::vector<std::string> events = takeEvents();
+
+    EXPECT_EQ(std::count(events.begin(), events.end(), "20:topChange"), 1);
+}
+
+/** The focusable list must not keep the previous tree's nodes alive until something reads it again. */
+TEST_F(FocusAcrossCommitsTest, ACommitReleasesTheListOfTheTreeBeforeIt) {
+    const std::shared_ptr<const ShadowNode> focused = button(kFirstButtonTag);
+
+    present({focused, button(kSecondButtonTag)});
+    dispatcher_->dispatch({keyPress("Tab")});
+
+    const std::weak_ptr<const ShadowNode> dropped =
+        shadowTree_->getCurrentRevision().rootShadowNode->getChildren().back();
+
+    present({focused});
+    dispatcher_->dispatch({});
+
+    EXPECT_TRUE(dropped.expired());
 }
 
 /** `onShow`'s `ref.focus()` and `autoFocus` arrive as commands, which drain after the present and so win. */

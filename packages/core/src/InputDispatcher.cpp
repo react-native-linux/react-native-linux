@@ -432,6 +432,8 @@ void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands
             continue;
         }
 
+        refreshFocusables();
+
         const std::optional<bool> focusVisible = readFocusVisible(command.args);
         const FocusTransition transition = focusVisible.has_value()
                                                ? focusModel_.focusTagWithVisibility(command.tag, focusVisible.value())
@@ -776,6 +778,7 @@ void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
     const std::optional<FocusDirection> direction = focusDirectionForKey(event.key, event.modifiers.shift);
 
     if (direction.has_value()) {
+        refreshFocusables();
         applyFocusTransition(focusModel_.move(direction.value()));
 
         return;
@@ -913,19 +916,96 @@ void InputDispatcher::syncFocusables() {
         router_.cancelPress();
     }
 
+    // Before the focus transition below, so a commit that dropped the focused field finds the new field set
+    // already in place, and so every mounted field has a buffer before anything can be typed into one.
+    if (root != nullptr) {
+        adoptChangedFields(*root, syncedRoot_.get());
+    }
+
+    textInputController_.reconcileFields();
+
+    const bool isSameOverlay = overlayTag == syncedOverlayTag_;
+
     syncedRoot_ = root;
     syncedOverlayTag_ = overlayTag;
     overlayNode_ = overlay;
     focusableNodes_.clear();
-    textInputNodes_.clear();
+    areFocusablesStale_ = true;
 
-    if (root != nullptr) {
-        collectFocusables(*root, false, overlayNode_ != nullptr);
+    if (isSameOverlay) {
+        if (focusModel_.focusedTag() == kNoTag) {
+            return;
+        }
+
+        // The focused node survived the commit as a new clone. Holding the old one would measure the activation
+        // click against a frame that is no longer mounted.
+        if (std::shared_ptr<const facebook::react::ShadowNode> focused = newestFocusedNode(); focused != nullptr) {
+            focusedNode_ = std::move(focused);
+
+            return;
+        }
     }
 
-    // Before the focus transition below, so a commit that dropped the focused field finds the new field set
-    // already in place, and so every mounted field has a buffer before anything can be typed into one.
-    textInputController_.setMountedFields(textInputNodes_);
+    refreshFocusables();
+}
+
+void InputDispatcher::adoptChangedFields(const facebook::react::ShadowNode& shadowNode,
+                                         const facebook::react::ShadowNode* previous) {
+    static const std::vector<std::shared_ptr<const facebook::react::ShadowNode>> kNoChildren;
+    const auto& previousChildren = previous == nullptr ? kNoChildren : previous->getChildren();
+    auto unmatched = previousChildren.begin();
+
+    for (const std::shared_ptr<const facebook::react::ShadowNode>& child : shadowNode.getChildren()) {
+        const auto match = std::find_if(unmatched, previousChildren.end(), [&child](const auto& candidate) {
+            return candidate->getTag() == child->getTag();
+        });
+        const facebook::react::ShadowNode* previousChild = nullptr;
+
+        if (match != previousChildren.end()) {
+            previousChild = match->get();
+            unmatched = match + 1;
+        }
+
+        if (previousChild == child.get()) {
+            continue;
+        }
+
+        if (const auto field = std::dynamic_pointer_cast<const TextInputShadowNode>(child); field != nullptr) {
+            textInputController_.adoptField(field);
+        }
+
+        adoptChangedFields(*child, previousChild);
+    }
+}
+
+std::shared_ptr<const facebook::react::ShadowNode> InputDispatcher::newestFocusedNode() const {
+    if (syncedRoot_ == nullptr) {
+        return nullptr;
+    }
+
+    std::shared_ptr<const facebook::react::ShadowNode> node;
+
+    for (const auto& [parent, index] : focusedNode_->getFamily().getAncestors(*syncedRoot_)) {
+        node = parent.get().getChildren()[static_cast<size_t>(index)];
+
+        if (isDisplayNone(*node)) {
+            return nullptr;
+        }
+    }
+
+    return node != nullptr && isFocusableNode(*node) ? node : nullptr;
+}
+
+void InputDispatcher::refreshFocusables() {
+    if (!areFocusablesStale_) {
+        return;
+    }
+
+    areFocusablesStale_ = false;
+
+    if (syncedRoot_ != nullptr) {
+        collectFocusables(*syncedRoot_, false, overlayNode_ != nullptr);
+    }
 
     std::vector<facebook::react::Tag> focusableTags;
 
@@ -935,7 +1015,7 @@ void InputDispatcher::syncFocusables() {
         focusableTags.push_back(focusable->getTag());
     }
 
-    const FocusTransition transition = focusModel_.setFocusableTags(std::move(focusableTags), overlayTag);
+    const FocusTransition transition = focusModel_.setFocusableTags(std::move(focusableTags), syncedOverlayTag_);
 
     if (transition.hasChanged) {
         applyFocusTransition(transition);
@@ -943,8 +1023,6 @@ void InputDispatcher::syncFocusables() {
         return;
     }
 
-    // The focused node survived the commit as a new clone. Holding the old one would measure the activation click
-    // against a frame that is no longer mounted.
     if (focusModel_.focusedTag() != kNoTag) {
         focusedNode_ = focusableNode(focusModel_.focusedTag());
     }
@@ -958,13 +1036,6 @@ void InputDispatcher::collectFocusables(const facebook::react::ShadowNode& shado
 
         if (!isChildHidden && !isChildOutsideOverlay && isFocusableNode(*child)) {
             focusableNodes_.push_back(child);
-        }
-
-        const std::shared_ptr<const TextInputShadowNode> textInput =
-            std::dynamic_pointer_cast<const TextInputShadowNode>(child);
-
-        if (textInput != nullptr) {
-            textInputNodes_.push_back(textInput);
         }
 
         collectFocusables(*child, isChildHidden, isChildOutsideOverlay);
@@ -1123,7 +1194,9 @@ std::shared_ptr<const facebook::react::ShadowNode> InputDispatcher::focusableNod
  * `deepestAncestorMatching` is the walk, shared with the scroll-into-view geometry's own nearest-`<ScrollView>`
  * search; this call's predicate is "is a focusable tag".
  */
-facebook::react::Tag InputDispatcher::focusableAncestorTag(const facebook::react::ShadowNode& shadowNode) const {
+facebook::react::Tag InputDispatcher::focusableAncestorTag(const facebook::react::ShadowNode& shadowNode) {
+    refreshFocusables();
+
     const std::shared_ptr<const facebook::react::ShadowNode> ancestor = deepestAncestorMatching(
         shadowNode, *syncedRoot_, [this](const std::shared_ptr<const facebook::react::ShadowNode>& child) {
             return focusableNode(child->getTag()) != nullptr;
