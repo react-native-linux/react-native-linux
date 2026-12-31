@@ -88,20 +88,25 @@ const routerProject = (): string => {
   return projectRoot;
 };
 
-describe("expoRouterTransformOptions", () => {
-  it("uses the root configured by the app's Expo Router plugin", () => {
-    const projectRoot = routerProject();
-    symlinkSync(
-      path.resolve(import.meta.dirname, "../../test-harness/node_modules"),
-      path.join(projectRoot, "node_modules"),
-    );
-    mkdirSync(path.join(projectRoot, "src/app"), { recursive: true });
-    writeFileSync(
-      path.join(projectRoot, "app.json"),
-      JSON.stringify({ expo: { plugins: [["expo-router", { root: "routes" }]] } }),
-    );
+const configuredProject = (usesRouter: boolean, reactCompiler: boolean): string => {
+  const projectRoot = usesRouter ? routerProject() : makeProject(null);
+  const plugins = usesRouter ? [["expo-router", { root: "routes" }]] : [];
+  const appJson = { expo: { experiments: { reactCompiler }, plugins } };
+  const modules = path.resolve(import.meta.dirname, "../../test-harness/node_modules");
+  symlinkSync(modules, path.join(projectRoot, "node_modules"));
+  mkdirSync(path.join(projectRoot, "src/app"), { recursive: true });
+  writeFileSync(path.join(projectRoot, "app.json"), JSON.stringify(appJson));
+  return projectRoot;
+};
 
-    expect(expoRouterTransformOptions(projectRoot)).toStrictEqual({ routerRoot: "routes" });
+describe("expoRouterTransformOptions", () => {
+  it.each([
+    { options: {}, reactCompiler: false, usesRouter: false },
+    { options: { reactCompiler: "true" }, reactCompiler: true, usesRouter: false },
+    { options: { routerRoot: "routes" }, reactCompiler: false, usesRouter: true },
+    { options: { reactCompiler: "true", routerRoot: "routes" }, reactCompiler: true, usesRouter: true },
+  ])("reads the app config, router $usesRouter, compiler $reactCompiler", ({ options, reactCompiler, usesRouter }) => {
+    expect(expoRouterTransformOptions(configuredProject(usesRouter, reactCompiler))).toStrictEqual(options);
   });
 
   it("does not resolve Expo for a non-Expo app", () => {
