@@ -28,6 +28,7 @@ const menuTest = "packages/test-harness/e2e/menu-view.json";
 const opSQLiteTest = "packages/test-harness/e2e/op-sqlite-reload.json";
 const nitroTest = "packages/test-harness/e2e/nitro-reload.json";
 const unistylesTest = "packages/test-harness/e2e/unistyles-dark.json";
+const blur = "packages/test-harness/e2e/screen-chrome-blur.json";
 
 const ecosystemMatrix: readonly EcosystemRow[] = [
   { flagshipVersion: "1.95.0", issue: 167, packageName: "lucide-react-native", state: "in progress" },
@@ -42,6 +43,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
     state: "works",
     test: "packages/test-harness/e2e/screen-chrome-resized.json",
   },
+  { flagshipVersion: "3.5.3", packageName: "@rnw-community/react-native-screen-chrome", state: "shimmed", test: blur },
   { flagshipVersion: "~58.0.23", issue: 155, packageName: "expo", state: "blocked" },
   { flagshipVersion: "~58.0.4", packageName: "expo-blur", state: "shimmed", test: "packages/expo/e2e/expo-blur.json" },
   { flagshipVersion: "~58.0.15", issue: 156, packageName: "expo-constants", state: "in progress" },
