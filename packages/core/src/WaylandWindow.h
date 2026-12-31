@@ -245,7 +245,8 @@ public:
 
     /**
      * Commits the surface with no new buffer, so the compositor keeps showing the last one and still answers the
-     * frame callback. Nothing is presented, so it asks for no feedback, and `FrameTiming` starts a new run.
+     * frame callback. Nothing is presented, so it asks for no feedback, and `FrameTiming` starts a new run. While the
+     * last frame's callback is outstanding there is nothing to commit, and the loop ticks on its fallback timeout.
      */
     void commitWithoutBuffer();
     bool isPresentationSupported() const noexcept;

@@ -762,10 +762,10 @@ and asserts the loop advanced once per timeout — with a negative control that 
 the loop stops re-registering. `hello_react --raf-trace packages/core/test-bundles/raf-order.js 3` is the three
 ordering rules as a trace a bundle prints for itself, over synthetic 60 Hz timestamps so the trace is
 reproducible; the `raf-order` e2e scenario asserts that trace under cage. The `raf-idle` scenario asserts the
-narrower end-to-end claim: `raf-idle.js` commits one static view and then does nothing but re-register, so nothing
-damages, nothing scrolls and no native animation runs, and its tick counter advancing is the proof that
-**the loop keeps ticking while nothing else repaints**. The scenario also allows only a few presented frames, so an
-idle tick that presents again fails it.
+narrower end-to-end claim: `raf-idle.js` commits one static view and then does nothing but re-register for 120
+ticks, so nothing damages, nothing scrolls and no native animation runs, and its tick counter advancing is the
+proof that **the loop keeps ticking while nothing else repaints**. Tick 120 then changes the color, and `minIdleGapMs` needs a
+second without a presented frame before it, so an idle tick that presents fails the scenario.
 
 It fails on any Vulkan validation error too (#985), so a local run needs the Khronos validation layer,
 `vulkan-validationlayers` on Ubuntu. Without it the scenario fails because the layer never loads.
@@ -3478,12 +3478,13 @@ Two properties fall out of it rather than being special-cased:
 
 - **A new swapchain is a full repaint.** `createBackbuffers` seeds every list with the whole surface, so startup
   and every resize repaint everything, for every image, before any partial redraw happens.
-- **An idle frame uses no Vulkan.** An empty list means that image was painted after the last change, so the picture on
-  screen is current. `drawFrame` then acquires, submits and presents nothing. `WaylandWindow::commitWithoutBuffer`
-  only asks for the next `wl_surface.frame` and commits, and the compositor keeps showing the last buffer. That keeps
-  `requestAnimationFrame` at the display rate while nothing changes. The other images keep what they owe and take it
-  when they are next presented. Before, an idle frame acquired and presented an unchanged image with a submission
-  that had no fence, so the renderer destroyed acquire semaphores that were still in use (#985).
+- **An idle frame uses no Vulkan.** An empty list means that image was painted after the last change, so the picture
+  on screen is current. `drawFrame` then acquires, submits and presents nothing. `WaylandWindow::commitWithoutBuffer`
+  only asks for the next `wl_surface.frame` and commits, and the compositor keeps showing the last buffer. It does
+  neither while the last frame's callback is outstanding, because a commit would discard that frame's feedback. That
+  keeps `requestAnimationFrame` at the display rate while nothing changes. The other images keep what they owe and
+  take it when they are next presented. Before, an idle frame acquired and presented an unchanged image with a
+  submission that had no fence, so the renderer destroyed acquire semaphores that were still in use (#985).
 
   A pending `--screenshot` capture is the one thing that overrides the idle path: the frame is painted even when
   every image is current, so the readback is ordered after real submitted work. See *Window goldens*.

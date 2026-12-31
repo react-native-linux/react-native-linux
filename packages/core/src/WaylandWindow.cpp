@@ -360,8 +360,14 @@ void WaylandWindow::requestPresentationFeedback() {
 }
 
 void WaylandWindow::commitWithoutBuffer() {
-    requestFrameCallback();
     hasSkippedFrame_ = true;
+
+    // The last frame is still on its way, and its own callback is armed. A commit now would discard its feedback.
+    if (frameCallback_ != nullptr) {
+        return;
+    }
+
+    requestFrameCallback();
     wl_surface_commit(surface_);
 }
 

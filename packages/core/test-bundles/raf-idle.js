@@ -3,7 +3,7 @@
 // hello_react --fabric packages/core/test-bundles/raf-idle.js
 // rnl_window --fabric packages/core/test-bundles/raf-idle.js --frames 240
 //
-// The bundle commits one static view and then never commits again, so after the first frame there is no mounting
+// The bundle commits one static view and nothing more until tick 120, so after the first frame there is no mounting
 // damage, no scroll and no native animation — nothing that would make the window redraw except the pending rAF
 // request itself. `ReactHost::hasPendingTimers` is what reports that request to the frame clock, and a frame
 // clock that did not count it would let an occluded or inactive-workspace window stop drawing, which is what
@@ -18,6 +18,9 @@
 // The tick lines are the proof. They are printed every thirtieth callback so a run of a few hundred frames is a
 // handful of lines rather than a wall, and the counter is monotonic, so "kept ticking" is an ordered trace
 // assertion rather than a screenshot.
+//
+// Tick 120 changes the color. The frame that shows it ends the span without a presented frame that `minIdleGapMs`
+// measures, so an idle tick that presents fails the scenario.
 
 const surfaceId = 1;
 const fabric = globalThis.nativeFabricUIManager;
@@ -26,7 +29,7 @@ if (fabric === undefined) {
   throw new Error('nativeFabricUIManager was not installed');
 }
 
-// One unflattened view and nothing else, because the point of the fixture is what happens after the only commit.
+// One unflattened view and nothing else, because the point of the fixture is what happens between commits.
 const boxHandle = {};
 const box = fabric.createNode(
   2,
@@ -41,6 +44,7 @@ fabric.appendChildToSet(rootChildren, box);
 fabric.completeRoot(surfaceId, rootChildren);
 
 const TICK_REPORT_INTERVAL = 30;
+const RECOLOR_TICK = 120;
 
 let tickCount = 0;
 
@@ -49,6 +53,13 @@ const tick = () => {
 
   if (tickCount % TICK_REPORT_INTERVAL === 0) {
     console.log('raf-idle: tick ' + tickCount);
+  }
+
+  if (tickCount === RECOLOR_TICK) {
+    const recoloredChildren = fabric.createChildSet();
+
+    fabric.appendChildToSet(recoloredChildren, fabric.cloneNodeWithNewProps(box, { backgroundColor: 0xff98c379 | 0 }));
+    fabric.completeRoot(surfaceId, recoloredChildren);
   }
 
   requestAnimationFrame(tick);
