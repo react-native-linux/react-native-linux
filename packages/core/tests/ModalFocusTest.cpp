@@ -542,7 +542,7 @@ TEST_F(ModalFocusTest, KeysScrollOnlyInsideTheTopmostModal) {
 
 /** The shadow tree's own hit test would find the page's content first, because the modal is declared inside it. */
 TEST_F(ModalFocusTest, TheWheelOverAModalScrollsOnlyInsideIt) {
-    ScrollController controller(uiManager_, mountingManager_, kSurfaceId);
+    ScrollController controller(uiManager_, mountingManager_, kSurfaceId, [](Tag) { return false; });
     const InputEvent wheel{.kind = InputEventKind::PointerScrollDiscrete,
                            .surfacePoint = {.x = 50, .y = 50},
                            .scrollAxis = react_native_linux::ScrollAxisKind::Vertical,
@@ -645,7 +645,7 @@ TEST_F(ModalFocusTest, PresentingANestedModalCancelsThePressBeneathItOnceAndItsD
 
 /** Between a dismissal's commit and its mount the scene still covers the page: Escape and the wheel reach nothing. */
 TEST_F(ModalFocusTest, EscapeAndTheWheelReachNothingBetweenADismissalsCommitAndItsMount) {
-    ScrollController controller(uiManager_, mountingManager_, kSurfaceId);
+    ScrollController controller(uiManager_, mountingManager_, kSurfaceId, [](Tag) { return false; });
 
     present({scrollView(kPageScrollViewTag, {modal(kModalTag, {button(kFirstButtonTag)})})});
     dispatcher_->dispatch({});

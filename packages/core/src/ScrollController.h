@@ -82,10 +82,9 @@ struct ScrollTargetAxis {
 class ScrollController final {
 public:
     /** `canFieldScroll` says whether the `<TextInput>` with this tag has lines outside its box to scroll to. */
-    ScrollController(
-        std::shared_ptr<facebook::react::UIManager> uiManager,
-        std::shared_ptr<const LinuxMountingManager> mountingManager, facebook::react::SurfaceId surfaceId,
-        std::function<bool(facebook::react::Tag)> canFieldScroll = [](facebook::react::Tag) { return false; });
+    ScrollController(std::shared_ptr<facebook::react::UIManager> uiManager,
+                     std::shared_ptr<const LinuxMountingManager> mountingManager, facebook::react::SurfaceId surfaceId,
+                     std::function<bool(facebook::react::Tag)> canFieldScroll);
 
     /**
      * Routes one frame's scroll input. Events that are not scroll events are ignored, so the caller may hand over

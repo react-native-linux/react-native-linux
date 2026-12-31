@@ -1159,6 +1159,14 @@ protected:
                               std::make_shared<const ChildList>(ChildList{inner, makeChild(22, 100, 300)}))}));
     }
 
+    /** Whether a settled ScrollView is away from its start: a `scrollTo` the start then moves it. */
+    static bool hasLeftTheStart(ScrollController& controller, Tag tag) {
+        controller.dispatchCommands({{.tag = tag, .name = "scrollTo", .args = folly::dynamic::array(0, 0, false)}});
+        controller.advance(kFrameMilliseconds60Hz);
+
+        return controller.hasDispatchedScrollEvent();
+    }
+
     /**
      * A controller over the committed ScrollView, scrolled to exactly 100 points by a command rather than by a
      * gesture — so whatever a later commit does to the offset is the only thing left that can move.
@@ -1364,6 +1372,36 @@ TEST_F(ScrollControllerTest, AWheelOverADisabledScrollViewIsTheEnclosingPages) {
     controller.advance(kFrameMilliseconds60Hz);
 
     EXPECT_TRUE(controller.hasDispatchedScrollEvent());
+}
+
+TEST_F(ScrollControllerTest, AnOverflowBelowOnePointLeavesTheWheelToThePage) {
+    commitPageOverScrollView(
+        folly::dynamic::object("width", 100)("height", 50)("contentInset", folly::dynamic::object("bottom", 0.67)), 100,
+        50);
+    ScrollController controller = makeController();
+
+    controller.dispatch({wheel(1, 50.0, 20.0)});
+    controller.advance(kFrameMilliseconds60Hz);
+    settleByDriving(controller);
+
+    EXPECT_FALSE(hasLeftTheStart(controller, 21));
+    EXPECT_TRUE(hasLeftTheStart(controller, 20));
+}
+
+TEST_F(ScrollControllerTest, AFlingOverAViewThatScrollsTheOtherWayStaysWithThePage) {
+    commitPageOverScrollView(folly::dynamic::object("width", 100)("height", 50), 300, 50);
+    ScrollController controller = makeController();
+
+    controller.dispatch({drag(10, 50.0, 20.0), scrollStop()});
+    controller.advance(kFrameMilliseconds60Hz);
+    controller.advance(kFrameMilliseconds60Hz);
+
+    EXPECT_TRUE(controller.hasDispatchedScrollEvent());
+
+    settleByDriving(controller);
+
+    EXPECT_FALSE(hasLeftTheStart(controller, 21));
+    EXPECT_TRUE(hasLeftTheStart(controller, 20));
 }
 
 TEST_F(ScrollControllerTest, AnInnerScrollViewAtItsEndKeepsTheWheel) {

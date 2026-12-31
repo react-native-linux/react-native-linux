@@ -127,7 +127,8 @@ deepestScrollView(const facebook::react::ShadowNode& hitNode, const facebook::re
 
         const ScrollAxisBounds bounds = axisBounds(readMetrics(*scrollView), isHorizontal);
 
-        if (maximumScrollOffset(bounds) > minimumScrollOffset(bounds)) {
+        // Layout on the pixel grid can leave content that fits a fraction of a point longer than its viewport.
+        if (maximumScrollOffset(bounds) - minimumScrollOffset(bounds) >= 1.0) {
             return scrollView;
         }
     }
@@ -358,9 +359,9 @@ bool ScrollController::isScrollActive() const noexcept {
 
 void ScrollController::route(const InputEvent& event) {
     if (event.kind == InputEventKind::PointerScrollStop) {
-        // The stop carries no position, and at most one ScrollView can have a finger on it, so releasing every
-        // target that has one is the same answer as remembering which one did. It is also the gesture boundary the
-        // axis lock needs: two fingers leaving is the one unambiguous "the next delta starts over" (#341).
+        // The stop carries no position, and a gesture that turned can leave a finger on several ScrollViews, so it
+        // releases every target that has one. It is also the gesture boundary the axis lock needs: two fingers leaving
+        // is the one unambiguous "the next delta starts over" (#341).
         axisLock_.release();
 
         for (auto& entry : targets_) {

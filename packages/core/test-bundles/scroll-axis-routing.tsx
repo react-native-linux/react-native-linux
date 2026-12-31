@@ -56,7 +56,7 @@ const Reply = ({ name }: { readonly name: string }): React.JSX.Element => {
 
   return (
     <ScrollView decelerationRate={FAST_DECELERATION} onScroll={reports.page} style={{ backgroundColor: "white", flex: 1 }}>
-      <ScrollView decelerationRate={FAST_DECELERATION} horizontal onScroll={reports.code} style={{ flexGrow: 0, height: 160 }}>
+      <ScrollView decelerationRate={FAST_DECELERATION} horizontal onScroll={reports.code} onScrollBeginDrag={() => log(`${name} code drag`)} style={{ flexGrow: 0, height: 160 }}>
         {Array.from({ length: 20 }, (_, index) => (
           <View key={index} style={{ backgroundColor: colors[index % colors.length], height: 160, width: 150 }} />
         ))}

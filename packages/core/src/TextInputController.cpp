@@ -364,9 +364,8 @@ void TextInputController::handleScroll(const InputEvent& event) {
  */
 TextInputController::TextInputField* TextInputController::fieldUnderPointer(facebook::react::Point surfacePoint) {
     const SceneHit hit = mountingManager_->findNodeAtPoint(surfaceId_, surfacePoint);
-    const auto entry = fields_.find(hit.tag);
 
-    return entry != fields_.end() && entry->second.canScroll ? &entry->second : nullptr;
+    return canScroll(hit.tag) ? &fields_.at(hit.tag) : nullptr;
 }
 
 bool TextInputController::canScroll(facebook::react::Tag tag) const {

@@ -43,5 +43,10 @@
     "scroll-axis-routing: page y",
     "scroll-axis-routing: page field y"
   ],
-  "reject": ["scroll-axis-routing: two views moved", "scroll-axis-routing: page x", "scroll-axis-routing: page code y"]
+  "reject": [
+    "scroll-axis-routing: two views moved",
+    "scroll-axis-routing: page x",
+    "scroll-axis-routing: page code y",
+    "scroll-axis-routing: page code drag"
+  ]
 }

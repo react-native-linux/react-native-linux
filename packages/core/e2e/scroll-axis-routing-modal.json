@@ -51,6 +51,7 @@
     "scroll-axis-routing: two views moved",
     "scroll-axis-routing: modal x",
     "scroll-axis-routing: modal code y",
+    "scroll-axis-routing: modal code drag",
     "scroll-axis-routing: page y",
     "scroll-axis-routing: page code"
   ]

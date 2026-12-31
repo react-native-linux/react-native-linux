@@ -5015,7 +5015,7 @@ directly behind a discrete one on the same axis is dropped as the duplicate it i
 `ScrollController::route` hit-tests with `UIManager::findNodeAtPoint` on the committed shadow tree and then walks
 up: `ShadowNodeFamily::getAncestors` returns the
 path from the root down as (parent, child index) pairs, and the first enabled `ScrollViewShadowNode` found walking
-that path backwards whose content overflows it on the event's axis is what scrolls. So a wide code block in a chat
+that path backwards whose content overflows it on the event's axis by a point or more is what scrolls. So a wide code block in a chat
 reply takes a sideways gesture and leaves a vertical one to the chat (#840). Overflow decides, not the offset: a
 ScrollView at its end stop keeps the wheel. When nothing on the path can scroll on that axis, the gesture does nothing.
 
