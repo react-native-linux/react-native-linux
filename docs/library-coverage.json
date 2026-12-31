@@ -1155,5 +1155,46 @@
         "test": "packages/core/tests/hermes/UnistylesTest.cpp"
       }
     ]
+  },
+  "react-native-nitro-modules": {
+    "version": "0.37.2",
+    "entries": [
+      {
+        "owners": ["NitroModules"],
+        "members": ["method.install"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/NitroModulesTest.cpp"
+      },
+      {
+        "owners": ["HybridNitroModulesProxy"],
+        "members": [
+          "method.box",
+          "method.buildType",
+          "method.createHybridObject",
+          "method.createNativeArrayBuffer",
+          "method.debug_getTotalAllocatedHybridObjects",
+          "method.getAllHybridObjectNames",
+          "method.hasHybridObject",
+          "method.hasNativeState",
+          "method.isHybridObject",
+          "method.updateMemorySize",
+          "method.version"
+        ],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/NitroModulesTest.cpp"
+      },
+      {
+        "owners": ["BoxedHybridObject"],
+        "members": ["method.unbox"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/NitroModulesTest.cpp"
+      },
+      {
+        "owners": ["HybridObject"],
+        "members": ["method.dispose", "method.equals", "method.name", "method.toString"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/NitroModulesTest.cpp"
+      }
+    ]
   }
 }

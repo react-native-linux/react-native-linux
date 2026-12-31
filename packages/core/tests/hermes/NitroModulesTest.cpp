@@ -26,7 +26,16 @@ using nitro::ThreadUtils;
 
 class NitroProbe final : public nitro::HybridObject {
 public:
+    static inline int disposals = 0;
+
     NitroProbe() : HybridObject("NitroProbe") {}
+
+    void dispose() override { ++disposals; }
+
+    std::size_t getExternalMemorySize() noexcept override {
+        ++memoryReads_;
+        return 0;
+    }
 
 private:
     void loadHybridMethods() override {
@@ -34,16 +43,21 @@ private:
         registerHybrids(this, [](nitro::Prototype& prototype) {
             prototype.registerHybridMethod("increment", &NitroProbe::increment);
             prototype.registerHybridMethod("nextFrame", &NitroProbe::nextFrame);
+            prototype.registerHybridGetter("memoryReads", &NitroProbe::memoryReads);
         });
     }
 
     double increment(double value) { return value + 1; }
+
+    double memoryReads() { return memoryReads_; }
 
     std::shared_ptr<nitro::Promise<double>> nextFrame(double value) {
         auto promise = nitro::Promise<double>::create();
         ThreadUtils::createUIThreadDispatcher()->runAsync([promise, value] { promise->resolve(value); });
         return promise;
     }
+
+    double memoryReads_{0};
 };
 
 void evaluate(ReactHost& host, const char* script) {
@@ -68,6 +82,75 @@ probe.nextFrame(17).then(value => { globalThis.trace = [result, value].join(',')
         host.dispatchAnimationFrames({});
         EXPECT_EQ(awaitGlobalString(host, "trace"), "42,17");
     }
+    nitro::HybridObjectRegistry::unregisterHybridObjectConstructor("NitroProbe");
+}
+
+TEST(NitroModulesTest, ProxyIdentifiesNativeObjectsAndReadsTheirMemorySize) {
+    nitro::HybridObjectRegistry::registerHybridObjectConstructor("NitroProbe",
+                                                                 [] { return std::make_shared<NitroProbe>(); });
+    ReactHost host;
+    evaluate(host, R"JAVASCRIPT(
+const error = globalThis.nativeModuleProxy.NitroModules.install();
+if (error !== undefined) throw new Error(error);
+const proxy = globalThis.NitroModulesProxy;
+const probe = proxy.createHybridObject('NitroProbe');
+const other = proxy.createHybridObject('NitroProbe');
+const boxed = proxy.box(probe);
+const buffer = proxy.createNativeArrayBuffer(4);
+new Uint8Array(buffer).set([1, 2, 3, 4]);
+const reads = probe.memoryReads;
+const updated = proxy.updateMemorySize(probe);
+globalThis.trace = JSON.stringify({
+  version: proxy.version,
+  buildType: proxy.buildType === ('__type' in probe ? 'debug' : 'release'),
+  registered: [proxy.hasHybridObject('NitroProbe'), proxy.hasHybridObject('Missing')],
+  listed: proxy.getAllHybridObjectNames().filter(name => name === 'NitroProbe'),
+  isHybridObject: [probe, boxed, {}].map(value => proxy.isHybridObject(value)),
+  hasNativeState: [probe, {}].map(value => proxy.hasNativeState(value)),
+  unboxed: boxed.unbox() === probe,
+  updated: [updated === probe, probe.memoryReads > reads],
+  buffer: Array.from(new Uint8Array(buffer)),
+  equals: [probe.equals(probe), probe.equals(other)],
+  text: [probe.name, probe.toString()],
+});
+)JAVASCRIPT");
+    EXPECT_EQ(awaitGlobalString(host, "trace"),
+              R"({"version":"0.37.2","buildType":true,"registered":[true,false],"listed":["NitroProbe"],)"
+              R"("isHybridObject":[true,false,false],"hasNativeState":[true,false],"unboxed":true,)"
+              R"("updated":[true,true],"buffer":[1,2,3,4],"equals":[true,false],)"
+              R"("text":["NitroProbe","[HybridObject NitroProbe]"]})");
+    nitro::HybridObjectRegistry::unregisterHybridObjectConstructor("NitroProbe");
+}
+
+TEST(NitroModulesTest, DisposeReleasesTheNativeObjectAndDetachesItFromJavaScript) {
+    nitro::HybridObjectRegistry::registerHybridObjectConstructor("NitroProbe",
+                                                                 [] { return std::make_shared<NitroProbe>(); });
+    NitroProbe::disposals = 0;
+    ReactHost host;
+    evaluate(host, R"JAVASCRIPT(
+const error = globalThis.nativeModuleProxy.NitroModules.install();
+if (error !== undefined) throw new Error(error);
+const proxy = globalThis.NitroModulesProxy;
+const allocated = () => proxy.debug_getTotalAllocatedHybridObjects();
+const before = allocated();
+const disposed = proxy.createHybridObject('NitroProbe');
+const kept = proxy.createHybridObject('NitroProbe');
+const created = allocated() - before;
+disposed.dispose();
+gc();
+// Hermes releases native state on its finalizer thread.
+const deadline = Date.now() + 5000;
+while (allocated() - before > 1 && Date.now() < deadline) {}
+let call = 'still attached';
+try { disposed.increment(1); } catch { call = 'throws'; }
+globalThis.trace = [created, allocated() - before, call, proxy.isHybridObject(disposed), kept.increment(1)].join(',');
+)JAVASCRIPT");
+#ifdef NITRO_DEBUG
+    EXPECT_EQ(awaitGlobalString(host, "trace"), "2,1,throws,false,2");
+#else
+    EXPECT_EQ(awaitGlobalString(host, "trace"), "0,0,throws,false,2");
+#endif
+    EXPECT_EQ(NitroProbe::disposals, 1);
     nitro::HybridObjectRegistry::unregisterHybridObjectConstructor("NitroProbe");
 }
 
