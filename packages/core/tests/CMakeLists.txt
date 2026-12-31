@@ -145,6 +145,7 @@ add_executable(rnl_core_tests
     DefaultFontFamilyTest.cpp
     DimensionsTest.cpp
     SceneNodeResetTest.cpp
+    SceneCullingTest.cpp
     SceneReuseTest.cpp
     ShadowTest.cpp
     EditorTest.cpp

@@ -401,6 +401,7 @@ struct CachedParagraph {
     facebook::react::ParagraphAttributes attributes;
     float width;
     std::unique_ptr<skia::textlayout::Paragraph> paragraph;
+    uint64_t lastFrame;
 };
 
 using ParagraphCache = std::unordered_map<const facebook::react::AttributedString*, CachedParagraph>;
@@ -420,7 +421,7 @@ constexpr size_t kMaximumCachedParagraphs = 512;
  * unclipped, because a line box with a tall ascender legitimately overflows its frame — see *Vertical metrics
  * (#110)* in docs/cpp-toolchain.md.
  */
-void paintParagraph(SkCanvas& canvas, const SceneTextContent& text, ParagraphCache& cache) {
+void paintParagraph(SkCanvas& canvas, const SceneTextContent& text, ParagraphCache& cache, uint64_t frame) {
     const bool isClipped = clipsToFrame(text.paragraphAttributes);
     const SkAutoCanvasRestore restore(&canvas, isClipped);
 
@@ -438,6 +439,7 @@ void paintParagraph(SkCanvas& canvas, const SceneTextContent& text, ParagraphCac
     if (found && cached->second.attributedString.lock() == text.attributedString &&
         cached->second.attributes == text.paragraphAttributes && cached->second.width == width) {
         paragraph = cached->second.paragraph.get();
+        cached->second.lastFrame = frame;
     } else {
         uncachedParagraph = layoutParagraph(*attributedString, text.paragraphAttributes, width);
         paragraph = uncachedParagraph.get();
@@ -445,7 +447,8 @@ void paintParagraph(SkCanvas& canvas, const SceneTextContent& text, ParagraphCac
             cache.insert_or_assign(attributedString, CachedParagraph{.attributedString = text.attributedString,
                                                                      .attributes = text.paragraphAttributes,
                                                                      .width = width,
-                                                                     .paragraph = std::move(uncachedParagraph)});
+                                                                     .paragraph = std::move(uncachedParagraph),
+                                                                     .lastFrame = frame});
         }
     }
 
@@ -684,7 +687,7 @@ void paintBackgroundImages(SkCanvas& canvas, const ScenePrimitive& primitive, co
     }
 }
 
-void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, ParagraphCache& paragraphCache,
+void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, ParagraphCache& paragraphCache, uint64_t frame,
                     const SkIRect& content) {
     const SceneRoundedBox borderBox = roundedBorderBox(primitive.frame, primitive.borderRadii);
     const SkRRect outer = toSkRRect(borderBox);
@@ -741,7 +744,7 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, Paragraph
     if (primitive.text.has_value() && primitive.editor.has_value()) {
         paintEditor(canvas, primitive.text.value(), primitive.editor.value());
     } else if (primitive.text.has_value()) {
-        paintParagraph(canvas, primitive.text.value(), paragraphCache);
+        paintParagraph(canvas, primitive.text.value(), paragraphCache, frame);
     }
 
     // Last, so the ring is never covered by the node's own content.
@@ -782,13 +785,17 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
     // Paragraph paint may mutate Skia's cached draw records, so reuse stays on the painting thread.
     thread_local ParagraphCache paragraphCache;
     thread_local uint64_t cachedFontGeneration = 0;
+    thread_local uint64_t frame = 0;
     const uint64_t fontGeneration = applicationFontGeneration();
+
+    ++frame;
 
     if (cachedFontGeneration != fontGeneration) {
         paragraphCache.clear();
         cachedFontGeneration = fontGeneration;
     } else if (paragraphCache.size() == kMaximumCachedParagraphs) {
-        std::erase_if(paragraphCache, [](const auto& entry) { return entry.second.attributedString.expired(); });
+        // Full, so everything the previous frame did not draw makes room for what this one will.
+        std::erase_if(paragraphCache, [](const auto& entry) { return entry.second.lastFrame + 1 < frame; });
     }
 
     // Every matrix in a snapshot is absolute, so the canvas matrix is replaced rather than concatenated. The
@@ -819,7 +826,7 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
             }
 
             canvas.setMatrix(SkMatrix::Concat(baseMatrix, toSkMatrix(primitive.matrix)));
-            paintPrimitive(canvas, primitive, paragraphCache, content);
+            paintPrimitive(canvas, primitive, paragraphCache, frame, content);
         }
 
         for (uint32_t closed = 0; closed < primitive.closesLayers; ++closed) {
