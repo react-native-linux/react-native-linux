@@ -125,17 +125,17 @@ public:
 
     void dispatchCommand(const SceneCommand& command);
 
-    /** An inactive window hides its caret and does not blink it; an active one starts over with a visible caret. */
-    void setWindowActive(bool isActive);
-
     /**
      * Advances the caret blink by one frame, and reports whether the caret changed phase.
      *
      * The blink is frame-driven rather than timer-driven because there is no timer in the frame path and
      * ADR-0001 says there will not be one. A headless run never calls it, so a caret in a golden is always in
      * its visible phase and a checked-in picture is reproducible.
+     *
+     * An inactive window hides its caret and does not blink it. The call that reports a change starts the blink over
+     * with a visible caret and does not count `frameMilliseconds`, which passed before the change.
      */
-    bool advanceCaretBlink(double frameMilliseconds);
+    bool advanceCaretBlink(double frameMilliseconds, bool isWindowActive);
 
     /** When the caret next changes phase, which is what an idle loop must be awake for (#711). */
     std::optional<double> millisecondsUntilCaretBlink() const;

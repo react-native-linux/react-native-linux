@@ -127,14 +127,11 @@ public:
 
     void setTextInputFocusSink(TextInputFocusSink* textInputFocusSink) noexcept;
 
-    /** Whether the focused field shows its caret and blinks it. */
-    void setWindowActive(bool isActive);
-
     /**
      * Advances the focused field's caret blink by one frame. Called from the frame loop rather than from a
      * timer, because there is no timer in the frame path.
      */
-    bool advanceCaretBlink(double frameMilliseconds);
+    bool advanceCaretBlink(double frameMilliseconds, bool isWindowActive);
     std::optional<double> millisecondsUntilCaretBlink() const;
 
 private:

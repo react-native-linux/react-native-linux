@@ -488,16 +488,10 @@ bool FabricHost::advanceScroll(double frameMilliseconds, std::optional<double> e
     return isScrolling;
 }
 
-void FabricHost::setWindowActive(bool isActive) {
+bool FabricHost::advanceCaretBlink(double frameMilliseconds, bool isWindowActive) {
     react_native_assert(std::this_thread::get_id() == owningThread_);
 
-    inputDispatcher_->setWindowActive(isActive);
-}
-
-bool FabricHost::advanceCaretBlink(double frameMilliseconds) {
-    react_native_assert(std::this_thread::get_id() == owningThread_);
-
-    return inputDispatcher_->advanceCaretBlink(frameMilliseconds);
+    return inputDispatcher_->advanceCaretBlink(frameMilliseconds, isWindowActive);
 }
 
 std::optional<double> FabricHost::millisecondsUntilCaretBlink() const {

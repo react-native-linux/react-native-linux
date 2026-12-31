@@ -9,6 +9,7 @@
 #include <cxxreact/JSBigString.h>
 #include <gtest/gtest.h>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,8 @@ namespace {
 constexpr facebook::react::Size kSurfaceSize{.width = 400, .height = 300};
 constexpr std::chrono::milliseconds kQuiescenceBudget{5000};
 constexpr double kFrameMilliseconds = 16.0;
+constexpr double kBlinkMilliseconds = 600.0;
+constexpr double kSleepMilliseconds = 800.0;
 constexpr char kField[] = R"JAVASCRIPT(
 const fabric = globalThis.nativeFabricUIManager;
 const handle = { stateNode: { node: null } };
@@ -79,11 +82,11 @@ TEST(FrameWakeHostTest, OnlyACaretInAFocusedFieldBoundsTheSleep) {
         const double untilBlink = fabricHost->millisecondsUntilCaretBlink().value();
 
         fabricHost->takeFrame();
-        EXPECT_FALSE(fabricHost->advanceCaretBlink(untilBlink - 1));
+        EXPECT_FALSE(fabricHost->advanceCaretBlink(untilBlink - 1, true));
         frame({});
         EXPECT_FALSE(fabricHost->hasPendingWork());
 
-        EXPECT_TRUE(fabricHost->advanceCaretBlink(1));
+        EXPECT_TRUE(fabricHost->advanceCaretBlink(1, true));
         frame({});
         EXPECT_TRUE(fabricHost->hasPendingWork());
     }
@@ -95,10 +98,12 @@ TEST(FrameWakeHostTest, OnlyACaretInAFocusedFieldBoundsTheSleep) {
     };
 
     for (const bool isActive : {false, true}) {
-        fabricHost->setWindowActive(isActive);
+        // The sleep that the change ended was longer than a blink.
+        fabricHost->advanceCaretBlink(kSleepMilliseconds, isActive);
         frame({});
         EXPECT_EQ(isCaretVisible(), isActive);
-        EXPECT_EQ(fabricHost->millisecondsUntilCaretBlink().has_value(), isActive);
+        EXPECT_EQ(fabricHost->millisecondsUntilCaretBlink(),
+                  isActive ? std::optional<double>(kBlinkMilliseconds) : std::nullopt);
     }
 
     frame({tab});

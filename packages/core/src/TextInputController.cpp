@@ -486,17 +486,15 @@ void TextInputController::publishPendingChange() {
     }
 }
 
-void TextInputController::setWindowActive(bool isActive) {
-    if (isActive == isWindowActive_) {
-        return;
+bool TextInputController::advanceCaretBlink(double frameMilliseconds, bool isWindowActive) {
+    if (isWindowActive != isWindowActive_) {
+        isWindowActive_ = isWindowActive;
+        isCaretVisible_ = true;
+        blinkMilliseconds_ = 0.0;
+
+        return focusedField() != nullptr;
     }
 
-    isWindowActive_ = isActive;
-    isCaretVisible_ = true;
-    blinkMilliseconds_ = 0.0;
-}
-
-bool TextInputController::advanceCaretBlink(double frameMilliseconds) {
     if (!isWindowActive_ || focusedField() == nullptr) {
         return false;
     }

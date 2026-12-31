@@ -791,19 +791,18 @@ TEST_F(TextInputControllerTest, AnInactiveWindowDoesNotBlinkItsCaretAndStartsOve
     commitTextInput(folly::dynamic::object());
     type("ab");
     controller_->handleKey(key("a", {.control = true}));
-    EXPECT_TRUE(controller_->advanceCaretBlink(kBlinkMilliseconds));
+    EXPECT_TRUE(controller_->advanceCaretBlink(kBlinkMilliseconds, true));
 
-    controller_->setWindowActive(false);
+    controller_->advanceCaretBlink(kBlinkMilliseconds, false);
     controller_->publishFields();
-    EXPECT_FALSE(controller_->advanceCaretBlink(kBlinkMilliseconds));
+    EXPECT_FALSE(controller_->advanceCaretBlink(kBlinkMilliseconds, false));
     EXPECT_FALSE(controller_->millisecondsUntilCaretBlink().has_value());
 
-    controller_->setWindowActive(true);
+    controller_->advanceCaretBlink(400, true);
     EXPECT_EQ(controller_->millisecondsUntilCaretBlink(), kBlinkMilliseconds);
-    EXPECT_FALSE(controller_->advanceCaretBlink(100));
-
-    controller_->setWindowActive(true);
+    EXPECT_FALSE(controller_->advanceCaretBlink(100, true));
     EXPECT_EQ(controller_->millisecondsUntilCaretBlink(), kBlinkMilliseconds - 100);
+
     controller_->handleKey(key("c", {.control = true}));
     EXPECT_EQ(clipboardText(), "ab");
 }

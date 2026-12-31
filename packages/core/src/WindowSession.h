@@ -202,6 +202,7 @@ private:
     std::chrono::steady_clock::time_point lastFrameTime_{std::chrono::steady_clock::now()};
     std::optional<double> idleFrameMilliseconds_;
     bool hasBeenActivated_{false};
+    bool isWindowActive_{true};
     FrameClock frameClock_;
     FrameJournal frameJournal_;
     EventTimeMapper eventTimeMapper_;

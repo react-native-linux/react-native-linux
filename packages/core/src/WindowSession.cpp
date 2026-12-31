@@ -174,7 +174,7 @@ void WindowSession::deliverInput(std::vector<InputEvent> events) {
 
     // The blink is advanced before the frame's input, because dispatching input is also what republishes the
     // caret into the scene: toggling afterwards would show every phase one frame late.
-    fabricHost_->advanceCaretBlink(elapsedMilliseconds);
+    fabricHost_->advanceCaretBlink(elapsedMilliseconds, isWindowActive_);
     fabricHost_->advanceImageAnimations(frameMilliseconds);
     fabricHost_->advanceControlAnimations(frameMilliseconds);
     fabricHost_->dispatchInput(events);
@@ -238,7 +238,7 @@ void WindowSession::deliverActivationUrl(const std::string& url) {
 void WindowSession::deliverToplevelState(const ToplevelState& state) {
     reactHost_.appState().onToplevelStateChanged(state);
     hasBeenActivated_ = hasBeenActivated_ || state.activated;
-    fabricHost_->setWindowActive(state.activated || !hasBeenActivated_);
+    isWindowActive_ = state.activated || !hasBeenActivated_;
 }
 
 void WindowSession::seedColorScheme() {
