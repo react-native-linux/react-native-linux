@@ -19,6 +19,7 @@
 #include <vector>
 #include <yoga/enums/Edge.h>
 #include <yoga/enums/Overflow.h>
+#include <yoga/enums/PositionType.h>
 #include <yoga/style/StyleLength.h>
 
 #include <react/renderer/attributedstring/AttributedString.h>
@@ -839,28 +840,34 @@ TEST(RetainedSceneDamageTest, ExpoBlurClampsIntensityAndFallsBackToDefaultTint) 
 
 TEST(RetainedSceneDamageTest, ScreenChromeReadsItsRampAndClampsWhatItCannotDraw) {
     using react_native_linux::BackdropRamp;
-    facebook::react::RawPropsParser parser;
-    parser.prepare<facebook::react::ScreenChromeProps>();
-    facebook::react::ContextContainer context;
-    const facebook::react::PropsParserContext propsContext{kSurfaceTag, context};
-    facebook::react::RawProps empty{folly::dynamic::object()};
-    empty.parse(parser);
-    const facebook::react::ScreenChromeProps defaults(propsContext, {}, empty);
-    EXPECT_EQ(defaults.backdropSigma, 18);
-    EXPECT_EQ(defaults.backdropRamp, BackdropRamp{});
+    const auto context = std::make_shared<const facebook::react::ContextContainer>();
+    const facebook::react::PropsParserContext propsContext{kSurfaceTag, *context};
+    const facebook::react::ScreenChromeComponentDescriptor descriptor{
+        {.eventDispatcher = {}, .contextContainer = context, .flavor = nullptr}};
+    const auto read = [&](const facebook::react::Props::Shared& source, folly::dynamic values) {
+        return std::static_pointer_cast<const facebook::react::ScreenChromeProps>(
+            descriptor.cloneProps(propsContext, source, facebook::react::RawProps{std::move(values)}));
+    };
+    testing::internal::CaptureStderr();
 
-    facebook::react::RawProps high{folly::dynamic::object("position", "bottom")("radius", 500)("plateau", 2)};
-    high.parse(parser);
-    const facebook::react::ScreenChromeProps bottom(propsContext, {}, high);
-    EXPECT_EQ(bottom.backdropSigma, 200);
-    EXPECT_EQ(bottom.backdropRamp, (BackdropRamp{.isBottom = true, .plateau = 1}));
+    const auto defaults = read(nullptr, folly::dynamic::object("plateau", 0));
+    EXPECT_EQ(defaults->backdropSigma, 18);
+    EXPECT_EQ(defaults->backdropRamp, BackdropRamp{});
 
-    facebook::react::RawProps invalid{folly::dynamic::object("radius", std::numeric_limits<double>::quiet_NaN())(
-        "plateau", std::numeric_limits<double>::quiet_NaN())};
-    invalid.parse(parser);
-    const facebook::react::ScreenChromeProps kept(propsContext, bottom, invalid);
-    EXPECT_EQ(kept.backdropSigma, 0);
-    EXPECT_EQ(kept.backdropRamp, (BackdropRamp{.isBottom = true}));
+    const auto bottom = read(nullptr, folly::dynamic::object("position", "bottom")("radius", 500)("plateau", 2));
+    EXPECT_EQ(bottom->backdropSigma, 200);
+    EXPECT_EQ(bottom->backdropRamp, (BackdropRamp{.isBottom = true, .plateau = 1}));
+
+    const auto kept = read(bottom, folly::dynamic::object("radius", std::numeric_limits<double>::quiet_NaN())(
+                                       "plateau", std::numeric_limits<double>::quiet_NaN()));
+    EXPECT_EQ(kept->backdropSigma, 0);
+    EXPECT_EQ(kept->backdropRamp, (BackdropRamp{.isBottom = true}));
+
+    const auto styled = read(nullptr, folly::dynamic::object("position", "absolute"));
+    EXPECT_EQ(styled->yogaStyle.positionType(), facebook::yoga::PositionType::Absolute);
+    EXPECT_EQ(styled->backdropRamp, BackdropRamp{});
+
+    EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
 }
 
 TEST(RetainedSceneDamageTest, OnlyOpacityLayersThatHoldABackdropAreCounted) {
