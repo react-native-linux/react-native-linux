@@ -640,6 +640,52 @@ void readTextContent(SceneNode& node, const facebook::react::ShadowView& shadowV
                                  .paragraphAttributes = paragraphState->getData().paragraphAttributes};
 }
 
+facebook::react::AttributedString placeholderText(const TextInputProps& props) {
+    facebook::react::AttributedString text;
+    facebook::react::TextAttributes attributes = props.getEffectiveTextAttributes(1.0F);
+
+    if (facebook::react::isColorMeaningful(props.placeholderTextColor)) {
+        attributes.foregroundColor = props.placeholderTextColor;
+    }
+
+    text.setBaseTextAttributes(attributes);
+
+    if (!props.placeholder.empty()) {
+        text.appendFragment(facebook::react::AttributedString::Fragment{
+            .string = props.placeholder, .textAttributes = attributes, .parentShadowView = {}});
+    }
+
+    return text;
+}
+
+bool isSameText(const std::shared_ptr<const facebook::react::AttributedString>& left,
+                const std::shared_ptr<const facebook::react::AttributedString>& right) {
+    return left == right || (left != nullptr && right != nullptr && left->isContentEqual(*right));
+}
+
+void writeEditorText(SceneNode& node, const facebook::react::AttributedString& value) {
+    SceneEditorContent& editor = node.editor.value();
+
+    editor.isPlaceholder = value.isEmpty();
+
+    if (editor.isPlaceholder) {
+        node.text.value().attributedString = editor.placeholder;
+
+        return;
+    }
+
+    facebook::react::AttributedString displayed = value;
+
+    if (editor.isSecure) {
+        for (auto& fragment : displayed.getFragments()) {
+            fragment.string = maskGraphemes(kPlatformTextSegmenter(fragment.string));
+        }
+    }
+
+    node.text.value().attributedString =
+        std::make_shared<const facebook::react::AttributedString>(std::move(displayed));
+}
+
 /**
  * The value a `<TextInput>` mounts with, and the colours its caret and selection are drawn in.
  *
@@ -652,8 +698,12 @@ void readTextContent(SceneNode& node, const facebook::react::ShadowView& shadowV
  * An empty value draws the placeholder instead, in `placeholderTextColor` when there is one. The placeholder is
  * resolved here rather than pushed into the state because upstream's `updateStateIfNeeded` treats a non-empty
  * state string as the field's content: a placeholder in there would become the value on the next commit.
+ *
+ * `publishedText` is what `setEditorState` last published for the field, and it wins over the state: a commit can carry
+ * the text of an older key press, while React's own value reaches the picture through the `EditorModel` that adopts it.
  */
-void readEditorContent(SceneNode& node, const facebook::react::ShadowView& shadowView) {
+void readEditorContent(SceneNode& node, const facebook::react::ShadowView& shadowView,
+                       const facebook::react::AttributedString* publishedText) {
     node.editor = std::nullopt;
 
     const std::shared_ptr<const TextInputProps> textInputProps =
@@ -666,45 +716,21 @@ void readEditorContent(SceneNode& node, const facebook::react::ShadowView& shado
         return;
     }
 
-    const facebook::react::AttributedString& value = textInputState->getData().attributedStringBox.getValue();
-    const bool isPlaceholder = value.isEmpty();
-    facebook::react::AttributedString displayed = value;
-
-    if (isPlaceholder) {
-        facebook::react::TextAttributes placeholderAttributes = textInputProps->getEffectiveTextAttributes(1.0F);
-
-        if (facebook::react::isColorMeaningful(textInputProps->placeholderTextColor)) {
-            placeholderAttributes.foregroundColor = textInputProps->placeholderTextColor;
-        }
-
-        displayed.setBaseTextAttributes(placeholderAttributes);
-
-        if (!textInputProps->placeholder.empty()) {
-            displayed.appendFragment(
-                facebook::react::AttributedString::Fragment{.string = textInputProps->placeholder,
-                                                            .textAttributes = placeholderAttributes,
-                                                            .parentShadowView = {}});
-        }
-    } else if (textInputProps->secureTextEntry) {
-        for (auto& fragment : displayed.getFragments()) {
-            fragment.string = maskGraphemes(kPlatformTextSegmenter(fragment.string));
-        }
-    }
-
-    node.text =
-        SceneTextContent{.attributedString = std::make_shared<const facebook::react::AttributedString>(displayed),
-                         .paragraphAttributes = textInputProps->paragraphAttributes};
-
     const uint32_t authoredCaretColorArgb = toArgb(textInputProps->cursorColor, 1.0F);
     const uint32_t authoredSelectionColorArgb = toArgb(textInputProps->selectionColor, 1.0F);
     const uint32_t caretColorArgb = authoredCaretColorArgb != 0 ? authoredCaretColorArgb : kDefaultCaretColorArgb;
     const uint32_t selectionColorArgb =
         authoredSelectionColorArgb != 0 ? authoredSelectionColorArgb : kDefaultSelectionColorArgb;
 
-    node.editor = SceneEditorContent{.caretColorArgb = textInputProps->caretHidden ? 0 : caretColorArgb,
-                                     .selectionColorArgb = selectionColorArgb,
-                                     .isPlaceholder = isPlaceholder,
-                                     .isMultiline = textInputProps->multiline};
+    node.editor = SceneEditorContent{
+        .caretColorArgb = textInputProps->caretHidden ? 0 : caretColorArgb,
+        .selectionColorArgb = selectionColorArgb,
+        .isMultiline = textInputProps->multiline,
+        .isSecure = textInputProps->secureTextEntry,
+        .placeholder = std::make_shared<const facebook::react::AttributedString>(placeholderText(*textInputProps))};
+    node.text = SceneTextContent{.paragraphAttributes = textInputProps->paragraphAttributes};
+    writeEditorText(node, publishedText != nullptr ? *publishedText
+                                                   : textInputState->getData().attributedStringBox.getValue());
 }
 
 /**
@@ -1917,18 +1943,31 @@ bool RetainedScene::setFocus(facebook::react::Tag tag, bool isFocusVisible,
 }
 
 bool RetainedScene::setEditorState(facebook::react::Tag tag, const SceneEditorState& editorState) {
+    const auto node = nodes_.find(tag);
+
+    // The field was unmounted after the controller looked at it. A state kept for it would paint the next field that
+    // gets its tag.
+    if (node == nodes_.end()) {
+        return false;
+    }
+
     SceneEditorState& current = editorStates_[tag];
 
     if (std::tie(current.caretUtf16, current.selectionBeginUtf16, current.selectionEndUtf16,
                  current.compositionBeginUtf16, current.compositionEndUtf16, current.scrollOffsetX,
                  current.scrollOffsetY, current.isCaretVisible) ==
-        std::tie(editorState.caretUtf16, editorState.selectionBeginUtf16, editorState.selectionEndUtf16,
-                 editorState.compositionBeginUtf16, editorState.compositionEndUtf16, editorState.scrollOffsetX,
-                 editorState.scrollOffsetY, editorState.isCaretVisible)) {
+            std::tie(editorState.caretUtf16, editorState.selectionBeginUtf16, editorState.selectionEndUtf16,
+                     editorState.compositionBeginUtf16, editorState.compositionEndUtf16, editorState.scrollOffsetX,
+                     editorState.scrollOffsetY, editorState.isCaretVisible) &&
+        isSameText(current.text, editorState.text)) {
         return false;
     }
 
     current = editorState;
+
+    if (node->second.editor.has_value() && editorState.text != nullptr) {
+        writeEditorText(node->second, *editorState.text);
+    }
 
     // One rectangle, not two: everything a caret, a selection or a composing underline draws is inside the
     // field's own frame, which is also the extent this damages. A blink is therefore one field's repaint.
@@ -2108,7 +2147,8 @@ SceneNode& RetainedScene::writeNode(const facebook::react::ShadowView& shadowVie
     node.svg = readSvgNode(shadowView);
     readPaintProps(node, shadowView);
     readTextContent(node, shadowView);
-    readEditorContent(node, shadowView);
+    const auto editorState = editorStates_.find(shadowView.tag);
+    readEditorContent(node, shadowView, editorState == editorStates_.end() ? nullptr : editorState->second.text.get());
     readImageContent(node, shadowView, decodedImages_, requestPlaceholderImageDecode_,
                      pendingPlaceholderDecodeRequests_, imageLoadSubscriptions_);
     readSwitchContent(node, shadowView);
@@ -2192,6 +2232,7 @@ void RetainedScene::appendPrimitives(SceneSnapshot& primitives, facebook::react:
 
         if (editorState != editorStates_.end()) {
             visit.primitive.editor.value().state = editorState->second;
+            visit.primitive.editor.value().state.text = nullptr;
         }
     }
 

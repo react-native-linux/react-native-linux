@@ -2373,6 +2373,96 @@ TEST(RetainedSceneTextInputTest, TheCaretAndSelectionReachTheSnapshotAndDamageOn
     EXPECT_TRUE(scene.takeDamage().empty());
 }
 
+std::string paintedText(RetainedScene& scene) {
+    return scene.snapshot().at(0).text.value().attributedString->getString();
+}
+
+SceneEditorState publishedState(const std::string& text) {
+    facebook::react::AttributedString value;
+
+    if (!text.empty()) {
+        value.appendFragment({.string = text, .textAttributes = {}, .parentShadowView = {}});
+    }
+
+    return SceneEditorState{.text = std::make_shared<const facebook::react::AttributedString>(value)};
+}
+
+/** #1006: the state commit of an earlier key press mounts after the scene already shows a later one. */
+TEST(RetainedSceneTextInputTest, AnOlderCommitDoesNotReplaceThePublishedText) {
+    RetainedScene scene;
+    const ShadowView mounted = makeTextInput(2, textInputFrame(), "", textInputProps());
+    const ShadowView older = makeTextInput(2, textInputFrame(), "h", textInputProps());
+
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, mounted);
+    EXPECT_TRUE(scene.setEditorState(2, publishedState("hi")));
+    EXPECT_EQ(paintedText(scene), "hi");
+
+    scene.updateNode(older);
+
+    EXPECT_EQ(paintedText(scene), "hi");
+    EXPECT_FALSE(scene.setEditorState(2, publishedState("hi")));
+    EXPECT_TRUE(scene.setEditorState(2, publishedState("")));
+    EXPECT_EQ(paintedText(scene), "");
+    EXPECT_TRUE(scene.setEditorState(2, SceneEditorState{}));
+    EXPECT_EQ(paintedText(scene), "");
+}
+
+TEST(RetainedSceneTextInputTest, ThePublishedTextTurnsThePlaceholderOffAndOn) {
+    RetainedScene scene;
+    const std::shared_ptr<react_native_linux::TextInputProps> props = textInputProps();
+
+    props->placeholder = "Search";
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, makeTextInput(2, textInputFrame(), "", props));
+    EXPECT_EQ(paintedText(scene), "Search");
+
+    scene.setEditorState(2, publishedState("h"));
+    EXPECT_EQ(paintedText(scene), "h");
+    EXPECT_FALSE(scene.snapshot().at(0).editor.value().isPlaceholder);
+
+    scene.setEditorState(2, publishedState(""));
+    EXPECT_EQ(paintedText(scene), "Search");
+    EXPECT_TRUE(scene.snapshot().at(0).editor.value().isPlaceholder);
+}
+
+TEST(RetainedSceneTextInputTest, ThePublishedTextKeepsTheStyleOfEachFragment) {
+    RetainedScene scene;
+    facebook::react::AttributedString value;
+    facebook::react::TextAttributes highlighted;
+
+    highlighted.foregroundColor = red();
+    value.appendFragment({.string = "hi ", .textAttributes = {}, .parentShadowView = {}});
+    value.appendFragment({.string = "@you", .textAttributes = highlighted, .parentShadowView = {}});
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, makeTextInput(2, textInputFrame(), "", textInputProps()));
+    scene.setEditorState(2, SceneEditorState{.text = std::make_shared<const facebook::react::AttributedString>(value)});
+
+    EXPECT_TRUE(scene.snapshot().at(0).text.value().attributedString->isContentEqual(value));
+
+    // The same letters in another colour are a change.
+    value.getFragments().back().textAttributes = {};
+    EXPECT_TRUE(scene.setEditorState(
+        2, SceneEditorState{.text = std::make_shared<const facebook::react::AttributedString>(value)}));
+    EXPECT_TRUE(scene.snapshot().at(0).text.value().attributedString->isContentEqual(value));
+}
+
+/** A field that turns secure keeps the plain text published before, until the controller publishes the masked one. */
+TEST(RetainedSceneTextInputTest, AFieldThatTurnsSecureMasksThePublishedText) {
+    RetainedScene scene;
+    const std::shared_ptr<react_native_linux::TextInputProps> secure = textInputProps();
+
+    secure->secureTextEntry = true;
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, makeTextInput(2, textInputFrame(), "", textInputProps()));
+    scene.setEditorState(2, publishedState("hi"));
+    scene.updateNode(makeTextInput(2, textInputFrame(), "hi", secure));
+
+    EXPECT_EQ(paintedText(scene), "••");
+    EXPECT_EQ(scene.snapshot().at(0).editor.value().state.text, nullptr);
+    EXPECT_EQ(scene.dump().find("hi"), std::string::npos);
+}
+
 TEST(RetainedSceneTextInputTest, DeletingAFieldForgetsItsEditorState) {
     RetainedScene scene;
     const ShadowView field = makeTextInput(2, textInputFrame(), "hi", textInputProps());
@@ -2388,6 +2478,22 @@ TEST(RetainedSceneTextInputTest, DeletingAFieldForgetsItsEditorState) {
 
     ASSERT_EQ(snapshot.size(), 1U);
     EXPECT_FALSE(snapshot[0].editor.value().state.isCaretVisible);
+}
+
+/** The controller can still hold a field the mount thread deletes, and React can mount another one under its tag. */
+TEST(RetainedSceneTextInputTest, TextPublishedForADeletedFieldIsNotTheNextFieldsText) {
+    RetainedScene scene;
+    const ShadowView deleted = makeTextInput(2, textInputFrame(), "old", textInputProps());
+
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, deleted);
+    scene.removeChild(kSurfaceTag, deleted);
+    scene.deleteNode(2);
+
+    EXPECT_FALSE(scene.setEditorState(2, publishedState("old")));
+
+    addChild(scene, kSurfaceTag, makeTextInput(2, textInputFrame(), "new", textInputProps()));
+    EXPECT_EQ(paintedText(scene), "new");
 }
 
 #pragma mark - transformed rows under scroll (#47)

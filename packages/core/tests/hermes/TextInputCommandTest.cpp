@@ -3,13 +3,17 @@
 #include "OnJavaScriptThread.h"
 #include "ReactHost.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cxxreact/JSBigString.h>
+#include <future>
 #include <gtest/gtest.h>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace react_native_linux {
 namespace {
@@ -133,6 +137,407 @@ fabric.registerEventHandler((handle, type, payload) => {
     reactHost.drainJavaScriptThread();
     fabricHost.reset();
     EXPECT_FALSE(reactHost.hasReportedFatalError());
+}
+
+// `TextInput.js` in short: a parent answers every edit with `answer(text)`, and a different text also goes out as the
+// command. `render` changes the field's props, and `unmount` and `mountAgain` replace it under its own tag. `renderRow`
+// grows a list beside it by one row.
+constexpr char kAnsweringParent[] = R"JAVASCRIPT(
+const fabric = globalThis.nativeFabricUIManager;
+const handles = [];
+const node = (tag, componentName, props) => {
+  const handle = { stateNode: { node: null } };
+  handles.push(handle);
+  handle.stateNode.node = fabric.createNode(tag, componentName, 1, props, handle);
+  return handle.stateNode.node;
+};
+const rows = [];
+let eventCount = 0;
+let field = node(2, 'TextInput', { accessible: true, width: 240, text: 'abc', ...globalThis.fieldProps });
+const commit = (withField = true) => {
+  const children = fabric.createChildSet();
+  if (withField) {
+    fabric.appendChildToSet(children, field);
+  }
+  rows.forEach((row) => fabric.appendChildToSet(children, row));
+  fabric.completeRoot(1, children);
+};
+globalThis.renderRow = () => {
+  rows.push(node(10 + 2 * rows.length, 'View', { width: 240, height: 20 }));
+  commit();
+};
+globalThis.render = (props) => {
+  field = fabric.cloneNodeWithNewProps(field, { ...props, mostRecentEventCount: eventCount });
+  handles[0].stateNode.node = field;
+  commit();
+};
+globalThis.unmount = () => commit(false);
+globalThis.showMention = () => {
+  const value = node(4, 'TextInput', { accessible: true, width: 240, height: 48, text: 'see ' });
+  const mention = node(6, 'RCTVirtualText', { color: 0xff0000ff | 0 });
+  fabric.appendChild(mention, node(8, 'RawText', { text: '@you' }));
+  fabric.appendChild(value, mention);
+  rows.push(value);
+  commit(false);
+};
+globalThis.mountAgain = (text) => {
+  eventCount = 0;
+  field = node(2, 'TextInput', { accessible: true, width: 240, text, ...globalThis.fieldProps });
+  commit();
+};
+fabric.registerEventHandler((handle, type, payload) => {
+  if (type === 'topChange') {
+    const text = globalThis.answer(payload.text);
+    eventCount = payload.eventCount;
+    globalThis.render({ text });
+    if (text !== payload.text) {
+      fabric.dispatchCommand(field, 'setTextAndSelection', [eventCount, text, -1, -1]);
+    }
+  } else if (type === 'topContentSizeChange') {
+    globalThis.contentHeight = payload.contentSize.height;
+  }
+});
+commit();
+)JAVASCRIPT";
+
+constexpr char kAccept[] = "(text) => text";
+
+struct PaintedField {
+    std::string text;
+    size_t caret;
+
+    bool operator==(const PaintedField&) const = default;
+};
+
+class TypingTest : public ::testing::Test {
+protected:
+    void mount(const std::string& answer, const std::string& fieldProps = "{ height: 48 }") {
+        run("globalThis.answer = " + answer + "; globalThis.fieldProps = " + fieldProps + ";" + kAnsweringParent);
+        press("Tab");
+        settle();
+    }
+
+    void run(const std::string& script) {
+        reactHost_.loadScript(std::make_unique<facebook::react::JSBigStdString>(script), "TypingTest.js");
+        reactHost_.drainJavaScriptThread();
+    }
+
+    std::promise<void> blockJavaScript() {
+        std::promise<void> release;
+
+        reactHost_.reactInstance().getUnbufferedRuntimeExecutor()(
+            [released = release.get_future().share()](facebook::jsi::Runtime& /*runtime*/) { released.wait(); });
+
+        return release;
+    }
+
+    ~TypingTest() override {
+        fabricHost_->stopSurface();
+        reactHost_.drainJavaScriptThread();
+        fabricHost_.reset();
+        EXPECT_FALSE(reactHost_.hasReportedFatalError());
+    }
+
+    TypingTest() = default;
+    TypingTest(const TypingTest&) = delete;
+    TypingTest(TypingTest&&) = delete;
+    TypingTest& operator=(const TypingTest&) = delete;
+    TypingTest& operator=(TypingTest&&) = delete;
+
+    // One frame of the window's loop up to the paint, which waits for no JavaScript.
+    void frame(const std::vector<InputEvent>& events) {
+        fabricHost_->dispatchInput(events);
+        fabricHost_->advanceScroll(kFrameMilliseconds);
+        fabricHost_->induceEventBeat();
+    }
+
+    void press(const std::string& key, const std::string& text = {}) {
+        frame({InputEvent{.kind = InputEventKind::KeyPress, .key = key, .text = text}});
+    }
+
+    // Text of any length, which a key event does not carry.
+    void insert(const std::string& text) { frame({InputEvent{.kind = InputEventKind::ImeCommit, .text = text}}); }
+
+    void settle() {
+        for (int count = 0; count < kSettleFrames; ++count) {
+            reactHost_.drainJavaScriptThread();
+            frame({});
+        }
+
+        reactHost_.drainJavaScriptThread();
+    }
+
+    ScenePrimitive paintedPrimitive() {
+        const SceneFrame frame = fabricHost_->takeFrame();
+        const auto field = std::find_if(frame.scene.begin(), frame.scene.end(), [](const ScenePrimitive& primitive) {
+            return primitive.editor.has_value() && primitive.text.has_value();
+        });
+
+        if (field == frame.scene.end()) {
+            ADD_FAILURE() << "the frame paints no field";
+
+            ScenePrimitive missing;
+            missing.text.emplace().attributedString = std::make_shared<facebook::react::AttributedString>();
+            missing.editor.emplace();
+
+            return missing;
+        }
+
+        return *field;
+    }
+
+    PaintedField painted() {
+        const ScenePrimitive field = paintedPrimitive();
+
+        return PaintedField{.text = field.text.value().attributedString->getString(),
+                            .caret = field.editor.value().state.caretUtf16};
+    }
+
+    static constexpr int kSettleFrames = 4;
+    ReactHost reactHost_;
+    std::unique_ptr<FabricHost> fabricHost_{std::make_unique<FabricHost>(reactHost_, kSurfaceSize)};
+};
+
+struct Answer {
+    std::string name;
+    std::string script;
+    PaintedField painted;
+};
+
+class TypingAnswerTest : public TypingTest, public ::testing::WithParamInterface<Answer> {};
+
+// #1006: the frame that answers a key press paints the letter with its caret, whatever JavaScript is doing, and the
+// parent's answer to the last edit is what stays, through a blur too.
+TEST_P(TypingAnswerTest, LettersAppearWhileJavaScriptIsBlockedAndItsAnswerToTheLastOneStays) {
+    mount(GetParam().script);
+    std::promise<void> release = blockJavaScript();
+
+    press("d", "d");
+    EXPECT_EQ(painted(), (PaintedField{.text = "abcd", .caret = 4}));
+    press("e", "e");
+    EXPECT_EQ(painted(), (PaintedField{.text = "abcde", .caret = 5}));
+
+    release.set_value();
+    settle();
+    EXPECT_EQ(painted(), GetParam().painted);
+
+    press("Escape");
+    settle();
+    EXPECT_EQ(painted(), GetParam().painted);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Answers, TypingAnswerTest,
+    ::testing::Values(
+        Answer{.name = "Accepted", .script = kAccept, .painted = {.text = "abcde", .caret = 5}},
+        Answer{.name = "Rejected", .script = "() => 'abc'", .painted = {.text = "abc", .caret = 3}},
+        Answer{.name = "Rewritten", .script = "(text) => text.toUpperCase()", .painted = {.text = "ABCDE", .caret = 5}},
+        Answer{.name = "Cleared", .script = "() => ''", .painted = {.text = "", .caret = 0}}),
+    [](const ::testing::TestParamInfo<Answer>& answer) { return answer.param.name; });
+
+TEST_F(TypingTest, AValueSetAfterTheBlurIsInTheNextFrame) {
+    mount(kAccept);
+    press("d", "d");
+    settle();
+    press("Escape");
+    settle();
+
+    run("render({ text: 'draft' });");
+    frame({});
+    EXPECT_EQ(painted().text, "draft");
+
+    run("render({ text: '' });");
+    frame({});
+    EXPECT_EQ(painted().text, "");
+}
+
+TEST_F(TypingTest, AFieldMountedAgainUnderItsTagStartsWithItsOwnValue) {
+    mount(kAccept);
+    press("d", "d");
+    settle();
+
+    run("unmount();");
+    frame({});
+    run("mountAgain('draft');");
+    EXPECT_EQ(painted().text, "draft");
+    frame({});
+    EXPECT_EQ(painted().text, "draft");
+}
+
+TEST_F(TypingTest, AStyleOnlyCommitIsInTheNextFrameFocusedOrNot) {
+    mount(kAccept);
+    press("d", "d");
+    settle();
+
+    for (const int fontSize : {31, 32}) {
+        run("render({ fontSize: " + std::to_string(fontSize) + " });");
+        frame({});
+
+        const auto text = paintedPrimitive().text.value().attributedString;
+
+        ASSERT_EQ(text->getFragments().size(), 1U);
+        EXPECT_EQ(text->getString(), "abcd");
+        EXPECT_EQ(text->getFragments().front().textAttributes.fontSize, static_cast<float>(fontSize));
+
+        press("Escape");
+        settle();
+    }
+}
+
+// The state write of the letter carries the colour the field had when the key was pressed.
+TEST_F(TypingTest, AStyleCommitOvertakenByTheLettersStateKeepsItsStyle) {
+    mount(kAccept, "{ height: 48, color: 0xffff0000 | 0 }");
+    run("const commitStyle = globalThis.render; globalThis.render = () => {};"
+        "globalThis.recolour = () => commitStyle({ color: 0xff0000ff | 0 });");
+    std::promise<void> release = blockJavaScript();
+
+    reactHost_.reactInstance().getUnbufferedRuntimeExecutor()([](facebook::jsi::Runtime& runtime) {
+        runtime.global().getPropertyAsFunction(runtime, "recolour").call(runtime);
+    });
+    press("d", "d");
+    release.set_value();
+    settle();
+
+    const auto text = paintedPrimitive().text.value().attributedString;
+
+    ASSERT_EQ(text->getString(), "abcd");
+    EXPECT_EQ(text->getFragments().front().textAttributes.foregroundColor,
+              facebook::react::colorFromRGBA(0, 0, 255, 255));
+}
+
+TEST_F(TypingTest, ANestedTextOfTheValueKeepsItsStyle) {
+    mount(kAccept);
+    run("showMention();");
+    frame({});
+
+    const auto fragments = paintedPrimitive().text.value().attributedString->getFragments();
+
+    ASSERT_EQ(fragments.size(), 2U);
+    EXPECT_EQ(fragments.front().string, "see ");
+    EXPECT_EQ(fragments.back().string, "@you");
+    EXPECT_EQ(fragments.back().textAttributes.foregroundColor, facebook::react::colorFromRGBA(0, 0, 255, 255));
+}
+
+// The sanitizer presets build without Skia, and there a text has no size.
+#ifdef RNL_ENABLE_IMAGES
+TEST_F(TypingTest, AnUntouchedEmptyFieldIsMeasuredInItsOwnFontSize) {
+    mount(kAccept, "{ multiline: true, minHeight: 48, fontSize: 30, text: '' }");
+
+    EXPECT_GE(onJavaScriptThread<double>(reactHost_,
+                                         [](facebook::jsi::Runtime& runtime) {
+                                             return runtime.global().getProperty(runtime, "contentHeight").asNumber();
+                                         }),
+              30.0);
+}
+#endif
+
+TEST_F(TypingTest, AComposingRunIsPaintedWithItsUnderlineWhileJavaScriptIsBlocked) {
+    mount(kAccept);
+    std::promise<void> release = blockJavaScript();
+
+    frame(
+        {InputEvent{.kind = InputEventKind::ImePreedit, .text = "ni", .preeditCursorBegin = 2, .preeditCursorEnd = 2}});
+
+    const ScenePrimitive field = paintedPrimitive();
+    EXPECT_EQ(field.text.value().attributedString->getString(), "abcni");
+    EXPECT_EQ(field.editor.value().state.compositionBeginUtf16, 3U);
+    EXPECT_EQ(field.editor.value().state.compositionEndUtf16, 5U);
+
+    release.set_value();
+}
+
+// #1007: the focused node's claim comes before its editor.
+TEST_F(TypingTest, AKeyTheFieldClaimsPutsNoTextIntoTheScene) {
+    mount(kAccept, "{ height: 48, keyDownEvents: [{ code: 'KeyD' }] }");
+
+    frame({InputEvent{.kind = InputEventKind::KeyPress, .key = "d", .code = "KeyD", .text = "d"}});
+    EXPECT_EQ(painted(), (PaintedField{.text = "abc", .caret = 3}));
+
+    frame({InputEvent{.kind = InputEventKind::KeyPress, .key = "e", .code = "KeyE", .text = "e"}});
+    EXPECT_EQ(painted(), (PaintedField{.text = "abce", .caret = 4}));
+}
+
+TEST_F(TypingTest, APasswordIsNeverPaintedInPlainText) {
+    mount(kAccept, "{ height: 48, secureTextEntry: true }");
+    std::promise<void> release = blockJavaScript();
+
+    press("d", "d");
+    EXPECT_EQ(painted(), (PaintedField{.text = "••••", .caret = 4}));
+
+    release.set_value();
+    settle();
+    EXPECT_EQ(painted(), (PaintedField{.text = "••••", .caret = 4}));
+}
+
+// The text style of the typed frame is the one the commit brings, and the window onto a one-line field follows the
+// caret in that frame already.
+TEST_F(TypingTest, ALongLineIsScrolledToItsCaretBeforeTheCommitAndStaysThere) {
+    mount(kAccept, "{ height: 48, fontSize: 30 }");
+    std::promise<void> release = blockJavaScript();
+
+    insert(std::string(40, 'w'));
+    const ScenePrimitive typed = paintedPrimitive();
+
+    release.set_value();
+    settle();
+    const ScenePrimitive committed = paintedPrimitive();
+
+    EXPECT_TRUE(typed.text.value().attributedString->isContentEqual(*committed.text.value().attributedString));
+    EXPECT_EQ(typed.editor.value().state.scrollOffsetX, committed.editor.value().state.scrollOffsetX);
+    // The sanitizer presets build without Skia, and there a text has no size.
+#ifdef RNL_ENABLE_IMAGES
+    EXPECT_GT(typed.editor.value().state.scrollOffsetX, 0.0F);
+#endif
+}
+
+// The field grows only with the commit. Until then the caret's line is scrolled into the old height.
+TEST_F(TypingTest, AWrappedLineIsVisibleAtTheOldHeightAndTheCommitGrowsTheField) {
+    mount(kAccept, "{ multiline: true, minHeight: 20 }");
+    const ScenePrimitive before = paintedPrimitive();
+    std::promise<void> release = blockJavaScript();
+
+    insert("\nw");
+    const ScenePrimitive typed = paintedPrimitive();
+    EXPECT_EQ(typed.text.value().attributedString->getString(), "abc\nw");
+    EXPECT_EQ(typed.frame.size, before.frame.size);
+
+    release.set_value();
+    settle();
+    const ScenePrimitive committed = paintedPrimitive();
+    EXPECT_EQ(committed.editor.value().state.scrollOffsetY, 0.0F);
+#ifdef RNL_ENABLE_IMAGES
+    EXPECT_GT(typed.editor.value().state.scrollOffsetY, 0.0F);
+    EXPECT_GT(committed.frame.size.height, typed.frame.size.height);
+#endif
+}
+
+TEST_F(TypingTest, NoLetterIsLostWhileJavaScriptCommitsWithoutPause) {
+    constexpr int kLetters = 60;
+
+    mount("(text) => text.toUpperCase()");
+    std::atomic<bool> isTyping{true};
+    std::promise<void> finished;
+
+    reactHost_.reactInstance().getUnbufferedRuntimeExecutor()([&](facebook::jsi::Runtime& runtime) {
+        while (isTyping) {
+            runtime.global().getPropertyAsFunction(runtime, "renderRow").call(runtime);
+        }
+
+        finished.set_value();
+    });
+
+    std::string expected = "abc";
+
+    for (int letter = 0; letter < kLetters; ++letter) {
+        press("z", "z");
+        expected += "z";
+        EXPECT_EQ(painted(), (PaintedField{.text = expected, .caret = expected.size()}));
+    }
+
+    isTyping = false;
+    finished.get_future().wait();
+    settle();
+    EXPECT_EQ(painted(), (PaintedField{.text = "ABC" + std::string(kLetters, 'Z'), .caret = expected.size()}));
 }
 
 } // namespace

@@ -578,6 +578,8 @@ void TextInputController::publish(TextInputField& field) {
     const int eventCount = field.editor.mostRecentEventCount();
     const bool isStateCurrent = stateData.attributedStringBox.getValue().getString() == displayed &&
                                 stateData.mostRecentEventCount == eventCount;
+    // React's own value keeps the styles of its nested texts. An empty one has no attributes to measure with.
+    const bool isReactTreeText = !displayed.empty() && stateData.reactTreeAttributedString.getString() == displayed;
 
     if (!isStateCurrent && (field.writtenEventCount != eventCount || field.writtenSecure != props.secureTextEntry)) {
         writeState(field);
@@ -601,7 +603,9 @@ void TextInputController::publish(TextInputField& field) {
             utf16LengthOfUtf8(displayed, field.editor.displayOffsetForByte(field.editor.compositionEndByte())),
         .scrollOffsetX = field.scrollOffsetX,
         .scrollOffsetY = field.scrollOffsetY,
-        .isCaretVisible = isFocused && isCaretVisible_};
+        .isCaretVisible = isFocused && isCaretVisible_,
+        .text = std::make_shared<const facebook::react::AttributedString>(
+            isReactTreeText ? stateData.reactTreeAttributedString : makeAttributedString(props, displayed))};
 
 #ifdef RNL_ENABLE_TEXT_GEOMETRY
     const facebook::react::Rect box = contentBox(*field.shadowNode);
@@ -611,8 +615,8 @@ void TextInputController::publish(TextInputField& field) {
                                         .compositionBeginUtf16 = editorState.compositionBeginUtf16,
                                         .compositionEndUtf16 = editorState.compositionEndUtf16,
                                         .isMultiline = props.multiline};
-    const EditorGeometry geometry = measureEditorGeometry(
-        makeAttributedString(props, displayed), props.paragraphAttributes, static_cast<float>(box.size.width), request);
+    const EditorGeometry geometry = measureEditorGeometry(*editorState.text, props.paragraphAttributes,
+                                                          static_cast<float>(box.size.width), request);
 
     field.layoutWidth = geometry.layoutWidth;
     field.contentSize = facebook::react::Size{.width = geometry.contentWidth, .height = geometry.contentHeight};
@@ -670,9 +674,10 @@ void TextInputController::publish(TextInputField& field) {
 }
 
 /**
- * Publishes the platform's buffer into the shadow tree, which is what makes Yoga remeasure the field and the
- * scene repaint it. The transforming form of `updateState` is used for the reason `ScrollController` uses it: a
- * commit may land between reading the state and applying this update, and only two of its fields are ours.
+ * Publishes the platform's buffer into the shadow tree, which is what makes Yoga remeasure the field. The scene
+ * draws this state only until the first `publish`. The transforming form of `updateState` is used for the reason
+ * `ScrollController` uses it: a commit may land between reading the state and applying this update, and only two
+ * of its fields are ours.
  *
  * `reactTreeAttributedString` is deliberately not one of them. It is React's description of the value, and
  * upstream's `updateStateIfNeeded` compares against it to decide whether the tree changed — overwriting it here

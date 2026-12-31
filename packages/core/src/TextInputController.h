@@ -47,9 +47,9 @@ enum class TextInputKeyResult : uint8_t { Ignored, Consumed, ConsumedAndBlurred 
  * controlled-value contract:
  *
  * - `EditorModel` holds the buffer the user is editing, and the event count of the last edit.
- * - `TextInputState` holds what is displayed and measured — the masked string for a `secureTextEntry` field —
- *   and is written by this class after every edit, so Yoga remeasures and the scene repaints without React
- *   being involved.
+ * - `TextInputState` holds what Yoga measures — the masked string for a `secureTextEntry` field —
+ *   and is written by this class after every edit, so Yoga remeasures without React being involved. The scene
+ *   draws it only until the first `publish`.
  * - `props.text`, reaching us as the state's `reactTreeAttributedString`, holds what React believes the value
  *   is. It is adopted only when it **changed** and when the event count React echoed back matches the buffer's,
  *   which together mean "React has seen every edit and this is a new value". Either half alone is a bug:
