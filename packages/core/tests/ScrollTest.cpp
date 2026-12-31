@@ -1194,7 +1194,7 @@ protected:
     }
 
     /** A maintaining page of ten 100-point rows in a content container, mounted and scrolled to its end at 900. */
-    ScrollController makeControllerAtTheEndOfTenRows(double bottomInset = 0) {
+    ScrollController makeControllerAtTheEndOfTenRows(double bottomInset = 0, double topInset = 0) {
         ChildList rows;
 
         for (Tag tag = 30; tag < 40; tag++) {
@@ -1203,7 +1203,7 @@ protected:
 
         commitScrollView(
             folly::dynamic::object("maintainVisibleContentPosition", folly::dynamic::object("minIndexForVisible", 0))(
-                "contentInset", folly::dynamic::object("bottom", bottomInset)));
+                "contentInset", folly::dynamic::object("bottom", bottomInset)("top", topInset)));
         commitScrollViewChildren(ChildList{makeUnflattenedView(29, folly::dynamic::object(), std::move(rows))});
         react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
         mountingManager_->takeMaintainedScrollOffsets();
@@ -2415,10 +2415,49 @@ TEST_F(ScrollDevicePixelTest, RowsThatMountMoveAListAtAFractionalEndByTheirHeigh
     }
 }
 
+TEST_F(ScrollDevicePixelTest, RowsThatUnmountMoveAListPastZeroByTheirHeight) {
+    ScrollController controller = makeControllerAtTheEndOfTenRows(0, 40);
+
+    scrollToThenAdvance(controller, 99.5);
+    EXPECT_EQ(offset(), 100);
+
+    commitTenRowsChanged(1, 0, 0);
+    react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
+
+    EXPECT_EQ(offset(), 0);
+
+    // From -0.5, which rounds to the same side as 99.5 did.
+    advanceAsTheHostDoes(controller);
+
+    EXPECT_EQ(offset(), 0);
+}
+
+TEST_F(ScrollDevicePixelTest, AListAtRestFollowsAChangedOutputScale) {
+    ScrollController controller = makeControllerOnTallList();
+
+    scrollToThenAdvance(controller, 63.5);
+    EXPECT_EQ(offset(), 64);
+
+    setOutputScale(1.25);
+    controller.advance(kFrameMilliseconds120Hz);
+
+    EXPECT_FLOAT_EQ(offset(), 63.2F);
+    EXPECT_TRUE(controller.hasDispatchedScrollEvent());
+
+    controller.advance(kFrameMilliseconds120Hz);
+
+    EXPECT_FALSE(controller.hasDispatchedScrollEvent());
+}
+
 TEST_F(ScrollDevicePixelTest, AListMountsAtItsContentOffsetOnADevicePixel) {
     commitScrollView(folly::dynamic::object("contentOffset", folly::dynamic::object("x", 0)("y", 40.5)));
 
     EXPECT_EQ(offset(), 41);
+
+    setOutputScale(1.5);
+    react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
+
+    EXPECT_FLOAT_EQ(offset(), 62.0F / 1.5F);
 }
 
 /**

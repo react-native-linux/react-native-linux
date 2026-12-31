@@ -144,6 +144,8 @@ private:
         std::shared_ptr<const facebook::react::ScrollViewShadowNode> shadowNode;
         ScrollTargetAxis horizontal;
         ScrollTargetAxis vertical;
+        /** What the state and `onScroll` said last. A new output scale changes it without a movement. */
+        facebook::react::Point publishedOffset;
         ScrollEventCadence cadence;
         bool isFingerDown{false};
         bool hasReleased{false};

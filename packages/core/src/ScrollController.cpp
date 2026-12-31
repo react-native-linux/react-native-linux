@@ -322,7 +322,7 @@ facebook::react::Point offsetOnDevicePixels(const ScrollTargetAxis& horizontal, 
     const facebook::react::Point exactOffset{.x = static_cast<facebook::react::Float>(horizontal.state.offset),
                                              .y = static_cast<facebook::react::Float>(vertical.state.offset)};
 
-    return facebook::react::roundToPixel<&std::round>(exactOffset, pointScaleFactor);
+    return facebook::react::roundToPixel<&roundHalfUp>(exactOffset, pointScaleFactor);
 }
 
 facebook::react::ScrollEvent makeScrollEvent(const ScrollViewMetrics& metrics, facebook::react::Point contentOffset) {
@@ -551,7 +551,8 @@ ScrollController::ScrollTarget& ScrollController::acquireMaintainedNode(
     const ScrollTarget target{
         .shadowNode = scrollView,
         .horizontal = ScrollTargetAxis{.state = ScrollAxisState{.offset = finiteOrZero(contentOffset.x)}},
-        .vertical = ScrollTargetAxis{.state = ScrollAxisState{.offset = finiteOrZero(contentOffset.y)}}};
+        .vertical = ScrollTargetAxis{.state = ScrollAxisState{.offset = finiteOrZero(contentOffset.y)}},
+        .publishedOffset = contentOffset};
 
     return targets_.emplace(scrollView->getTag(), target).first->second;
 }
@@ -581,8 +582,6 @@ bool ScrollController::advanceTarget(ScrollTarget& target, const facebook::react
         takeMountedMetrics(scrollView, *mountingManager_, target.horizontal, target.vertical);
     const ScrollAxisBounds horizontalBounds = axisBounds(metrics, true);
     const ScrollAxisBounds verticalBounds = axisBounds(metrics, false);
-    const facebook::react::Point previousOffset =
-        offsetOnDevicePixels(target.horizontal, target.vertical, metrics.pointScaleFactor);
 
     const bool isSettlingFromRelease = target.isSettlingFromRelease;
 
@@ -609,7 +608,9 @@ bool ScrollController::advanceTarget(ScrollTarget& target, const facebook::react
 
     const facebook::react::Point contentOffset =
         offsetOnDevicePixels(target.horizontal, target.vertical, metrics.pointScaleFactor);
-    const bool hasMoved = contentOffset != previousOffset;
+    const bool hasMoved = contentOffset != target.publishedOffset;
+
+    target.publishedOffset = contentOffset;
 
     // On every frame, not only on one that moved: a view that was unmounted and mounted again starts from the state,
     // which can be older than this offset.

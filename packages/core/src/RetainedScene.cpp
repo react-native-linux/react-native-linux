@@ -1031,10 +1031,8 @@ void readScrollContent(SceneNode& node, const facebook::react::ShadowView& shado
         return;
     }
 
-    if (!node.scrollContentOffset.has_value()) {
-        node.scrollContentOffset = facebook::react::roundToPixel<&std::round>(scrollState->getData().contentOffset,
-                                                                              node.layoutMetrics.pointScaleFactor);
-    }
+    node.scrollContentOffset = facebook::react::roundToPixel<&roundHalfUp>(
+        node.scrollContentOffset.value_or(scrollState->getData().contentOffset), node.layoutMetrics.pointScaleFactor);
 
     node.clipsChildren = true;
 
@@ -1751,7 +1749,7 @@ std::vector<MaintainedScrollOffset> RetainedScene::maintainScrollPositions() {
                                                maintained.maintaining, maintained.verticalBounds))};
         // The end of a list with a fractional inset is not on a device pixel, so neither is an offset clamped to it.
         const facebook::react::Point adjusted =
-            facebook::react::roundToPixel<&std::round>(exact, node.layoutMetrics.pointScaleFactor);
+            facebook::react::roundToPixel<&roundHalfUp>(exact, node.layoutMetrics.pointScaleFactor);
 
         maintained.horizontalChildren = std::move(horizontalChildren);
         maintained.verticalChildren = std::move(verticalChildren);

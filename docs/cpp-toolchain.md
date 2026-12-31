@@ -5530,8 +5530,9 @@ so each border was two pale rows. `ScrollController` therefore adds up exact pos
 scene, the shadow tree and `onScroll` to the ScrollView's `pointScaleFactor`. JavaScript gets the rounded number, as on
 iOS and Android, because a view moved by it, such as a sticky header, would otherwise be between pixels itself. It is
 at most half a device pixel from what `scrollTo` asked for, and asking for the same place again does nothing. A frame in
-which the rounded offset stays the same changes no picture, state or event, but a glide goes on through it. The scene
-rounds the two offsets that do not come from the controller: the one a ScrollView mounts with and the
+which the rounded offset stays the same changes no picture or state and adds nothing to report, though an `onScroll` its
+throttle held back can still go out, and a glide goes on through it. The scene rounds the two offsets that do not come
+from the controller: the one a ScrollView mounts with, which the state keeps unrounded until the first scroll, and the
 `maintainVisibleContentPosition` correction. `scroll-device-pixels` is the golden and the e2e scenario.
 
 **A fast scroll can pass the last mounted row and show blank space**, as it does on iOS and Android. A virtualized
