@@ -8,9 +8,7 @@
  * The second flagship, T3 Code (#634), adds every package with native code that `apps/mobile` reaches, direct or
  * transitive, read from `pnpm-lock.yaml` of https://github.com/pingdotgg/t3code at commit `238678951ac4`. A row only
  * T3 Code needs carries its range, or the locked version for a transitive one; a shared row keeps Suuudokuuu's.
- * docs/research/t3code-linux.md lists T3 Code's ranges, desktop profile and #635 decisions.
- * `works` and `shimmed` cite a test. `in progress` has an issue. `blocked` waits on an issue or decision.
- * `declined` names the decision issue and the Linux substitute.
+ * docs/research/t3code-linux.md lists T3 Code's ranges, profile and #635 decisions. The type says what a state cites.
  */
 type EcosystemStanding =
   | { readonly state: "works" | "shimmed"; readonly test: string }
