@@ -133,6 +133,13 @@ const fixtures: readonly GoldenFixture[] = [
     renderArguments: ["160", "100", "3"],
     renderFlag: "--scroll-to",
   },
+  // Issue #840: a wheel over a row that only scrolls sideways scrolls the page under it.
+  {
+    bundleFileName: "scroll-axis-row.js",
+    goldenFileName: "scroll-axis-row.png",
+    renderArguments: ["160", "160", "2"],
+    renderFlag: "--scroll-to",
+  },
   // #241: a ScrollView resting at the `contentOffset` it mounted with, which is inside its own `contentInset`.
   // Fifty points of bare panel above the first row is the inset.
   // Without that band the first frame read the content box as the range; at offset zero the prop never landed.

@@ -119,6 +119,9 @@ public:
      */
     void dispatchCommands(const std::vector<SceneCommand>& commands);
 
+    /** Whether the `<TextInput>` with this tag takes a vertical wheel itself. */
+    bool canFieldScroll(facebook::react::Tag tag) const;
+
     /** Call once per frame after both command batches, even when both were empty. */
     void finishInputFrame();
 

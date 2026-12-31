@@ -5014,9 +5014,13 @@ directly behind a discrete one on the same axis is dropped as the duplicate it i
 
 `ScrollController::route` hit-tests with `UIManager::findNodeAtPoint` on the committed shadow tree and then walks
 up: `ShadowNodeFamily::getAncestors` returns the
-path from the root down as (parent, child index) pairs, and the first `ScrollViewShadowNode` found walking that
-path backwards is the innermost ScrollView containing the hit node. That is nested-ScrollView behaviour with no
-second rule for it, and a wheel over a node with no ScrollView above it does nothing.
+path from the root down as (parent, child index) pairs, and the first enabled `ScrollViewShadowNode` found walking
+that path backwards whose content overflows it on the event's axis is what scrolls. So a wide code block in a chat
+reply takes a sideways gesture and leaves a vertical one to the chat (#840). Overflow decides, not the offset: a
+ScrollView at its end stop keeps the wheel. When nothing on the path can scroll on that axis, the gesture does nothing.
+
+Drift that `ScrollAxisLock` filters out is dropped before this walk, so it cannot begin a drag on the view that
+scrolls the other way.
 
 `FabricHost::dispatchInput` hands the whole frame to both routers, and each ignores what the other owns: the
 scroll controller routes scroll events only, and the input dispatcher hit-tests everything except a scroll, which
@@ -6863,7 +6867,7 @@ offset the wheel left rather than following. The clamp still runs on that frame,
 by a shorter one pulls the window back to the new end of its content instead of leaving it past it.
 
 **Which of the two scrollables the wheel reaches is decided once, in `ScrollController::scrollViewUnderPointer`.**
-A multiline `<TextInput>` under the pointer is the deepest scrollable there, so the wheel is the field's and the
+A multiline `<TextInput>` whose lines outgrow it is the deepest scrollable there, so the wheel is the field's and the
 enclosing `<ScrollView>` does not also move — the tug-of-war in
 [core#49226](https://github.com/facebook/react-native/issues/49226). That is the same deepest-wins rule two
 nested ScrollViews already follow rather than a second rule for fields, and it has the same consequence: **there
@@ -6874,10 +6878,11 @@ the ancestor again.
 **`scrollEnabled` is what makes a field one of these, and it is routing only.** It is not on upstream's
 `BaseTextInputProps` — iOS carries it in `TextInputTraits` and Android on `AndroidTextInputProps`, both under a
 `platform/` directory this platform does not compile — so it is on our `TextInputProps` beside `secureTextEntry`,
-and it defaults to true. `isScrollableField` is the one predicate both routing sites ask, because
-`ScrollController` declining to claim the wheel and `TextInputController` claiming it have to agree exactly and
-the same conjunction written twice is two things that can drift. A field with `scrollEnabled={false}` is not a
-scrollable, so the walk continues past it to the `<ScrollView>` that is, and the wheel scrolls the page.
+and it defaults to true. `TextInputController::canScroll` is the one answer both routing sites use, because
+`ScrollController` declining to claim the wheel and `TextInputController` claiming it have to agree exactly. It is
+`isScrollableField` and lines that outgrow the box by at least a point, as last published. A field with
+`scrollEnabled={false}`, an empty one or one whose text fits is not a scrollable, so the walk continues past it and
+the wheel scrolls the page (#840).
 
 The issue that asked for this proposed that `scrollEnabled={false}` should make the field **grow** instead. It
 does not, here: a field's height is `onContentSizeChange` and auto-grow, which **#114 owns**, and a field with no
@@ -6914,8 +6919,9 @@ the field clamping at both ends and the ancestor moving only once the pointer le
 
 The arithmetic half is `ClampedScrollOffsetTest` beside `FollowedScrollOffsetTest` in `EditorTest.cpp`, inside
 the 100% gate: a wheel inside the content, a wheel past either end, content that fits, and content that shrank
-under a window already past its new end. The routing half is three `ScrollControllerTest` cases — the wheel over
-a field, over a field with `scrollEnabled={false}`, and beside the field — and the prop table itself is
+under a window already past its new end. The routing half is `ScrollControllerTest` — the wheel over a field that can
+scroll, over one that cannot, beside the field, and a horizontal one over it — and the `scroll-axis-routing` and
+`scroll-axis-routing-modal` scenarios, and the prop table itself is
 `ScrollEnabledDefaultsToTrueAndIsWhatMakesAFieldAWindowOnItsOwnContent` in `TextInputControllerTest.cpp`, which
 covers the default, the explicit `false`, a single-line field and the read-only one.
 

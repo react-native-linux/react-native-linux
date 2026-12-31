@@ -366,11 +366,13 @@ TextInputController::TextInputField* TextInputController::fieldUnderPointer(face
     const SceneHit hit = mountingManager_->findNodeAtPoint(surfaceId_, surfacePoint);
     const auto entry = fields_.find(hit.tag);
 
-    if (entry == fields_.end() || !isScrollableField(entry->second.shadowNode->getConcreteProps())) {
-        return nullptr;
-    }
+    return entry != fields_.end() && entry->second.canScroll ? &entry->second : nullptr;
+}
 
-    return &entry->second;
+bool TextInputController::canScroll(facebook::react::Tag tag) const {
+    const auto entry = fields_.find(tag);
+
+    return entry != fields_.end() && entry->second.canScroll;
 }
 
 #ifdef RNL_ENABLE_TEXT_GEOMETRY
@@ -616,6 +618,8 @@ void TextInputController::publish(TextInputField& field) {
 
     field.layoutWidth = geometry.layoutWidth;
     field.contentSize = facebook::react::Size{.width = geometry.contentWidth, .height = geometry.contentHeight};
+    // A field that grows with its text is laid out on the pixel grid, up to a point short of what it measured.
+    field.canScroll = isScrollableField(props) && geometry.contentHeight - box.size.height >= 1;
 
     // A field is a window onto content allowed to be longer than it is, and the caret drags that window —
     // `followedScrollOffset` is that rule and is the same on both axes. A single-line field is a window on one

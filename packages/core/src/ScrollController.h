@@ -5,6 +5,7 @@
 #include "ScrollEventCadence.h"
 #include "ScrollPhysics.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -68,8 +69,8 @@ struct ScrollTargetAxis {
  * controller that trusted the mounted value would stall for a frame every time that thread was busy.
  *
  * Routing is a hit test plus one walk up. `UIManager::findNodeAtPoint` answers what is under the pointer, exactly
- * as it does for a click, and the deepest `ScrollViewShadowNode` on the path from the root to that node is what a
- * wheel over it scrolls — which is nested-ScrollView behaviour without a second rule for it. While a `<Modal>` is
+ * as it does for a click, and the deepest enabled `ScrollViewShadowNode` on the path from the root to that node whose
+ * content overflows it on the event's axis is what a wheel over it scrolls (#840). While a `<Modal>` is
  * presented, the walk starts at the topmost one the scene's overlay list names instead of the root (ADR-0005), so
  * a wheel over it never scrolls the page beneath, and a point with no `<ScrollView>` inside it scrolls nothing.
  *
@@ -80,8 +81,11 @@ struct ScrollTargetAxis {
  */
 class ScrollController final {
 public:
-    ScrollController(std::shared_ptr<facebook::react::UIManager> uiManager,
-                     std::shared_ptr<const LinuxMountingManager> mountingManager, facebook::react::SurfaceId surfaceId);
+    /** `canFieldScroll` says whether the `<TextInput>` with this tag has lines outside its box to scroll to. */
+    ScrollController(
+        std::shared_ptr<facebook::react::UIManager> uiManager,
+        std::shared_ptr<const LinuxMountingManager> mountingManager, facebook::react::SurfaceId surfaceId,
+        std::function<bool(facebook::react::Tag)> canFieldScroll = [](facebook::react::Tag) { return false; });
 
     /**
      * Routes one frame's scroll input. Events that are not scroll events are ignored, so the caller may hand over
@@ -153,7 +157,7 @@ private:
 
     void route(const InputEvent& event);
     void routeCommand(const SceneCommand& command);
-    ScrollTarget* acquire(facebook::react::Point surfacePoint);
+    ScrollTarget* acquire(const InputEvent& event);
     ScrollTarget* acquireNode(const std::shared_ptr<const facebook::react::ScrollViewShadowNode>& scrollView);
 
     /**
@@ -167,11 +171,12 @@ private:
     bool advanceTarget(ScrollTarget& target, const facebook::react::ScrollViewShadowNode& scrollView,
                        double frameMilliseconds);
     std::shared_ptr<const facebook::react::ScrollViewShadowNode>
-    scrollViewUnderPointer(facebook::react::Point surfacePoint) const;
+    scrollViewUnderPointer(facebook::react::Point surfacePoint, ScrollAxisKind scrollAxis) const;
 
     std::shared_ptr<facebook::react::UIManager> uiManager_;
     std::shared_ptr<const LinuxMountingManager> mountingManager_;
     facebook::react::SurfaceId surfaceId_;
+    std::function<bool(facebook::react::Tag)> canFieldScroll_;
     std::unordered_map<facebook::react::Tag, ScrollTarget> targets_;
     ScrollAxisLock axisLock_;
     bool hasDispatchedScrollEvent_{false};
