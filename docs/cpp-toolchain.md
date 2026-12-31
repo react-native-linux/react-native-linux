@@ -163,7 +163,8 @@ linked into `rnl_core_tests`, so the only build change is the source file itself
   re-entrant state update moves the base tree once converges on the second attempt and reports `Succeeded`. One
   that moves it on every attempt is only bounded when `preventShadowTreeCommitExhaustion` is on, where the loop
   stops after three attempts, takes the recursive revision lock, tries once more, and reports `Failed` — four
-  transaction calls, an outcome instead of a spin. That is the flag this platform wants on.
+  transaction calls, an outcome instead of a spin. That is the flag this platform wants on, and runs with: an
+  animated prop the scene cannot paint commits every frame (#1023).
 - **Atomicity.** Two commits before a single `pullTransaction` produce **one** `MountingTransaction` whose
   mutations describe only the final tree: the child the first commit rendered never appears in any mutation, so
   the intermediate tree is not observable through the coordinator at all. That is [core#44111][core-44111]'s
@@ -1538,9 +1539,10 @@ not end it. Drop the patch when a React Native release contains the change.
 
 It also applies `scripts/react-native-animated-commit.patch` to `AnimationBackend` (#1023). Without it, a prop the
 fast path cannot paint is dropped (*Sync props fast path*). The patch sends a surface's animation batch through
-`commitUpdates` when any of its props is not `opacity`, `backgroundColor` or `transform`, applies the accumulated
-animated values to that commit, so it does not mount an older one over a value painted without a commit, and locks
-the registry's maps, which two threads then read. Drop the patch when the Linux fast path paints every prop an
+`commitUpdates` when any of its props is not `opacity`, `backgroundColor` or `transform`, marks that commit as the
+end of an animation frame, so the backend's commit hook applies the accumulated animated values to it and it does not
+mount an older one over a value painted without a commit, keeps those values through `clear` until a React commit has
+read them, and locks the registry's maps, which two threads then read. Drop the patch when the Linux fast path paints every prop an
 animation can carry, or when a React Native release lets the platform name what its synchronous update paints and
 keeps those values through a commit.
 
@@ -2205,10 +2207,10 @@ would never be told to pause and would keep the fallback awake forever.
 ### What the tick is for
 
 A ticked choreographer with nowhere to put a non-layout frame is half a system. `AnimationBackend` splits every
-frame's mutations by `hasLayoutUpdates`: with layout it commits, without it calls
+frame's mutations: with layout, or with a prop the scene cannot paint (#1023), it commits, and otherwise it calls
 `UIManager::synchronouslyUpdateViewOnUIThread`. That second half is *Sync props fast path*, below, and the two are
 one mechanism read from opposite ends — this section says when a frame happens, that one says what a frame that
-changes no layout does.
+needs no commit does.
 
 ## Sync props fast path (#130)
 
@@ -9611,7 +9613,7 @@ abort with `unexpected memory mapping` when the kernel hands out more ASLR entro
 
 | Cache | Path | Key | Size |
 | --- | --- | --- | --- |
-| Vendored React Native | `third_party/react-native` | `rnl-vendor-react-native-ubuntu-24.04-<hash of scripts/vendor.lock.json + scripts/vendor-react-native.ts + scripts/react-native-pointer-capture.patch>` | ~18 MB |
+| Vendored React Native | `third_party/react-native` | `rnl-vendor-react-native-ubuntu-24.04-<hash of scripts/vendor.lock.json + scripts/vendor-react-native.ts + scripts/react-native-*.patch>` | ~18 MB |
 | Vendored Skia | `third_party/skia` | `rnl-vendor-skia-ubuntu-24.04-<hash of scripts/skia.lock.json + scripts/vendor-skia.ts>` | ~93 MB |
 | Vendored fonts | `packages/core/fonts` | `rnl-vendor-fonts-ubuntu-24.04-<hash of scripts/fonts.lock.json + scripts/vendor-fonts.ts + scripts/vendor-fonts/>` | ~13 MB |
 | ccache | `.ccache` | `rnl-ccache-ubuntu-24.04-clang-18-<preset>-<hash of the CMake files and both lock files>-<run id>` | 2 GB ceiling per preset |

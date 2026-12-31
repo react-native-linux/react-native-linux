@@ -4,13 +4,17 @@
 #include <algorithm>
 #include <cstdint>
 #include <folly/dynamic.h>
+#include <functional>
 #include <gtest/gtest.h>
 #include <memory>
 #include <utility>
 #include <vector>
 
+#include <react/featureflags/ReactNativeFeatureFlags.h>
+#include <react/featureflags/ReactNativeFeatureFlagsDefaults.h>
 #include <react/renderer/animationbackend/AnimatedPropsBuilder.h>
 #include <react/renderer/animationbackend/AnimationBackend.h>
+#include <react/renderer/uimanager/UIManagerCommitHook.h>
 #include <react/renderer/uimanager/UIManagerDelegate.h>
 
 // Issue #1023: an animation frame with no layout prop goes straight to the scene, which paints only `opacity`,
@@ -93,6 +97,34 @@ private:
     int mountedTransactions_{0};
 };
 
+// `UIManager::completeSurface` clears the backend's registry only with the flag the platform turns on.
+class SharedBackendFeatureFlags final : public facebook::react::ReactNativeFeatureFlagsDefaults {
+public:
+    bool useSharedAnimatedBackend() override { return true; }
+};
+
+/** Runs one animation frame after React's commit is published and before `completeSurface` returns. */
+class FrameDuringReactCommit final : public facebook::react::UIManagerCommitHook {
+public:
+    explicit FrameDuringReactCommit(std::function<void()> frame) : frame_(std::move(frame)) {}
+
+    void commitHookWasRegistered(const facebook::react::UIManager& /*uiManager*/) noexcept override {}
+
+    void commitHookWasUnregistered(const facebook::react::UIManager& /*uiManager*/) noexcept override {}
+
+    void shadowTreeDidCommit(
+        const ShadowTree& /*shadowTree*/, const facebook::react::RootShadowNode::Shared& /*rootShadowNode*/,
+        const std::vector<const facebook::react::LayoutableShadowNode*>& /*affectedLayoutableNodes*/) noexcept
+        override {
+        if (const auto frame = std::exchange(frame_, nullptr)) {
+            frame();
+        }
+    }
+
+private:
+    std::function<void()> frame_;
+};
+
 class StillChoreographer final : public AnimationChoreographer {
 public:
     void resume() override {}
@@ -107,7 +139,7 @@ protected:
         uiManager_->setDelegate(&delegate_);
         shadowTree_ =
             react_native_linux::addRegisteredShadowTree(*uiManager_, *uiManager_, *contextContainer_, kSurfaceId);
-        backend_ = std::make_unique<AnimationBackend>(std::make_shared<StillChoreographer>(), uiManager_);
+        backend_ = std::make_shared<AnimationBackend>(std::make_shared<StillChoreographer>(), uiManager_);
         box_ = makeBox(kBoxTag);
         other_ = makeBox(kOtherTag);
         react_native_linux::commitChildren(*shadowTree_,
@@ -155,6 +187,14 @@ protected:
         animate(node, builder);
     }
 
+    /** What React commits when it completes a surface with the nodes it still holds, which carry no animated value. */
+    void completeSurfaceAsReact() {
+        uiManager_->completeSurface(kSurfaceId,
+                                    std::make_shared<std::vector<std::shared_ptr<const ShadowNode>>>(
+                                        std::vector<std::shared_ptr<const ShadowNode>>{box_, other_}),
+                                    {.source = facebook::react::ShadowTreeCommitSource::React});
+    }
+
     std::vector<float> boxLayers() const {
         for (const auto& primitive : mountingManager_.snapshotScene()) {
             if (primitive.tag == kBoxTag) {
@@ -176,7 +216,7 @@ protected:
     MountingDelegate delegate_{mountingManager_};
     std::shared_ptr<facebook::react::UIManager> uiManager_;
     ShadowTree* shadowTree_{nullptr};
-    std::unique_ptr<AnimationBackend> backend_;
+    std::shared_ptr<AnimationBackend> backend_;
     std::shared_ptr<const ShadowNode> box_;
     std::shared_ptr<const ShadowNode> other_;
 };
@@ -239,6 +279,33 @@ TEST_F(AnimationCommitTest, AValuePaintedAfterACommitWinsAndStaysThroughTheNextO
 
     EXPECT_EQ(boxLayers(), std::vector<float>{0.75F});
     EXPECT_TRUE(isBoxPressable());
+}
+
+TEST_F(AnimationCommitTest, AFrameThatLandsDuringAReactCommitSurvivesTheNextOne) {
+    facebook::react::ReactNativeFeatureFlags::dangerouslyReset();
+    facebook::react::ReactNativeFeatureFlags::override(std::make_unique<SharedBackendFeatureFlags>());
+    uiManager_->unstable_setAnimationBackend(backend_);
+    FrameDuringReactCommit lateFrame{[this] {
+        AnimatedPropsBuilder mixed;
+        mixed.setOpacity(0.5F);
+        mixed.setPointerEvents(PointerEventsMode::None);
+        animate(box_, mixed);
+    }};
+    uiManager_->registerCommitHook(lateFrame);
+    completeSurfaceAsReact();
+    uiManager_->unregisterCommitHook(lateFrame);
+
+    completeSurfaceAsReact();
+
+    EXPECT_EQ(boxLayers(), std::vector<float>{0.5F});
+    EXPECT_FALSE(isBoxPressable());
+
+    // That commit read the values, so the registry holds them no longer and the old nodes win again.
+    completeSurfaceAsReact();
+
+    EXPECT_EQ(boxLayers(), std::vector<float>{});
+    EXPECT_TRUE(isBoxPressable());
+    facebook::react::ReactNativeFeatureFlags::dangerouslyReset();
 }
 
 } // namespace
