@@ -5992,7 +5992,7 @@ wl_keyboard ─▶ WaylandSeat ─▶ InputQueue ─┐                         
                        InputDispatcher ◀──┘
                              │ syncFocusables, once per commit
                              ▼
-                        FocusModel ─┬─▶ ViewEventEmitter::onFocus / onBlur ─▶ EventQueue
+                        FocusModel ─┬─▶ EventEmitter::dispatchEvent focus / blur ─▶ EventQueue
                                     ├─▶ EventEmitter::dispatchEvent keyDown / keyUp
                                     ├─▶ TouchEventEmitter::onClick             (Enter, Space)
                                     ├─▶ LinuxMountingManager::setFocus         (the ring, and its damage)
@@ -7026,7 +7026,7 @@ Through upstream's `TextInputEventEmitter`, so the payloads are the ones `TextIn
 `change` is emitted before `selectionChange` — a selection that arrived first would describe a string React has
 not been told about yet.
 
-`focus` and `blur` are the focus model's, dispatched by `InputDispatcher` through `ViewEventEmitter` as they are
+`focus` and `blur` are the focus model's, dispatched by `InputDispatcher` through `EventEmitter` as they are
 for every other focusable node. They carry no text or selection, which is a divergence from iOS and is listed as
 a deferral below rather than fixed by emitting a second event with the same name.
 
@@ -7213,7 +7213,7 @@ what is left in them needs a `UIManager` and a committed tree, and `--type` is t
 - **Selection handles and the context menu.** Both are touch and mouse affordances with their own hit testing;
   neither is on the M1 path and the Prime Directive says the second consumer has to exist first.
 - **Text shadows on a field.** The same deferral *Text* already records for `<Text>`.
-- **`onFocus` and `onBlur` payloads.** They arrive through `ViewEventEmitter` with no text or selection in them,
+- **`onFocus` and `onBlur` payloads.** They arrive through `EventEmitter` with no text or selection in them,
   because emitting a second event of the same name from `TextInputEventEmitter` would double them.
 - **`selectTextOnFocus`, `autoFocus` and programmatic `focus()`/`blur()`/`clear()`.** The first two are parsed
   and not acted on, and the third arrives as a Fabric command through `IMountingManager::dispatchCommand`, which

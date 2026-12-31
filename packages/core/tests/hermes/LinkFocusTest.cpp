@@ -16,8 +16,8 @@ using facebook::react::Rect;
 
 // `commit(width, hasDocs)` renders one paragraph with four links: `docs`, which holds a bold part and wraps at 200
 // points, `off`, which is disabled, `button`, and `hidden`, inside a paragraph that is not displayed. Tags are fixed,
-// so a second commit updates the same nodes. `commitField()` renders a field below the fold with a link inside its
-// text.
+// so a second commit updates the same nodes. `commitClaim()` puts a link in a view that claims
+// Enter. `commitField()` renders a field below the fold with a link inside its text.
 constexpr char kLinkFixture[] = R"JAVASCRIPT(
 const fabric = globalThis.nativeFabricUIManager;
 const instances = {};
@@ -47,7 +47,7 @@ const node = (tag, name, componentName, props, children = []) => {
 };
 const text = (tag, string) => node(tag, 'raw', 'RawText', { text: string });
 const link = { isPressable: true, accessibilityRole: 'link' };
-globalThis.commit = (width, hasDocs) => {
+globalThis.commit = (width, hasDocs, hasNewPart = false) => {
   const children = fabric.createChildSet();
   fabric.appendChildToSet(children, node(10, 'paragraph', 'Paragraph', { fontSize: 20, width }, [
     text(11, 'Go '),
@@ -55,12 +55,22 @@ globalThis.commit = (width, hasDocs) => {
       text(13, 'to the '),
       node(14, 'bold', 'RCTVirtualText', { fontWeight: 'bold' }, [text(15, 'documentation')]),
       text(16, ' of the project'),
+      ...(hasNewPart ? [node(21, 'new', 'RCTVirtualText', { fontStyle: 'italic' }, [text(22, ' and more')])] : []),
     ])] : []),
     node(17, 'off', 'RCTVirtualText', { ...link, isPressable: false }, [text(18, ' or ')]),
     node(19, 'button', 'RCTVirtualText', { isPressable: true, role: 'button' }, [text(20, 'search')]),
   ]));
   fabric.appendChildToSet(children, node(30, 'none', 'Paragraph', { display: 'none' }, [
     node(31, 'hidden', 'RCTVirtualText', link, [text(32, 'hidden')]),
+  ]));
+  fabric.completeRoot(1, children);
+};
+globalThis.commitClaim = () => {
+  const children = fabric.createChildSet();
+  fabric.appendChildToSet(children, node(50, 'claim', 'View', { keyDownEvents: [{ code: 'Enter' }] }, [
+    node(51, 'claimed', 'Paragraph', { fontSize: 20 }, [
+      node(52, 'inside', 'RCTVirtualText', { isPressable: true }, [text(53, 'inside')]),
+    ]),
   ]));
   fabric.completeRoot(1, children);
 };
@@ -98,7 +108,7 @@ protected:
 
     /** Presses the key and returns what it clicked, focused and blurred, and where it scrolled to. */
     std::string press(const std::string& key) {
-        return send({InputEvent{.kind = InputEventKind::KeyPress, .key = key},
+        return send({InputEvent{.kind = InputEventKind::KeyPress, .key = key, .code = key},
                      InputEvent{.kind = InputEventKind::KeyRelease, .key = key}});
     }
 
@@ -166,6 +176,25 @@ TEST_F(LinkFocusTest, AWrappedLinkIsOneStopWithOneRingPerLineAndFollowsAReflow) 
     ASSERT_EQ(reflowed.size(), 1U);
     EXPECT_GT(reflowed[0].size.width, 200);
     EXPECT_EQ(press("Enter"), "docs");
+}
+
+TEST_F(LinkFocusTest, TheRingCoversAPartACommitAddsToTheFocusedLink) {
+    run("commit(800, true)");
+    press("Tab");
+
+    const double width = ringLines().front().size.width;
+
+    run("commit(800, true, true)");
+
+    EXPECT_GT(ringLines().front().size.width, width + 40);
+}
+
+TEST_F(LinkFocusTest, ALinkFollowsTheKeyClaimOfTheViewAroundIt) {
+    run("commitClaim()");
+
+    EXPECT_EQ(press("Tab"), "topFocus inside");
+    EXPECT_EQ(press("Enter"), "");
+    EXPECT_EQ(press(" "), "inside");
 }
 
 TEST_F(LinkFocusTest, ALinkThatIsRemovedLosesFocusAndItsRing) {
