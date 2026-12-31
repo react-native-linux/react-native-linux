@@ -1,0 +1,32 @@
+{
+  "name": "scroll-axis-routing-modal",
+  "bundle": "scroll-axis-routing.tsx",
+  "ready": "scroll-axis-routing: committed",
+  "frames": 2400,
+  "steps": [
+    "sleep 500",
+    "click 530 330",
+    "await scroll-axis-routing: show",
+    "move 200 80",
+    "sleep 1500",
+    "wheel down 1",
+    "await scroll-axis-routing: modal y",
+    "sleep 1500",
+    "key Shift_L press",
+    "wheel down 1",
+    "key Shift_L release",
+    "await scroll-axis-routing: modal code x",
+    "move 200 270",
+    "sleep 1500",
+    "wheel up 1",
+    "sleep 1000"
+  ],
+  "expect": ["scroll-axis-routing: modal y", "scroll-axis-routing: modal code x", "scroll-axis-routing: modal field y"],
+  "reject": [
+    "scroll-axis-routing: two views moved",
+    "scroll-axis-routing: page x",
+    "scroll-axis-routing: page y",
+    "scroll-axis-routing: page code",
+    "scroll-axis-routing: page row"
+  ]
+}

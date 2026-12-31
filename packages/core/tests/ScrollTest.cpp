@@ -1110,7 +1110,10 @@ protected:
             commitOptions);
     }
 
-    ScrollController makeController() { return ScrollController(uiManager_, mountingManager_, kSurfaceId); }
+    ScrollController makeController(bool canFieldScroll = false) {
+        return ScrollController(uiManager_, mountingManager_, kSurfaceId,
+                                [canFieldScroll](Tag tag) { return canFieldScroll && tag == 21; });
+    }
 
     // One frame after a `scrollTo(0, y)` command on the committed ScrollView.
     static void scrollToThenAdvance(ScrollController& controller, const folly::dynamic& y) {
@@ -1123,16 +1126,16 @@ protected:
      * A 100x100 page holding a 100x50 multiline field at its top and 300 points of plain content under it, so
      * one point of the page is over the field and another is not.
      */
-    void commitScrollViewOverMultilineField(bool scrollEnabled = true) {
+    void commitScrollViewOverMultilineField(double contentWidth = 100) {
         folly::dynamic props = folly::dynamic::object("width", 100)("height", 100);
         const ShadowTreeCommitOptions commitOptions{.enableStateReconciliation = false, .mountSynchronously = true};
 
         shadowTree_->commit(
-            [this, &props, scrollEnabled](const RootShadowNode& oldRootShadowNode) {
+            [this, &props, contentWidth](const RootShadowNode& oldRootShadowNode) {
                 std::vector<std::shared_ptr<const ShadowNode>> children;
 
-                children.push_back(makeMultilineField(21, 100, 50, scrollEnabled));
-                children.push_back(makeChild(22, 100, 300));
+                children.push_back(makeMultilineField(21, 100, 50));
+                children.push_back(makeChild(22, contentWidth, 300));
 
                 return std::static_pointer_cast<RootShadowNode>(oldRootShadowNode.ShadowNode::clone(
                     ShadowNodeFragment{.props = ShadowNodeFragment::propsPlaceholder(),
@@ -1141,6 +1144,27 @@ protected:
                                            std::make_shared<const ChildList>(std::move(children)))})}));
             },
             commitOptions);
+    }
+
+    /** A 100x100 page holding a ScrollView over content of the given size, and 300 points of plain content under it. */
+    void commitPageOverScrollView(folly::dynamic innerProps, double contentWidth, double contentHeight) {
+        const auto inner = makeConfiguredShadowNode(
+            scrollViewDescriptor_, 21, kSurfaceId, contextContainer_, std::move(innerProps),
+            std::make_shared<const ChildList>(ChildList{makeChild(23, contentWidth, contentHeight)}));
+
+        react_native_linux::commitChildren(
+            *shadowTree_, std::make_shared<const ChildList>(ChildList{makeConfiguredShadowNode(
+                              scrollViewDescriptor_, 20, kSurfaceId, contextContainer_,
+                              folly::dynamic::object("width", 100)("height", 100),
+                              std::make_shared<const ChildList>(ChildList{inner, makeChild(22, 100, 300)}))}));
+    }
+
+    /** Whether a settled ScrollView is away from its start: a `scrollTo` the start then moves it. */
+    static bool hasLeftTheStart(ScrollController& controller, Tag tag) {
+        controller.dispatchCommands({{.tag = tag, .name = "scrollTo", .args = folly::dynamic::array(0, 0, false)}});
+        controller.advance(kFrameMilliseconds60Hz);
+
+        return controller.hasDispatchedScrollEvent();
     }
 
     /**
@@ -1224,11 +1248,10 @@ private:
                                         std::make_shared<const ChildList>(std::move(children)));
     }
 
-    std::shared_ptr<const ShadowNode> makeMultilineField(Tag tag, double width, double height, bool scrollEnabled) {
-        return makeConfiguredShadowNode(
-            textInputDescriptor_, tag, kSurfaceId, contextContainer_,
-            folly::dynamic::object("width", width)("height", height)("multiline", true)("scrollEnabled", scrollEnabled),
-            std::make_shared<const ChildList>());
+    std::shared_ptr<const ShadowNode> makeMultilineField(Tag tag, double width, double height) {
+        return makeConfiguredShadowNode(textInputDescriptor_, tag, kSurfaceId, contextContainer_,
+                                        folly::dynamic::object("width", width)("height", height)("multiline", true),
+                                        std::make_shared<const ChildList>());
     }
 
     std::shared_ptr<const ShadowNode> makeChild(Tag tag, double width, double height) {
@@ -1263,7 +1286,7 @@ protected:
 // that the page did not also move, because both moving is the tug-of-war the issue is about.
 TEST_F(ScrollControllerTest, AWheelOverAMultilineFieldLeavesTheEnclosingPageAlone) {
     commitScrollViewOverMultilineField();
-    ScrollController controller = makeController();
+    ScrollController controller = makeController(true);
 
     controller.dispatch({wheel(3, 50.0, 20.0)});
     controller.advance(kFrameMilliseconds60Hz);
@@ -1272,10 +1295,10 @@ TEST_F(ScrollControllerTest, AWheelOverAMultilineFieldLeavesTheEnclosingPageAlon
     EXPECT_FALSE(controller.isScrollActive());
 }
 
-// A field that is not scrollable is not a scrollable, so the walk continues past it to the page that is. The
-// prop is routing only: it says nothing about the field's height, which is #114's.
-TEST_F(ScrollControllerTest, AWheelOverAFieldWithScrollDisabledIsTheEnclosingPagesAfterAll) {
-    commitScrollViewOverMultilineField(false);
+// An empty field, one whose text fits and one with `scrollEnabled={false}` have nothing to scroll, so the walk
+// continues past them to the page that does (#840).
+TEST_F(ScrollControllerTest, AWheelOverAFieldThatCannotScrollIsTheEnclosingPagesAfterAll) {
+    commitScrollViewOverMultilineField();
     ScrollController controller = makeController();
 
     controller.dispatch({wheel(3, 50.0, 20.0)});
@@ -1294,6 +1317,103 @@ TEST_F(ScrollControllerTest, AWheelBesideTheFieldStillScrollsTheEnclosingPage) {
 
     EXPECT_TRUE(controller.hasDispatchedScrollEvent());
     EXPECT_TRUE(controller.isScrollActive());
+}
+
+// A multiline field wraps, so it never scrolls sideways itself.
+TEST_F(ScrollControllerTest, AHorizontalWheelOverAScrollableFieldIsTheEnclosingPages) {
+    commitScrollViewOverMultilineField(300);
+    ScrollController controller = makeController(true);
+    InputEvent sideways = wheel(1, 50.0, 20.0);
+
+    sideways.scrollAxis = ScrollAxisKind::Horizontal;
+    controller.dispatch({sideways});
+    controller.advance(kFrameMilliseconds60Hz);
+
+    EXPECT_TRUE(controller.hasDispatchedScrollEvent());
+}
+
+// Issue #840: the wheel belongs to the deepest ScrollView that can scroll on its axis, so a row that only scrolls
+// sideways does not stop the page under the pointer.
+TEST_F(ScrollControllerTest, EachAxisScrollsTheDeepestViewThatCanScrollOnIt) {
+    commitPageOverScrollView(folly::dynamic::object("width", 100)("height", 50), 300, 50);
+    ScrollController vertical = makeController();
+
+    vertical.dispatch({wheel(1, 50.0, 20.0)});
+    vertical.advance(kFrameMilliseconds60Hz);
+
+    EXPECT_TRUE(vertical.hasDispatchedScrollEvent());
+
+    InputEvent sideways = wheel(1, 50.0, 20.0);
+    sideways.scrollAxis = ScrollAxisKind::Horizontal;
+
+    ScrollController horizontal = makeController();
+
+    horizontal.dispatch({sideways});
+    horizontal.advance(kFrameMilliseconds60Hz);
+
+    EXPECT_TRUE(horizontal.hasDispatchedScrollEvent());
+
+    // Beside the row nothing scrolls sideways, and the page must not claim a gesture it cannot perform.
+    sideways.surfacePoint.y = 80;
+    ScrollController beside = makeController();
+
+    beside.dispatch({sideways});
+    beside.advance(kFrameMilliseconds60Hz);
+
+    EXPECT_FALSE(beside.hasDispatchedScrollEvent());
+    EXPECT_FALSE(beside.isScrollActive());
+}
+
+TEST_F(ScrollControllerTest, AWheelOverADisabledScrollViewIsTheEnclosingPages) {
+    commitPageOverScrollView(folly::dynamic::object("width", 100)("height", 50)("scrollEnabled", false), 100, 300);
+    ScrollController controller = makeController();
+
+    controller.dispatch({wheel(1, 50.0, 20.0)});
+    controller.advance(kFrameMilliseconds60Hz);
+
+    EXPECT_TRUE(controller.hasDispatchedScrollEvent());
+}
+
+TEST_F(ScrollControllerTest, AnOverflowBelowOnePointLeavesTheWheelToThePage) {
+    commitPageOverScrollView(
+        folly::dynamic::object("width", 100)("height", 50)("contentInset", folly::dynamic::object("bottom", 0.67)), 100,
+        50);
+    ScrollController controller = makeController();
+
+    controller.dispatch({wheel(1, 50.0, 20.0)});
+    controller.advance(kFrameMilliseconds60Hz);
+    settleByDriving(controller);
+
+    EXPECT_FALSE(hasLeftTheStart(controller, 21));
+    EXPECT_TRUE(hasLeftTheStart(controller, 20));
+}
+
+TEST_F(ScrollControllerTest, AFlingOverAViewThatScrollsTheOtherWayStaysWithThePage) {
+    commitPageOverScrollView(folly::dynamic::object("width", 100)("height", 50), 300, 50);
+    ScrollController controller = makeController();
+
+    controller.dispatch({drag(10, 50.0, 20.0), scrollStop()});
+    controller.advance(kFrameMilliseconds60Hz);
+    controller.advance(kFrameMilliseconds60Hz);
+
+    EXPECT_TRUE(controller.hasDispatchedScrollEvent());
+
+    settleByDriving(controller);
+
+    EXPECT_FALSE(hasLeftTheStart(controller, 21));
+    EXPECT_TRUE(hasLeftTheStart(controller, 20));
+}
+
+TEST_F(ScrollControllerTest, AnInnerScrollViewAtItsEndKeepsTheWheel) {
+    commitPageOverScrollView(folly::dynamic::object("width", 100)("height", 50), 100, 300);
+    ScrollController controller = makeController();
+
+    controller.dispatchCommands({{.tag = 21, .name = "scrollToEnd", .args = folly::dynamic::array(false)}});
+    controller.advance(kFrameMilliseconds60Hz);
+    controller.dispatch({wheel(1, 50.0, 20.0)});
+    controller.advance(kFrameMilliseconds60Hz);
+
+    EXPECT_FALSE(controller.hasDispatchedScrollEvent());
 }
 
 TEST_F(ScrollControllerTest, AWheelFlingStaysActiveThroughMomentumAndSettles) {

@@ -1,10 +1,9 @@
 #include "ScrollController.h"
 
-#include "TextInputComponent.h"
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -104,14 +103,16 @@ ScrollViewMetrics readMetrics(const facebook::react::ScrollViewShadowNode& scrol
 }
 
 /**
- * The ScrollView that owns the hit node: the deepest `ScrollViewShadowNode` on the path from the root down to it.
+ * The ScrollView a gesture on this axis scrolls: the deepest enabled one on the path from the root down to the hit
+ * node that has somewhere to go on it. One resting at its end stop still counts, so scrolling never chains.
  *
  * `getAncestors` hands that path back as (parent, child index) pairs ordered from the root down, so walking it
  * backwards visits the hit node itself first and each of its ancestors after it, and the first ScrollView found
  * that way is the innermost one.
  */
 std::shared_ptr<const facebook::react::ScrollViewShadowNode>
-deepestScrollView(const facebook::react::ShadowNode& hitNode, const facebook::react::ShadowNode& rootNode) {
+deepestScrollView(const facebook::react::ShadowNode& hitNode, const facebook::react::ShadowNode& rootNode,
+                  bool isHorizontal) {
     const facebook::react::ShadowNodeFamily::AncestorList ancestors = hitNode.getFamily().getAncestors(rootNode);
 
     for (size_t depth = ancestors.size(); depth > 0; --depth) {
@@ -120,7 +121,14 @@ deepestScrollView(const facebook::react::ShadowNode& hitNode, const facebook::re
             std::dynamic_pointer_cast<const facebook::react::ScrollViewShadowNode>(
                 parent.getChildren()[static_cast<size_t>(ancestors[depth - 1].second)]);
 
-        if (scrollView != nullptr) {
+        if (scrollView == nullptr || !scrollView->getConcreteProps().scrollEnabled) {
+            continue;
+        }
+
+        const ScrollAxisBounds bounds = axisBounds(readMetrics(*scrollView), isHorizontal);
+
+        // Layout on the pixel grid can leave content that fits a fraction of a point longer than its viewport.
+        if (maximumScrollOffset(bounds) - minimumScrollOffset(bounds) >= 1.0) {
             return scrollView;
         }
     }
@@ -293,8 +301,10 @@ void writeContentOffset(const facebook::react::ScrollViewShadowNode& scrollView,
 
 ScrollController::ScrollController(std::shared_ptr<facebook::react::UIManager> uiManager,
                                    std::shared_ptr<const LinuxMountingManager> mountingManager,
-                                   facebook::react::SurfaceId surfaceId)
-    : uiManager_(std::move(uiManager)), mountingManager_(std::move(mountingManager)), surfaceId_(surfaceId) {}
+                                   facebook::react::SurfaceId surfaceId,
+                                   std::function<bool(facebook::react::Tag)> canFieldScroll)
+    : uiManager_(std::move(uiManager)), mountingManager_(std::move(mountingManager)), surfaceId_(surfaceId),
+      canFieldScroll_(std::move(canFieldScroll)) {}
 
 void ScrollController::dispatch(const std::vector<InputEvent>& events) {
     for (const InputEvent& event : events) {
@@ -349,9 +359,9 @@ bool ScrollController::isScrollActive() const noexcept {
 
 void ScrollController::route(const InputEvent& event) {
     if (event.kind == InputEventKind::PointerScrollStop) {
-        // The stop carries no position, and at most one ScrollView can have a finger on it, so releasing every
-        // target that has one is the same answer as remembering which one did. It is also the gesture boundary the
-        // axis lock needs: two fingers leaving is the one unambiguous "the next delta starts over" (#341).
+        // The stop carries no position, and a gesture that turned can leave a finger on several ScrollViews, so it
+        // releases every target that has one. It is also the gesture boundary the axis lock needs: two fingers leaving
+        // is the one unambiguous "the next delta starts over" (#341).
         axisLock_.release();
 
         for (auto& entry : targets_) {
@@ -361,7 +371,14 @@ void ScrollController::route(const InputEvent& event) {
         return;
     }
 
-    ScrollTarget* target = acquire(event.surfacePoint);
+    const double amount = axisLock_.filter(event);
+
+    // Drift the axis lock removed must not put a finger on the view that scrolls the other way.
+    if (amount == 0.0) {
+        return;
+    }
+
+    ScrollTarget* target = acquire(event);
 
     if (target == nullptr) {
         return;
@@ -370,12 +387,12 @@ void ScrollController::route(const InputEvent& event) {
     ScrollTargetAxis& axis = event.scrollAxis == ScrollAxisKind::Horizontal ? target->horizontal : target->vertical;
 
     if (event.kind == InputEventKind::PointerScrollDiscrete) {
-        axis.pendingNotches += axisLock_.filter(event);
+        axis.pendingNotches += amount;
 
         return;
     }
 
-    axis.pendingDrag += axisLock_.filter(event);
+    axis.pendingDrag += amount;
     target->isFingerDown = true;
 }
 
@@ -479,9 +496,9 @@ ScrollController::acquireNode(const std::shared_ptr<const facebook::react::Scrol
     return &acquireMaintainedNode(scrollView);
 }
 
-ScrollController::ScrollTarget* ScrollController::acquire(facebook::react::Point surfacePoint) {
+ScrollController::ScrollTarget* ScrollController::acquire(const InputEvent& event) {
     const std::shared_ptr<const facebook::react::ScrollViewShadowNode> scrollView =
-        scrollViewUnderPointer(surfacePoint);
+        scrollViewUnderPointer(event.surfacePoint, event.scrollAxis);
 
     return scrollView == nullptr ? nullptr : acquireNode(scrollView);
 }
@@ -610,7 +627,7 @@ ScrollController::scrollViewWithTag(facebook::react::Tag tag) const {
 }
 
 std::shared_ptr<const facebook::react::ScrollViewShadowNode>
-ScrollController::scrollViewUnderPointer(facebook::react::Point surfacePoint) const {
+ScrollController::scrollViewUnderPointer(facebook::react::Point surfacePoint, ScrollAxisKind scrollAxis) const {
     // The scene's tag before the committed root, as `InputDispatcher::syncFocusables` reads them.
     const facebook::react::Tag overlayTag = mountingManager_->topmostOverlayTag(surfaceId_);
     const std::shared_ptr<const facebook::react::ShadowNode> surfaceRoot = rootShadowNode();
@@ -640,19 +657,16 @@ ScrollController::scrollViewUnderPointer(facebook::react::Point surfacePoint) co
         return nullptr;
     }
 
-    // A multiline `<TextInput>` with `scrollEnabled` is a window on its own content, so it is the deepest
-    // scrollable under the pointer and the wheel is its rather than an enclosing ScrollView's — the same
-    // deepest-wins rule two nested ScrollViews follow, and the answer to the tug-of-war in react/core#49226.
-    // A field that is not scrollable is not a scrollable, so the walk continues past it to the ScrollView that
-    // is. `TextInputController` moves it; see *Inner scrolling* in docs/cpp-toolchain.md.
-    const std::shared_ptr<const TextInputShadowNode> textInput =
-        std::dynamic_pointer_cast<const TextInputShadowNode>(hitNode);
+    // A field whose lines outgrow it is the deepest scrollable under the pointer, so a vertical wheel is its rather
+    // than an enclosing ScrollView's — the same rule two nested ScrollViews follow, and the answer to the tug-of-war
+    // in react/core#49226. `TextInputController` moves it; see *Inner scrolling* in docs/cpp-toolchain.md.
+    const bool isHorizontal = scrollAxis == ScrollAxisKind::Horizontal;
 
-    if (textInput != nullptr && isScrollableField(textInput->getConcreteProps())) {
+    if (!isHorizontal && canFieldScroll_(hitNode->getTag())) {
         return nullptr;
     }
 
-    return deepestScrollView(*hitNode, *rootNode);
+    return deepestScrollView(*hitNode, *rootNode, isHorizontal);
 }
 
 } // namespace react_native_linux

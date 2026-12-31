@@ -337,6 +337,15 @@ void TextInputController::handlePointer(const InputEvent& event) {
 }
 
 void TextInputController::handleScroll(const InputEvent& event) {
+    if (event.kind == InputEventKind::PointerScrollStop) {
+        axisLock_.release();
+
+        return;
+    }
+
+    // Every axis feeds the lock, so the drift of a sideways pan does not move the field while an ancestor scrolls.
+    const double amount = axisLock_.filter(event);
+
     // A multiline field wraps rather than scrolling horizontally, so the horizontal axis — a shift-wheel or a
     // touchpad's second axis — has nothing to move and is left to the enclosing ScrollView.
     if (event.scrollAxis != ScrollAxisKind::Vertical) {
@@ -351,9 +360,7 @@ void TextInputController::handleScroll(const InputEvent& event) {
 
     // A notch is the same distance a ScrollView's notch covers, so one turn of the wheel moves a field and the
     // page it sits on by the same amount.
-    const double distance = event.kind == InputEventKind::PointerScrollDiscrete
-                                ? event.scrollAmount * kWheelNotchDistance
-                                : event.scrollAmount;
+    const double distance = event.kind == InputEventKind::PointerScrollDiscrete ? amount * kWheelNotchDistance : amount;
 
     field->pendingWheelDistanceY += static_cast<float>(distance);
 }
@@ -364,13 +371,14 @@ void TextInputController::handleScroll(const InputEvent& event) {
  */
 TextInputController::TextInputField* TextInputController::fieldUnderPointer(facebook::react::Point surfacePoint) {
     const SceneHit hit = mountingManager_->findNodeAtPoint(surfaceId_, surfacePoint);
-    const auto entry = fields_.find(hit.tag);
 
-    if (entry == fields_.end() || !isScrollableField(entry->second.shadowNode->getConcreteProps())) {
-        return nullptr;
-    }
+    return canScroll(hit.tag) ? &fields_.at(hit.tag) : nullptr;
+}
 
-    return &entry->second;
+bool TextInputController::canScroll(facebook::react::Tag tag) const {
+    const auto entry = fields_.find(tag);
+
+    return entry != fields_.end() && entry->second.canScroll;
 }
 
 #ifdef RNL_ENABLE_TEXT_GEOMETRY
@@ -620,6 +628,8 @@ void TextInputController::publish(TextInputField& field) {
 
     field.layoutWidth = geometry.layoutWidth;
     field.contentSize = facebook::react::Size{.width = geometry.contentWidth, .height = geometry.contentHeight};
+    // A field that grows with its text is laid out on the pixel grid, up to a point short of what it measured.
+    field.canScroll = isScrollableField(props) && geometry.contentHeight - box.size.height >= 1;
 
     // A field is a window onto content allowed to be longer than it is, and the caret drags that window —
     // `followedScrollOffset` is that rule and is the same on both axes. A single-line field is a window on one

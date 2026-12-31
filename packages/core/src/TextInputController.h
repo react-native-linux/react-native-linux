@@ -108,6 +108,9 @@ public:
      */
     void handleScroll(const InputEvent& event);
 
+    /** Whether the field with this tag scrolls and its lines outgrew its box when it was last published. */
+    bool canScroll(facebook::react::Tag tag) const;
+
     /**
      * Reconcile with React after the frame's input. Publish once after both command batches.
      */
@@ -169,6 +172,7 @@ private:
         float scrollOffsetY{0.0F};
         // What the wheel asked for since the last frame, applied whole by the next `publish` and cleared there.
         float pendingWheelDistanceY{0.0F};
+        bool canScroll{false};
         // The caret position the window was last dragged to. A frame where it is unchanged leaves the window
         // where the wheel left it and only clamps it, which is what stops a wheeled field snapping back to a
         // caret nobody moved; a frame where it changed follows the caret from wherever the wheel left the
@@ -212,6 +216,7 @@ private:
     double blinkMilliseconds_{0.0};
     bool isCaretVisible_{true};
     bool isSelectingByPointer_{false};
+    ScrollAxisLock axisLock_;
 };
 
 } // namespace react_native_linux
