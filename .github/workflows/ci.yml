@@ -1029,9 +1029,10 @@ jobs:
         name: Install cage
         run: bash .github/install-packages.sh --skip-update cage wlr-randr wl-clipboard
 
-      # rnl_fake_notifications is the notification daemon the expo-notifications e2e runs on a private bus (#274).
+      # rnl_fake_notifications and rnl_fake_portal are the desktop services the expo-notifications (#274) and
+      # expo-document-picker (#650) e2e scenarios run on a private bus.
       - name: Build rnl_inject
-        run: cmake --build build/dev --target rnl_inject rnl_fake_notifications
+        run: cmake --build build/dev --target rnl_inject rnl_fake_notifications rnl_fake_portal
 
       # When no cache was restored at all, one untimed pass of every hang-gated scenario compiles their shaders, so
       # the measured pass below never depends on whether a cache existed. Its verdicts and artifacts are discarded.

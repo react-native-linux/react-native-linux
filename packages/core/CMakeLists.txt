@@ -964,8 +964,10 @@ add_library(rnl_react_core STATIC
     src/ExpoAsset.cpp
     src/ExpoAssetModule.cpp
     src/ExpoCrypto.cpp
+    src/DocumentPicker.cpp
     src/ExpoCryptoModule.cpp
     src/ExpoDeviceModule.cpp
+    src/ExpoDocumentPickerModule.cpp
     src/ExpoFetch.cpp
     src/ExpoFetchModule.cpp
     src/ExpoFileSystem.cpp
@@ -1427,9 +1429,18 @@ elseif(RNL_ENABLE_WINDOW)
         # answers false and `shareAsync` rejects.
         target_sources(rnl_window PRIVATE src/OpenUriPortal.cpp)
         target_compile_definitions(rnl_window PRIVATE RNL_ENABLE_OPEN_URI_PORTAL)
+
+        # expo-document-picker's chooser (#650), FileChooser on the same session bus. Without it `getDocumentAsync`
+        # rejects. rnl_fake_portal is the chooser its e2e runs on its private bus.
+        target_sources(rnl_window PRIVATE src/FileChooserPortal.cpp)
+        target_compile_definitions(rnl_window PRIVATE RNL_ENABLE_FILE_CHOOSER_PORTAL)
+        add_executable(rnl_fake_portal tests/FakeFileChooser.cpp tests/FakeFileChooserMain.cpp)
+        target_compile_options(rnl_fake_portal PRIVATE -Wall -Wextra)
+        target_link_libraries(rnl_fake_portal PRIVATE PkgConfig::RNL_SYSTEMD)
+        set_target_properties(rnl_fake_portal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
     else()
         message(WARNING
-            "libsystemd is unavailable; the appearance portal, single-instance activation, the keyring, notifications and sharing are disabled")
+            "libsystemd is unavailable; the appearance portal, single-instance activation, the keyring, notifications, sharing and the document picker are disabled")
     endif()
     target_compile_options(rnl_window PRIVATE -Wall -Wextra)
     target_include_directories(rnl_window PRIVATE src)

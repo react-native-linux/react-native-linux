@@ -105,9 +105,11 @@ interface Scenario {
   /**
    * #274: a private session bus at `$XDG_RUNTIME_DIR/bus`, where the window's sd-bus looks, with
    * `rnl_fake_notifications` owning `org.freedesktop.Notifications` and clicking every notification it shows. Its
-   * lines join the trace after the window's, as one block. See `withNotificationDaemon` in scripts/e2e-processes.ts.
+   * lines join the trace after the window's, as one block. See `withFakeService` in scripts/headless-compositor.ts.
    */
   readonly notificationDaemon: boolean;
+  /** #650: as `notificationDaemon`, with `rnl_fake_portal` owning `org.freedesktop.portal.Desktop` instead. */
+  readonly filePortal: boolean;
   /** #770: requires the frame log's fallback interval to grow while the window is suspended and shrink after it. */
   readonly occludedFallback: boolean;
   /**
@@ -244,6 +246,7 @@ const parseScenario = (value: unknown, sourceName: string): Scenario => {
     expectFailure: readOptionalBoolean(value, "expectFailure", sourceName),
     expectsExitAfter: readOptionalString(value, "expectsExitAfter", sourceName),
     fastRefresh: readFastRefresh(value, sourceName),
+    filePortal: readOptionalBoolean(value, "filePortal", sourceName),
     frameBudget: readFrameBudget(value, sourceName),
     frames: readFrameCount(value, sourceName),
     harnessAutolinking: readOptionalBoolean(value, "harnessAutolinking", sourceName),

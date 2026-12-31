@@ -23,6 +23,11 @@
 #include "OpenUriPortal.h"
 #endif
 
+#ifdef RNL_ENABLE_FILE_CHOOSER_PORTAL
+#include "ExpoDocumentPickerModule.h"
+#include "FileChooserPortal.h"
+#endif
+
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -91,6 +96,12 @@ WindowSession::WindowSession(const std::string& bundlePath, std::optional<std::s
     reactHost_.fileSharing().openUri = [portal](const std::string& uri) { portal->openUri(uri); };
     reactHost_.fileSharing().isAvailable = [portal] { return portal->isAvailable(); };
     reactHost_.fileSharing().share = [portal](const std::filesystem::path& file) { portal->openFile(file); };
+#endif
+#ifdef RNL_ENABLE_FILE_CHOOSER_PORTAL
+    reactHost_.documentPicking().choose = [chooser = FileChooserPortal()](const FileChooserRequest& request,
+                                                                          const std::atomic<bool>& stopping) {
+        return chooser.openFiles(request, stopping);
+    };
 #endif
 
     if (cacheDirectory.has_value()) {

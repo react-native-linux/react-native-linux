@@ -134,27 +134,64 @@ const runUnderCompositor = async (
   }
 };
 
-const NOTIFICATION_DAEMON_TIMEOUT_MS = 10_000;
-const NOTIFICATION_DAEMON_READY = "[fake-notifications] ready";
-const fakeNotificationsBinaryPath = path.resolve(
-  import.meta.dirname,
-  "..",
-  "build",
-  "dev",
-  "bin",
-  "rnl_fake_notifications",
-);
+const FAKE_SERVICE_TIMEOUT_MS = 10_000;
+const NO_SERVICES = 0;
+
+/** A stand-in for a desktop service on a private session bus; it prints `[<tag>] ready` once it owns its name. */
+interface FakeService {
+  readonly binaryPath: string;
+  readonly tag: string;
+}
+
+const fakeService = (binaryName: string, tag: string): FakeService => ({
+  binaryPath: path.resolve(import.meta.dirname, "..", "build", "dev", "bin", binaryName),
+  tag,
+});
+
+const fakeNotifications = fakeService("rnl_fake_notifications", "fake-notifications");
+const fakePortal = fakeService("rnl_fake_portal", "fake-portal");
+
+/** The scenario fields that ask for a fake service. */
+interface FakeServiceChoice {
+  readonly filePortal: boolean;
+  readonly notificationDaemon: boolean;
+}
+
+const fakeServiceOf = ({ filePortal, notificationDaemon }: FakeServiceChoice): FakeService | null => {
+  if (notificationDaemon) {
+    return fakeNotifications;
+  }
+
+  return filePortal ? fakePortal : null;
+};
+
+/** Why the fake services `scenarios` ask for cannot run here, empty when they can. */
+const fakeServiceProblems = (scenarios: readonly FakeServiceChoice[], dbusDaemonPath: string | null): string[] => {
+  const services = [...new Set(scenarios.flatMap((scenario) => fakeServiceOf(scenario) ?? []))];
+  const missing = services
+    .filter(({ binaryPath }) => !existsSync(binaryPath))
+    .map(
+      ({ binaryPath }) =>
+        `${binaryPath} is missing; build it with "cmake --build build/dev --target ${path.basename(binaryPath)}"`,
+    );
+
+  if (services.length !== NO_SERVICES && dbusDaemonPath === null) {
+    return [...missing, 'a scenario with a fake desktop service needs dbus-daemon on PATH; install "dbus-daemon"'];
+  }
+
+  return missing;
+};
 
 /**
  * Resolves once `isReady`, and rejects with the spawn error when `child` cannot start, or with `describeTimeout()` when
- * it is not ready within `NOTIFICATION_DAEMON_TIMEOUT_MS`.
+ * it is not ready within `FAKE_SERVICE_TIMEOUT_MS`.
  */
 const awaitReady = async (
   child: ReturnType<typeof spawn>,
   isReady: () => boolean,
   describeTimeout: () => string,
 ): Promise<void> => {
-  const deadline = Date.now() + NOTIFICATION_DAEMON_TIMEOUT_MS;
+  const deadline = Date.now() + FAKE_SERVICE_TIMEOUT_MS;
   const startup: { error?: Error } = {};
 
   child.once("error", (error) => {
@@ -179,11 +216,12 @@ const spawnSessionBus = (socketPath: string): ReturnType<typeof spawn> =>
     stdio: "ignore",
   });
 
-const spawnFakeNotificationDaemon = (socketPath: string, output: { text: string }): ReturnType<typeof spawn> => {
-  const daemon = spawn(fakeNotificationsBinaryPath, [], {
-    env: buildEnvironment({ DBUS_SESSION_BUS_ADDRESS: `unix:path=${socketPath}` }),
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+const spawnFakeService = (
+  { binaryPath }: FakeService,
+  environment: NodeJS.ProcessEnv,
+  output: { text: string },
+): ReturnType<typeof spawn> => {
+  const daemon = spawn(binaryPath, [], { env: environment, stdio: ["ignore", "pipe", "pipe"] });
   const record = (chunk: Buffer): void => {
     output.text += chunk.toString();
   };
@@ -214,31 +252,43 @@ const withSessionBus = async <Result>(
 };
 
 /**
- * #274: runs `body` with a private session bus at `<runtimeDirectory>/bus`, which is where a client's sd-bus looks
- * once `buildEnvironment` has dropped `DBUS_SESSION_BUS_ADDRESS`, and `rnl_fake_notifications` on it owning
- * `org.freedesktop.Notifications`. Rejects when either process fails to start or is not ready in time. The daemon's
- * lines join `trace` after `body`, as one block: two processes' pipes have no order between them, so a scenario
- * expects the daemon's lines after the window's. Both processes are stopped after `body`.
+ * #274: runs `body`, with the fake service `scenario` asks for on a private session bus at `<runtimeDirectory>/bus`,
+ * which is where a client's sd-bus looks once `buildEnvironment` has dropped `DBUS_SESSION_BUS_ADDRESS`. Rejects when
+ * either process fails to start or is not ready in time. The service's lines join `trace` after `body`, as one block:
+ * two processes' pipes have no order between them, so a scenario expects its lines after the window's. Both processes
+ * are stopped after `body`.
  */
-const withNotificationDaemon = <Result>(
-  runtimeDirectory: string,
-  trace: { text: string },
+const withFakeService = <Result>(
+  scenario: FakeServiceChoice,
+  { runtimeDirectory, trace }: { readonly runtimeDirectory: string; readonly trace: { text: string } },
   body: () => Promise<Result>,
-): Promise<Result> =>
-  withSessionBus(runtimeDirectory, async (socketPath) => {
-    const daemonOutput = { text: "" };
-    const daemon = spawnFakeNotificationDaemon(socketPath, daemonOutput);
+): Promise<Result> => {
+  const service = fakeServiceOf(scenario);
+
+  if (service === null) {
+    return body();
+  }
+
+  return withSessionBus(runtimeDirectory, async (socketPath) => {
+    const output = { text: "" };
+    const environment = buildEnvironment({
+      DBUS_SESSION_BUS_ADDRESS: `unix:path=${socketPath}`,
+      XDG_RUNTIME_DIR: runtimeDirectory,
+    });
+    const daemon = spawnFakeService(service, environment, output);
+    const ready = `[${service.tag}] ready`;
     try {
       await awaitReady(
         daemon,
-        () => daemonOutput.text.includes(NOTIFICATION_DAEMON_READY),
-        () => `rnl_fake_notifications never printed "${NOTIFICATION_DAEMON_READY}"; it printed: ${daemonOutput.text}`,
+        () => output.text.includes(ready),
+        () => `${service.binaryPath} never printed "${ready}"; it printed: ${output.text}`,
       );
       return await body();
     } finally {
       daemon.kill();
-      trace.text += daemonOutput.text;
+      trace.text += output.text;
     }
   });
+};
 
-export { buildEnvironment, fakeNotificationsBinaryPath, runUnderCompositor, withNotificationDaemon, withSessionBus };
+export { buildEnvironment, fakeServiceProblems, runUnderCompositor, withFakeService, withSessionBus };

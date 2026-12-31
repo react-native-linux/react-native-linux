@@ -8,6 +8,7 @@
 #include "ExpoAsset.h"
 #include "ExpoCryptoModule.h"
 #include "ExpoDeviceModule.h"
+#include "ExpoDocumentPickerModule.h"
 #include "ExpoFetch.h"
 #include "ExpoFileSystem.h"
 #include "ExpoFontLoaderModule.h"
@@ -1338,7 +1339,7 @@ TurboModuleRegistry::TurboModuleRegistry(
       keyValueStore_(std::make_shared<KeyValueStore>()), sqliteDatabases_(std::make_unique<SQLiteDatabases>()),
       expoAssetDownloads_(std::make_unique<ExpoAssetDownloads>()), fileSystemHost_(std::make_unique<FileSystemHost>()),
       secureStore_(std::make_unique<SecureStore>()), expoNotifications_(std::make_unique<ExpoNotifications>()),
-      fileSharing_(std::make_unique<FileSharing>()),
+      fileSharing_(std::make_unique<FileSharing>()), documentPicking_(std::make_unique<DocumentPicking>()),
       i18nModel_(std::make_shared<I18nModel>(localeFromEnvironment(), keyValueStore_)),
       bundleUrl_(std::make_shared<std::string>()), assetsDirectory_(std::make_shared<std::string>()),
       workletsModule_(std::make_shared<LinuxWorkletsModule>(jsInvoker)),
@@ -1433,6 +1434,10 @@ TurboModuleRegistry::TurboModuleRegistry(
     moduleFactories_.emplace("ExpoSecureStore", [jsInvoker, &store = *secureStore_]() {
         return makeExpoSecureStoreModule(jsInvoker, store);
     });
+    moduleFactories_.emplace("ExpoDocumentPicker",
+                             [jsInvoker, &picking = *documentPicking_, &fileSystem = *fileSystemHost_]() {
+                                 return makeExpoDocumentPickerModule(jsInvoker, picking, fileSystem);
+                             });
     moduleFactories_.emplace(
         "ExpoSharing", [jsInvoker, &sharing = *fileSharing_]() { return makeExpoSharingModule(jsInvoker, sharing); });
 #ifdef RNL_HAS_SHARE
@@ -1551,6 +1556,8 @@ SecureStore& TurboModuleRegistry::secureStore() noexcept { return *secureStore_;
 NotificationCenter& TurboModuleRegistry::notifications() noexcept { return expoNotifications_->center(); }
 
 FileSharing& TurboModuleRegistry::fileSharing() noexcept { return *fileSharing_; }
+
+DocumentPicking& TurboModuleRegistry::documentPicking() noexcept { return *documentPicking_; }
 
 I18nModel& TurboModuleRegistry::i18n() noexcept { return *i18nModel_; }
 

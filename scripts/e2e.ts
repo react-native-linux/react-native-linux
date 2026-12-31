@@ -2,7 +2,7 @@ import { argv, env, stderr, stdout } from "node:process";
 import {
   attachTrace,
   editAndAwaitRefresh,
-  fakeNotificationsBinaryPath,
+  fakeServiceProblems,
   injectorBinaryPath,
   startCompositor,
   startInjector,
@@ -10,7 +10,7 @@ import {
   waitForSocketName,
   windowBinaryPath,
   withDevServer,
-  withNotificationDaemon,
+  withFakeService,
 } from "./e2e-processes.ts";
 import {
   describeMissingHarnessAutolinking,
@@ -182,9 +182,7 @@ const runCompositor = ({ bundle, rig, run, workspace }: WindowLaunch): Promise<W
     return { failures, signal: compositor.signalCode };
   };
 
-  return run.scenario.notificationDaemon
-    ? withNotificationDaemon(workspace.runtimeDirectory, workspace.trace, drive)
-    : drive();
+  return withFakeService(run.scenario, workspace, drive);
 };
 
 /**
@@ -248,7 +246,6 @@ const compositorPath = findExecutable(COMPOSITOR_NAME);
 const lavapipeIcdPath = findLavapipeIcd();
 const runs = planRuns(readScenarios(), env);
 const needsOutputMode = runs.some(({ run }) => run.scenario.outputRefreshHz !== null);
-const needsNotificationDaemon = runs.some(({ run }) => run.scenario.notificationDaemon);
 const needsClipboard = runs.some(({ run }) => run.scenario.steps.some((step) => isClipboardStep(step)));
 const windowCMakeCachePath = path.join(path.dirname(path.dirname(windowBinaryPath)), "CMakeCache.txt");
 const missingHarnessAutolinking = runs.some(({ run }) => run.scenario.harnessAutolinking)
@@ -265,14 +262,10 @@ const unavailableReasons = [
     ? []
     : [`${injectorBinaryPath} is missing; build it with "cmake --build build/dev --target rnl_inject"`]),
   ...(compositorPath === null ? [`${COMPOSITOR_NAME} is not on PATH; install the "cage" package`] : []),
-  ...(needsNotificationDaemon && !existsSync(fakeNotificationsBinaryPath)
-    ? [
-        `${fakeNotificationsBinaryPath} is missing; build it with "cmake --build build/dev --target rnl_fake_notifications"`,
-      ]
-    : []),
-  ...(needsNotificationDaemon && findExecutable("dbus-daemon") === null
-    ? ['a notificationDaemon scenario needs dbus-daemon on PATH; install the "dbus-daemon" package']
-    : []),
+  ...fakeServiceProblems(
+    runs.map(({ run }) => run.scenario),
+    findExecutable("dbus-daemon"),
+  ),
   ...(needsOutputMode && findExecutable("wlr-randr") === null
     ? ['an outputRefreshHz scenario needs wlr-randr on PATH; install the "wlr-randr" package']
     : []),

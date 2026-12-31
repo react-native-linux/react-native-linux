@@ -1786,6 +1786,22 @@ upstream, because `I18nManager.js` reads the constants once. A headless host nev
 `I18nTest` covers the rule, the locale and the restart, and `e2e/i18n-direction.json` flips a running bundle's row
 to right to left and back.
 
+## expo-document-picker (#650)
+
+`ExpoDocumentPickerModule` answers `getDocumentAsync`, and `FileChooserPortal` asks
+`org.freedesktop.portal.FileChooser.OpenFile` for the files. The module copies each pick into
+`<cache>/DocumentPicker/<uuid><extension>` on its own worker, or answers the portal's `file:` URI when
+`copyToCacheDirectory` is `false`. A pick that is not a readable local file rejects. The extension is the only part of
+a portal's name that reaches a path.
+
+- **MIME types** come from shared-mime-info's `/usr/share/mime/globs2`, by file name. A host without it answers no
+  `mimeType`, which the upstream type allows.
+- **The parent window handle is empty**, because the window exports none through `xdg-foreign` yet, so the chooser is
+  not modal to it.
+- **A dismissed chooser** is any non-zero portal response. `gtk` answers `2`, not `1`, when its window is closed.
+- **`base64`** is a web-only option upstream and is ignored.
+- Without a session bus or `libsystemd` the call rejects.
+
 ## Dimensions and TurboModules (#50)
 
 `DeviceInfo` is the first TurboModule this platform registers, and registering it is what builds the TurboModule
@@ -8357,7 +8373,7 @@ come from autolinking it, as an application's build does (*Autolinking*), so the
 ```sh
 node scripts/autolink-harness.ts build/autolinking-harness
 cmake --preset dev -DCMAKE_CXX_FLAGS_DEBUG='-O2 -g' -DRNL_AUTOLINKING_CMAKE="$PWD/build/autolinking-harness/rnl_autolinking.cmake"
-cmake --build --preset dev --target rnl_window rnl_inject rnl_fake_notifications
+cmake --build --preset dev --target rnl_window rnl_inject rnl_fake_notifications rnl_fake_portal
 bun run e2e
 ```
 

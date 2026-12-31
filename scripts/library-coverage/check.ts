@@ -120,7 +120,7 @@ const readExpoMembers = (packageRoot: string, packageName: string, types: unknow
     if (form === "ExportAllDeclaration") {
       const source = field(field(statement, "source"), "value");
       assert.ok(
-        nonemptyText(source) && /^\.[/]\w+\.types$/u.test(source) && !file.endsWith(".types.d.ts"),
+        nonemptyText(source) && /^\.[/](?:\w+\.)?types$/u.test(source) && !/[./]types\.d\.ts$/u.test(file),
         `unsupported Expo export * from ${String(source)}`,
       );
       return readExpoMembers(path.dirname(file), packageName, `${source}.d.ts`);

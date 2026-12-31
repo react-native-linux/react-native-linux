@@ -938,6 +938,17 @@
       }
     ]
   },
+  "expo-document-picker": {
+    "version": "58.0.4",
+    "entries": [
+      {
+        "owners": ["expo-document-picker"],
+        "members": ["export.getDocumentAsync"],
+        "state": "implemented",
+        "test": "packages/expo/test-bundles/expo-document-picker.tsx"
+      }
+    ]
+  },
   "expo-image-picker": {
     "version": "58.0.10",
     "entries": [
