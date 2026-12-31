@@ -13,6 +13,7 @@ const LIST_MARGIN = 4;
 const DIVIDER = 1;
 
 interface ElementBounds {
+  readonly component: unknown;
   readonly label: unknown;
   readonly left: number;
   readonly right: number;
@@ -24,7 +25,7 @@ const bounds = (nodes: unknown, parentLeft = ORIGIN, parentTop = ORIGIN): Elemen
   Array.isArray(nodes)
     ? nodes
         .filter((node) => isRecord(node))
-        .flatMap(({ frame, children, accessibilityLabel, text }) => {
+        .flatMap(({ frame, children, componentName: component, accessibilityLabel, text }) => {
           if (!isRecord(frame)) {
             return [];
           }
@@ -34,7 +35,9 @@ const bounds = (nodes: unknown, parentLeft = ORIGIN, parentTop = ORIGIN): Elemen
           const right = left + Number(frame["width"]);
           const bottom = top + Number(frame["height"]);
 
-          return [{ bottom, label: accessibilityLabel ?? text, left, right, top }, ...bounds(children, left, top)];
+          const element = { bottom, component, label: accessibilityLabel ?? text, left, right, top };
+
+          return [element, ...bounds(children, left, top)];
         })
     : [];
 
@@ -91,4 +94,5 @@ const checkSidebar = (roots: unknown, width: number): void => {
 
 const isInputReady = (trace: string): boolean => trace.includes(POINTER_BOUND_TRACE_LINE) && isKeyboardFocused(trace);
 
-export { checkCompact, checkSidebar, isInputReady };
+export { COMPACT_WIDTH, HEADER_HEIGHT, bounds, checkCompact, checkHeaderBounds, checkSidebar, isInputReady, unique };
+export type { ElementBounds };
