@@ -2333,6 +2333,7 @@ publishPendingDimensions
 advanceCaretBlink
 dispatchInput                    scroll routed to a ScrollView, pointer to InputDispatcher
 advanceScroll                    ── one frame of ScrollPhysics per axis, per ScrollView
+  ├─ LinuxMountingManager::setScrollOffset   the content moves in the scene, here, now
   ├─ ConcreteState::updateState      contentOffset queued for the JavaScript thread
   ├─ ScrollViewEventEmitter          onScroll → EventDispatcher listeners, on this thread:
   │    └─ EventAnimationDriver           the value node takes contentOffset.y
@@ -2360,11 +2361,9 @@ frame order about. It costs one graph walk per scrolling frame and re-applies va
 what it buys is that the same-frame guarantee holds for the whole frame's worth of scroll events rather than for
 whichever of them got past a `thread_local` check inside a vendored file.
 
-One asymmetry is worth naming: **the animated value is never behind the scroll offset, and can be ahead of it.**
-The offset reaches the scene through `updateState` → beat → commit → mount on the JavaScript thread, while the
-animated prop reaches it on the frame thread before the beat is even induced. A busy JavaScript thread therefore
-delays the content and not the header. That is the safe direction — a parallax header that lags is the artefact
-#131 exists to prevent — but it is a property of *ScrollView*'s state write-back, not of this section.
+**The content, its scroll indicator and the animated value use one offset in one frame**, whatever the JavaScript
+thread is doing: all three reach the scene on the frame thread before `takeFrame`. `ScrollWhileBlockedTest` asserts
+it with the JavaScript thread held.
 
 ### The proof
 
@@ -2520,9 +2519,6 @@ every frame, so the frame after the last one changes no answer.
 
 - **A painted tag with no shadow node.** `resolveTarget` falls back to `LayoutableShadowNode::findNodeAtPoint` when the tree
   does not contain the tag the scene named — a node from another surface, or a revision this thread has not seen.
-- **Scroll routing.** `ScrollController` still hit-tests through `UIManager::findNodeAtPoint`, because a wheel
-  moves the deepest `<ScrollView>` under the pointer and a ScrollView's own frame is not what an animation moves.
-  Moving it is a follow-up, not a correctness bug today.
 - **Focus traversal.** The focusable set is a walk of the committed shadow tree, filtered by props, and it is not
   a geometry question at all. See *Focus and keyboard*.
 - **Keyboard activation.** `emitActivation` measures the synthetic click at the focused node's layout origin
@@ -4977,12 +4973,13 @@ wl_pointer.axis / axis_discrete / axis_stop
   → FabricHost::dispatchInput      the frame is split: scroll here, pointer there
   → ScrollController::route        findNodeAtPoint, then the deepest ScrollView above the hit node
   → ScrollController::advance      one frame of ScrollPhysics per axis, per ScrollView
+      ├─ LinuxMountingManager::setScrollOffset   contentOffset into the scene, for this frame's picture
       ├─ ConcreteState::updateState        contentOffset back into the shadow tree
       └─ ScrollViewEventEmitter            onScroll, onMomentumScrollBegin, onMomentumScrollEnd
   → UIManagerAnimationBackend::trigger  an Animated.event value bound to contentOffset, applied in this frame
                                         — see *Event-driven Animated (#131)*
   → FabricHost::induceEventBeat    both of those flush on the JavaScript thread together
-  → commit → mount → RetainedScene::writeNode      contentOffset read back off ScrollViewState
+  → commit                         JavaScript and layout learn the offset; the scene keeps its own
   → SceneSnapshot                  children composed from the frame origin minus contentOffset, clipped
 ```
 
@@ -5035,9 +5032,9 @@ directly behind a discrete one on the same axis is dropped as the duplicate it i
 
 ### Routing, and why it is not the pointer's target
 
-`ScrollController::route` hit-tests with `UIManager::findNodeAtPoint` on the committed shadow tree and then walks
-up: `ShadowNodeFamily::getAncestors` returns the
-path from the root down as (parent, child index) pairs, and the first enabled `ScrollViewShadowNode` found walking
+`ScrollController::route` asks the retained scene what is under the pointer and then walks up the committed shadow
+tree: `ShadowNodeFamily::getAncestors` returns the path from the root down as (parent, child index) pairs, and the
+first enabled `ScrollViewShadowNode` found walking
 that path backwards whose content overflows it on the event's axis by a point or more is what scrolls. So a wide code block in a chat
 reply takes a sideways gesture and leaves a vertical one to the chat (#840). Overflow decides, not the offset: a
 ScrollView at its end stop keeps the wheel. When nothing on the path can scroll on that axis, the gesture does nothing.
@@ -5048,10 +5045,9 @@ scrolls the other way. `TextInputController` filters with a lock of its own, so 
 `FabricHost::dispatchInput` hands the whole frame to both routers, and each ignores what the other owns: the
 scroll controller routes scroll events only, and the input dispatcher hit-tests everything except a scroll, which
 it gives to `PointerRouter::cancelPressForScroll` and to nothing else (#244, *A scroll cancels the press it
-started under*). Nothing is hit-tested twice, because a scroll never reaches the hit test. The two still answer
-different questions about the same coordinate, and since #97 they read different trees: a click reads the retained
-scene, so it lands where the frame painted, and a wheel reads the shadow tree, because the ScrollView a wheel
-moves is not what an animation moves. Aligning them is a follow-up in *Hit-testing under animation*.
+started under*). Nothing is hit-tested twice, because a scroll never reaches the dispatcher's hit test. Both read the
+retained scene: the committed tree places scrolled content where JavaScript last heard it was, so a wheel answered from
+it would reach a view the screen has already scrolled away while JavaScript is busy (#1029).
 
 ### Programmatic scrolling (#109)
 
@@ -5252,16 +5248,14 @@ hand-built container, mounted a shape no real `<ScrollView>` mounts, and sent th
 up; the rule that came out of that was a child-count heuristic that anchored a one-row list on the row's own
 children and therefore on nothing. The fixture now mounts what React Native mounts, and the heuristic is gone.
 
-**The offset the scene holds outranks the one the state carries, until the state catches up.** The adjustment is
-written back through `ConcreteState::updateState` like every other scroll position, so `ScrollViewState` lags the
-scene by at least a commit — and a `ShadowView` arriving in that window carries a `contentOffset` that is *older*
-than what the scene already decided, not newer. `SceneMaintainedScroll::adoptedOffset` is that decision, and
-`readScrollContent` prefers it over the state's until the state agrees, which is the acknowledgement that retires
-it. Without it two prepends landing before the write-back both measure from the same stale number: 120 becomes 280
-twice instead of 440, and the second one puts the reader back where the first had already moved them from.
+**The adjustment is a difference, not a position.** The frame thread scrolls while a mounting transaction runs, so the
+controller's offset can have moved on by the time it reads the adjustment, and `MaintainedScrollOffset::correction`
+is added to whatever it is by then. A mount can also land between that read and the controller's `setScrollOffset`,
+with an offset that does not contain the correction yet. `LinuxMountingManager::setScrollOffset` therefore adds the
+corrections still queued for that ScrollView, under the mutex the mount held.
 
 `ScrollController` computes none of it. It drains `LinuxMountingManager::takeMaintainedScrollOffsets` through
-`FabricHost::advanceScroll`, parks each offset as `pendingMaintainedOffset`, and adopts it in `advanceTarget` at
+`FabricHost::advanceScroll`, sums the corrections in `pendingCorrection`, and adopts them in `advanceTarget` at
 exactly the point the old computation stood: after the frame has read the offset it compares against, before the
 physics. That placement is still load-bearing — writing the offset straight into the state would make it the
 frame's *previous* position, and the commit that earned the adjustment would emit no `onScroll` for it. It acquires
@@ -5390,8 +5384,8 @@ The rules that follow, each a row of the table in `ScrollTest.cpp`:
   content's own end, where each answers the other way round.
 
 `contentOffset` needed no code at all: upstream's `ScrollViewShadowNode::initialStateData` seeds
-`ScrollViewState::contentOffset` from the prop, and both the scene and the controller read the offset off that
-state — the scene to paint it and `acquireNode` to seed a target with it. So the first frame is already the
+`ScrollViewState::contentOffset` from the prop, and both the scene and the controller start from that
+state — the scene at the mount and `acquireNode` to seed a target with it. So the first frame is already the
 offset the prop asked for, which is what [web#1273](https://github.com/necolas/react-native-web/issues/1273) is
 still open for, and `packages/core/goldens/scroll-inset.png` is the picture of it: a ScrollView with
 `contentInset={{ top: 50, bottom: 30 }}` mounted at `contentOffset={{ x: 0, y: -50 }}`, resting at the top of its
@@ -5465,7 +5459,7 @@ That is not incidental: `ConcreteState::updateState` enqueues into the same `Eve
 enqueue into, so the offset and the `onScroll` describing it flush together, in one beat, on the JavaScript thread.
 Three upstream guarantees carry it:
 
-- `findNodeAtPoint`, `getNewestCloneOfShadowNode` and `getAncestors` all take the shadow tree's shared lock and are
+- `getNewestCloneOfShadowNode` and `getAncestors` both take the shadow tree's shared lock and are
   documented as callable from any thread, and committed shadow nodes are immutable.
 - `EventQueue::enqueueStateUpdate` **replaces** a queued update for the same family rather than appending, so a
   frame's worth of intermediate positions costs one commit no matter how many frames went by before the beat.
@@ -5473,23 +5467,30 @@ Three upstream guarantees carry it:
   target the same way. The `onScroll` cadence is therefore **at most one per frame**, and one per beat when the
   JavaScript thread is behind.
 
-**The platform's offset is authoritative between commits, not the mounted one.** A controller that read
-`contentOffset` back off the shadow tree every frame would stall for a frame every time the JavaScript thread was
-busy, because the write it made last frame may not have been applied yet. The controller therefore seeds its
-position from `ScrollViewState::contentOffset` the first time a ScrollView is scrolled — so a `contentOffset` prop
-and a remembered position both survive — and owns it from then on. `updateState` is called in its transforming
-form rather than its replacing one, so a commit landing mid-frame keeps its own `contentBoundingRect`.
+**The platform's offset is authoritative, not the committed one (#1029).** Once a ScrollView is mounted, two things
+move it on screen: `ScrollController`, and the `maintainVisibleContentPosition` correction of a mount. The controller
+seeds its position from `ScrollViewState::contentOffset` the first time a ScrollView is scrolled — so a
+`contentOffset` prop and a remembered position both survive — and owns it from then on. Every frame it hands the
+offset to the scene through `LinuxMountingManager::setScrollOffset`, on the frame thread, and queues the same number
+for the shadow tree. Only the second one waits for the JavaScript thread. While the picture waited for it too, a
+JavaScript task of 300 ms froze a scroll for 300 ms. `updateState` is called in its transforming form rather than its
+replacing one, so a commit landing mid-frame keeps its own `contentBoundingRect`.
+
+**A fast scroll can pass the last mounted row and show blank space**, as it does on iOS and Android. A virtualized
+list mounts rows on the JavaScript thread, so while that thread is busy there are no new rows to show.
+
+`packages/core/e2e/scroll-stall.json` is the proof: its bundle holds the JavaScript thread from the first
+`onScrollBeginDrag` until after the screenshot, and the golden shows the content at its end.
 
 The entry for a ScrollView lives as long as the ScrollView does: `getNewestCloneOfShadowNode` returning null is an
 unmounted node, and that is what drops it.
 
 ### What the scene does with it
 
-`RetainedScene` reads `contentOffset` off `ScrollViewState` in `writeNode`, exactly as it reads text off
-`ParagraphState` and an image source off `ImageState`, and the whole of scrolling in the scene is one subtraction:
+`RetainedScene` reads `contentOffset` off `ScrollViewState` when the ScrollView mounts and never again: a later commit
+can only carry an older copy of the offset the scene already has. The whole of scrolling in the scene is one subtraction:
 a ScrollView's children are composed from its frame origin **minus** `contentOffset`. That is the same
-`-contentOffset` translation `getContentOriginOffset` applies for hit testing, so the picture and the hit test
-cannot disagree.
+`-contentOffset` translation `getContentOriginOffset` applies in the shadow tree.
 
 A ScrollView also clips unconditionally, which is `UIScrollView.clipsToBounds` and matches every other platform.
 It reuses the existing `overflow: hidden` clip stack rather than adding a second clipping mechanism, so the painter
@@ -6128,8 +6129,8 @@ a node Tab or `focus()` reaches inside a `<ScrollView>` is revealed rather than 
   its end — there is no offset that satisfies both edges, and the start is the one every browser's own
   `scrollIntoView({block: "nearest"})` picks. `InputDispatcher::scrollFocusedNodeIntoView` is the geometry around
   it — the innermost `<ScrollView>` ancestor, found through a `deepestAncestorMatching` helper shared with
-  `focusableAncestorTag` rather than a second copy of `ScrollController`'s own ancestor walk, its viewport size
-  and `contentOffset` from `ScrollViewState`, and the focused node's frame relative to it, read fresh each time
+  `focusableAncestorTag` rather than a second copy of `ScrollController`'s own ancestor walk, its viewport
+  size, the offset the scene shows it at, and the focused node's frame relative to it, read fresh each time
   because a commit may have resized either — and it reveals the node by dispatching the **existing** `scrollTo`
   command `ScrollController::routeCommand` already applies: issue #248 adds no scroll physics of its own, it only
   ever asks for an offset that already exists to move to.
@@ -6291,9 +6292,8 @@ The movement itself is **not** performed in the input path. `scrollByKey` enqueu
 `scrollTo` that `ScrollController::routeCommand` already clamps and brackets, exactly as scroll-into-view does, so
 a keyboard scroll reaches `VirtualizedList` windowing as one `onScroll` at the new offset with no momentum after
 it — the cadence of #45, not a third motion model — and `scrollEnabled={false}` refuses it there rather than in a
-second gate here. The offset it reads is the committed `ScrollViewState`'s, which lags the controller's
-authoritative one by the event beat that publishes it; keys arrive one per frame from the compositor, so two aimed
-at one destination is not a case that occurs.
+second gate here. The offset it reads is the one the last frame showed; keys arrive one per frame from the
+compositor, so two aimed at one destination is not a case that occurs.
 
 ### The IME enable path
 

@@ -1,9 +1,11 @@
 #include "LinuxMountingManager.h"
 #include "SceneTestSupport.h"
 
+#include <atomic>
 #include <gtest/gtest.h>
 #include <memory>
 #include <optional>
+#include <thread>
 #include <vector>
 
 #include <react/renderer/components/scrollview/ScrollViewProps.h>
@@ -165,7 +167,7 @@ TEST(LinuxMountingManagerMaintainPositionTest, TheSceneThePrependProducesAlready
 
     ASSERT_EQ(maintained.size(), 1U);
     EXPECT_EQ(maintained.front().tag, kScrollViewTag);
-    EXPECT_EQ(maintained.front().offset, (Point{.x = 0, .y = 300}));
+    EXPECT_EQ(maintained.front().correction, (Point{.x = 0, .y = 200}));
 }
 
 TEST(LinuxMountingManagerMaintainPositionTest, AScrollViewThatHasNeverBeenScrolledIsAdjustedToo) {
@@ -181,7 +183,7 @@ TEST(LinuxMountingManagerMaintainPositionTest, AScrollViewThatHasNeverBeenScroll
     EXPECT_FALSE(react_native_linux::findDisplacedPrimitive(before, mountingManager.snapshotScene()).has_value());
 
     ASSERT_EQ(maintained.size(), 1U);
-    EXPECT_EQ(maintained.front().offset, (Point{.x = 0, .y = 200}));
+    EXPECT_EQ(maintained.front().correction, (Point{.x = 0, .y = 200}));
 }
 
 TEST(LinuxMountingManagerMaintainPositionTest, AutoscrollToTopThresholdTakesTheNewTopInstead) {
@@ -192,7 +194,7 @@ TEST(LinuxMountingManagerMaintainPositionTest, AutoscrollToTopThresholdTakesTheN
     const std::vector<MaintainedScrollOffset> maintained = prepend(mountingManager, Point{.x = 0, .y = 100}, true, 200);
 
     ASSERT_EQ(maintained.size(), 1U);
-    EXPECT_EQ(maintained.front().offset, (Point{}));
+    EXPECT_EQ(maintained.front().correction, (Point{.x = 0, .y = -100}));
 }
 
 TEST(LinuxMountingManagerMaintainPositionTest, AScrollViewWithoutThePropIsNotAdjusted) {
@@ -236,7 +238,7 @@ TEST(LinuxMountingManagerMaintainPositionTest, TwoPrependsBeforeTheStateCatchesU
     const std::vector<MaintainedScrollOffset> first = prepend(mountingManager, Point{.x = 0, .y = 100}, true);
 
     ASSERT_EQ(first.size(), 1U);
-    EXPECT_EQ(first.front().offset, (Point{.x = 0, .y = 300}));
+    EXPECT_EQ(first.front().correction, (Point{.x = 0, .y = 200}));
 
     const SceneSnapshot beforeSecond = mountingManager.snapshotScene();
     ShadowViewMutationList mutations;
@@ -265,34 +267,144 @@ TEST(LinuxMountingManagerMaintainPositionTest, TwoPrependsBeforeTheStateCatchesU
     const std::vector<MaintainedScrollOffset> second = mountingManager.takeMaintainedScrollOffsets();
 
     ASSERT_EQ(second.size(), 1U);
-    EXPECT_EQ(second.front().offset, (Point{.x = 0, .y = 500}));
+    EXPECT_EQ(second.front().correction, (Point{.x = 0, .y = 200}));
+    EXPECT_EQ(mountingManager.scrollOffset(kScrollViewTag), (Point{.x = 0, .y = 500}));
     EXPECT_FALSE(react_native_linux::findDisplacedPrimitive(beforeSecond, mountingManager.snapshotScene()).has_value());
 }
 
-TEST(LinuxMountingManagerMaintainPositionTest, TheStateCatchingUpRetiresTheAdoptedOffset) {
+TEST(LinuxMountingManagerMaintainPositionTest, AnOlderOffsetInALaterCommitDoesNotMoveTheContentBack) {
+    LinuxMountingManager mountingManager;
+
+    mountRows(mountingManager, Point{.x = 0, .y = 100}, false);
+    mountingManager.setScrollOffset(kScrollViewTag, Point{.x = 0, .y = 140});
+
+    ShadowViewMutationList mutations;
+
+    mutations.push_back(ShadowViewMutation::UpdateMutation(scrollView(Point{.x = 0, .y = 100}, kRowCount, false),
+                                                           scrollView(Point{.x = 0, .y = 120}, kRowCount, false),
+                                                           kSurfaceTag));
+    mountingManager.executeMount(kSurfaceTag, transactionOf(std::move(mutations)));
+
+    EXPECT_EQ(mountingManager.scrollOffset(kScrollViewTag), (Point{.x = 0, .y = 140}));
+}
+
+TEST(LinuxMountingManagerMaintainPositionTest, AScrollViewCreatedAgainStartsFromItsOwnState) {
+    LinuxMountingManager mountingManager;
+
+    mountRows(mountingManager, Point{.x = 0, .y = 100}, false);
+    mountingManager.setScrollOffset(kScrollViewTag, Point{.x = 0, .y = 140});
+
+    const ShadowView deleted = scrollView(Point{.x = 0, .y = 100}, kRowCount, false);
+    ShadowViewMutationList mutations;
+
+    mutations.push_back(ShadowViewMutation::RemoveMutation(kSurfaceTag, deleted, 0));
+    mutations.push_back(ShadowViewMutation::DeleteMutation(deleted));
+    appendCreateAndInsert(mutations, kSurfaceTag, scrollView(Point{.x = 0, .y = 40}, kRowCount, false), 0);
+    mountingManager.executeMount(kSurfaceTag, transactionOf(std::move(mutations)));
+
+    EXPECT_EQ(mountingManager.scrollOffset(kScrollViewTag), (Point{.x = 0, .y = 40}));
+}
+
+TEST(LinuxMountingManagerMaintainPositionTest, OnlyAnOffsetThatMovesAMountedScrollViewNeedsAFrame) {
+    LinuxMountingManager mountingManager;
+
+    mountRows(mountingManager, Point{.x = 0, .y = 100}, false);
+    mountingManager.takeFrame();
+
+    mountingManager.setScrollOffset(kScrollViewTag, Point{.x = 0, .y = 100});
+    mountingManager.setScrollOffset(kContentViewTag, Point{.x = 0, .y = 50});
+    mountingManager.setScrollOffset(kFirstPrependedRowTag, Point{.x = 0, .y = 50});
+
+    EXPECT_FALSE(mountingManager.hasPendingDamage());
+    EXPECT_FALSE(mountingManager.scrollOffset(kContentViewTag).has_value());
+    EXPECT_FALSE(mountingManager.scrollOffset(kFirstPrependedRowTag).has_value());
+
+    mountingManager.setScrollOffset(kScrollViewTag, Point{.x = 0, .y = 101});
+
+    EXPECT_TRUE(mountingManager.hasPendingDamage());
+}
+
+TEST(LinuxMountingManagerMaintainPositionTest, AnOffsetPublishedAfterAPrependTheControllerHasNotSeenKeepsTheRows) {
     LinuxMountingManager mountingManager;
 
     mountRows(mountingManager, Point{.x = 0, .y = 100}, true);
-    prepend(mountingManager, Point{.x = 0, .y = 100}, true);
+    mountingManager.setScrollOffset(kScrollViewTag, Point{.x = 0, .y = 120});
+    mountingManager.executeMount(kSurfaceTag, transactionOf(prependMutations(Point{.x = 0, .y = 100}, true)));
 
-    // The write-back lands: the state now carries the offset the mount decided, so the scene has nothing left to
-    // outrank and a later commit that moves the offset for its own reasons is believed again.
-    const int rowCount = kRowCount + kPrependedRowCount;
-    ShadowViewMutationList acknowledged;
+    // The frame took its corrections before that mount, so it still counts from 120.
+    mountingManager.setScrollOffset(kContentViewTag, Point{.x = 0, .y = 130});
+    mountingManager.setScrollOffset(kScrollViewTag, Point{.x = 0, .y = 130});
 
-    acknowledged.push_back(ShadowViewMutation::UpdateMutation(scrollView(Point{.x = 0, .y = 100}, rowCount, true),
-                                                              scrollView(Point{.x = 0, .y = 300}, rowCount, true),
-                                                              kSurfaceTag));
-    mountingManager.executeMount(kSurfaceTag, transactionOf(std::move(acknowledged)));
+    EXPECT_EQ(mountingManager.scrollOffset(kScrollViewTag), (Point{.x = 0, .y = 330}));
 
-    ShadowViewMutationList scrolledByJavaScript;
+    const std::vector<MaintainedScrollOffset> maintained = mountingManager.takeMaintainedScrollOffsets();
 
-    scrolledByJavaScript.push_back(
-        ShadowViewMutation::UpdateMutation(scrollView(Point{.x = 0, .y = 300}, rowCount, true),
-                                           scrollView(Point{.x = 0, .y = 40}, rowCount, true), kSurfaceTag));
-    mountingManager.executeMount(kSurfaceTag, transactionOf(std::move(scrolledByJavaScript)));
+    ASSERT_EQ(maintained.size(), 1U);
+    EXPECT_EQ(maintained.front().correction, (Point{.x = 0, .y = 200}));
+}
 
-    EXPECT_EQ(mountingManager.dumpScene().find("contentOffset=(0.00, 40.00)") != std::string::npos, true);
+/** One more row above the `rowCount` rows already mounted, which are the tags from `kFirstRowTag` on. */
+ShadowViewMutationList prependOneRowMutations(int rowCount) {
+    ShadowViewMutationList mutations;
+
+    appendCreateAndInsert(mutations, kContentViewTag, makePaintedView(kFirstRowTag + rowCount, rowFrame(0), red()), 0);
+
+    for (int row = 0; row < rowCount; row++) {
+        // The first `kRowCount` tags were mounted top to bottom, and every later one above all the others.
+        const int position = row < kRowCount ? rowCount - kRowCount + row : rowCount - 1 - row;
+        const facebook::react::Tag tag = kFirstRowTag + row;
+
+        mutations.push_back(ShadowViewMutation::UpdateMutation(makePaintedView(tag, rowFrame(position), blue()),
+                                                               makePaintedView(tag, rowFrame(position + 1), blue()),
+                                                               kContentViewTag));
+    }
+
+    mutations.push_back(ShadowViewMutation::UpdateMutation(scrollView(Point{}, rowCount, true),
+                                                           scrollView(Point{}, rowCount + 1, true), kSurfaceTag));
+
+    return mutations;
+}
+
+TEST(LinuxMountingManagerMaintainPositionTest, RowsPrependedWhileTheFrameThreadScrollsMoveOnlyByTheScroll) {
+    constexpr int kPrependCount = 100;
+    constexpr float kStartOffset = 100.0F;
+    LinuxMountingManager mountingManager;
+    std::atomic<bool> hasMountedAll{false};
+
+    mountRows(mountingManager, Point{.x = 0, .y = kStartOffset}, true);
+
+    std::thread mountingThread([&mountingManager, &hasMountedAll]() {
+        for (int row = 0; row < kPrependCount; row++) {
+            mountingManager.executeMount(kSurfaceTag, transactionOf(prependOneRowMutations(kRowCount + row)));
+        }
+
+        hasMountedAll = true;
+    });
+    float controllerOffset = kStartOffset;
+    float scrolled = 0.0F;
+    int displacedFrames = 0;
+
+    while (!hasMountedAll) {
+        for (const MaintainedScrollOffset& maintained : mountingManager.takeMaintainedScrollOffsets()) {
+            controllerOffset += maintained.correction.y;
+        }
+
+        const float step = scrolled > 0 ? -1.0F : 1.0F;
+
+        scrolled += step;
+        controllerOffset += step;
+        mountingManager.setScrollOffset(kScrollViewTag, Point{.x = 0, .y = controllerOffset});
+        mountingManager.takeFrame();
+
+        // The second row starts at the top of the viewport.
+        if (mountingManager.frameInRoot(kFirstRowTag + 1, kSurfaceTag).value().origin.y != -scrolled) {
+            displacedFrames++;
+        }
+    }
+
+    mountingThread.join();
+
+    EXPECT_EQ(displacedFrames, 0);
 }
 
 TEST(LinuxMountingManagerMaintainPositionTest, AListOfOneRowIsAnchoredOnThatRow) {
@@ -327,7 +439,7 @@ TEST(LinuxMountingManagerMaintainPositionTest, AListOfOneRowIsAnchoredOnThatRow)
     // 150-point viewport cannot scroll past 150, so the row is held as still as the new content allows. Reporting
     // nothing at all is what an implementation that looked *inside* the single child would do.
     ASSERT_EQ(maintained.size(), 1U);
-    EXPECT_EQ(maintained.front().offset, (Point{.x = 0, .y = 150}));
+    EXPECT_EQ(maintained.front().correction, (Point{.x = 0, .y = 150}));
 }
 
 TEST(LinuxMountingManagerMaintainPositionTest, AMaintainingScrollViewWithNoChildrenYetAdjustsNothing) {

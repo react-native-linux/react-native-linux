@@ -1,0 +1,39 @@
+{
+  "name": "scroll-stall",
+  "bundle": "scroll-stall.js",
+  "ready": "scroll-stall: committed surface 1",
+  "frames": 260,
+  "steps": [
+    "sleep 300",
+    "move 160 130",
+    "pan 0.01 30",
+    "sleep 50",
+    "pan 0.01 30",
+    "sleep 50",
+    "pan 0.01 30",
+    "sleep 50",
+    "pan 0.01 30",
+    "sleep 50",
+    "pan 0.01 30",
+    "sleep 50",
+    "pan 0.01 30",
+    "sleep 50",
+    "pan 0.01 30",
+    "sleep 50",
+    "pan 0.01 30",
+    "sleep 50",
+    "pan 0.01 30",
+    "sleep 50",
+    "pan 0.01 30",
+    "sleep 50",
+    "pan 0.01 30",
+    "sleep 50",
+    "pan_stop",
+    "sleep 3000"
+  ],
+  "expect": ["scroll-stall: holding JavaScript"],
+  "screenshot": {
+    "golden": "scroll-stall.png",
+    "maxDifferentPixels": 40
+  }
+}

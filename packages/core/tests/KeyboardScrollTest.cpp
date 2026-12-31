@@ -221,6 +221,15 @@ protected:
     /** The same application without a `<ScrollView>` anywhere in it: one focusable row and nothing else. */
     void commitTreeWithoutAScrollView() { commitRootChildren(ChildList{makeRow()}); }
 
+    /** The scrollable tree, mounted, with its content scrolled in the scene further than the state says (#1029). */
+    void mountScrolledAheadOfTheState(double offset) {
+        mountingManager_->startSurface(kSurfaceId, facebook::react::Size{.width = 100, .height = 100});
+        commitScrollableTree();
+        react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
+        mountingManager_->setScrollOffset(kScrollViewTag,
+                                          facebook::react::Point{.x = 0, .y = static_cast<float>(offset)});
+    }
+
     std::unique_ptr<InputDispatcher> makeDispatcher(SurfaceId surfaceId = kSurfaceId) {
         std::unique_ptr<InputDispatcher> dispatcher =
             std::make_unique<InputDispatcher>(uiManager_, mountingManager_, surfaceId);
@@ -334,6 +343,23 @@ TEST_F(KeyboardScrollArbitrationTest, PageDownWithNothingFocusedScrollsTheOuterm
 
     EXPECT_DOUBLE_EQ(x, 0.0);
     EXPECT_DOUBLE_EQ(y, kPage);
+}
+
+TEST_F(KeyboardScrollArbitrationTest, PageDownStartsFromTheOffsetOnScreen) {
+    mountScrolledAheadOfTheState(80);
+    const std::unique_ptr<InputDispatcher> dispatcher = makeDispatcher();
+
+    EXPECT_DOUBLE_EQ(scrollToOffset(pressKey(*dispatcher, "PageDown")).second, 80 + kPage);
+}
+
+TEST_F(KeyboardScrollArbitrationTest, FocusRevealsANodeTheScreenHasScrolledPast) {
+    mountScrolledAheadOfTheState(80);
+    const std::unique_ptr<InputDispatcher> dispatcher = makeDispatcher();
+
+    // The row is the content's first 50 points: out of view on screen, in view for the committed state.
+    dispatcher->dispatchCommands({SceneCommand{.tag = kRowTag, .name = "focus", .args = folly::dynamic::object()}});
+
+    EXPECT_DOUBLE_EQ(scrollToOffset(mountingManager_->takeCommands()).second, 0.0);
 }
 
 TEST_F(KeyboardScrollArbitrationTest, PageDownWithANonEditableRowFocusedScrollsTheEnclosingScrollView) {

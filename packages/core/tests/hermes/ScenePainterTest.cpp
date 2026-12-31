@@ -183,15 +183,13 @@ TEST(ScenePainterTest, SkippingWhatTheViewportHidesChangesNoPixel) {
     constexpr int kRows = 48;
     constexpr float kRowHeight = 40;
     constexpr Size kViewport{.width = 200, .height = 120};
-    const auto scrollAt = [&](float y) {
-        return makeScrollView(2, Rect{.origin = {}, .size = kViewport}, {.x = 0, .y = y},
-                              makeRect(0, 0, kViewport.width, kRows * kRowHeight));
-    };
     RetainedScene scene;
 
     registerApplicationFonts("");
     scene.createSurfaceRoot(kSurfaceTag, kViewport);
-    addChild(scene, kSurfaceTag, scrollAt(0));
+    addChild(scene, kSurfaceTag,
+             makeScrollView(2, Rect{.origin = {}, .size = kViewport}, {},
+                            makeRect(0, 0, kViewport.width, kRows * kRowHeight)));
     addChild(scene, 2, makeView(3, makeRect(0, 0, kViewport.width, kRows * kRowHeight)));
 
     for (int row = 0; row < kRows; ++row) {
@@ -256,7 +254,7 @@ TEST(ScenePainterTest, SkippingWhatTheViewportHidesChangesNoPixel) {
     ASSERT_TRUE(visibleSurface->peekPixels(&visiblePixels));
 
     for (float offset = 0; offset < kRows * kRowHeight; offset += 7.3F) {
-        scene.updateNode(scrollAt(offset));
+        scene.setScrollOffset(2, {.x = 0, .y = offset});
 
         const SceneSnapshot full = scene.snapshot();
         const SceneSnapshot visible = scene.snapshot(SceneWalk::Visible);

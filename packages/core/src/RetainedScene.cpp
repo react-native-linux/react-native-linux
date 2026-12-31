@@ -946,15 +946,6 @@ void readActivityIndicatorContent(SceneNode& node, const facebook::react::Shadow
 }
 
 /**
- * The scroll position a `<ScrollView>` mounts with, read off `ScrollViewState` for the same reason the image
- * source is read off `ImageState`: the state is what the platform writes back into when it scrolls, so it is the
- * one description of the offset that React, the hit test and the picture all share.
- *
- * A ScrollView clips unconditionally, which is `UIScrollView.clipsToBounds` and does not depend on `overflow`
- * reaching the props. Setting it here rather than in `readPaintProps` is what makes it survive that function's
- * reset, and the two are called in that order.
- */
-/**
  * `maintainVisibleContentPosition`, which upstream parses onto `BaseScrollViewProps` for every platform and no
  * platform then shares an implementation of. Absent when the prop is unset, which is what keeps the child walk in
  * `maintainScrollPositions` off every other ScrollView.
@@ -1016,28 +1007,16 @@ void readMaintainedScroll(SceneNode& node, const facebook::react::ShadowView& sh
 }
 
 /**
- * Keeps the offset the last mount decided until `ScrollViewState` carries it back.
+ * A ScrollView's content size and, when it mounts, its scroll position.
  *
- * The state reaching a `ShadowView` is the last one JavaScript was told about, and the write-back that will tell
- * it about this one is still in flight, so an offset that disagrees with what this scene already adopted is behind
- * it rather than ahead of it. When it agrees, the write-back has landed and there is nothing left to outrank.
+ * Only the mount reads the offset off `ScrollViewState`. Afterwards the scene's own offset is the newer one: nothing
+ * but `ScrollController` writes that state, and its write arrives through the JavaScript thread (#1029).
+ *
+ * A ScrollView clips unconditionally, which is `UIScrollView.clipsToBounds` and does not depend on `overflow`
+ * reaching the props. Setting it here rather than in `readPaintProps` is what makes it survive that function's
+ * reset, and the two are called in that order.
  */
-void preferAdoptedOffset(SceneNode& node) {
-    if (!node.maintainedScroll.has_value() || !node.maintainedScroll.value().adoptedOffset.has_value()) {
-        return;
-    }
-
-    if (node.maintainedScroll.value().adoptedOffset.value() == node.scrollContentOffset.value()) {
-        node.maintainedScroll.value().adoptedOffset.reset();
-
-        return;
-    }
-
-    node.scrollContentOffset = node.maintainedScroll.value().adoptedOffset.value();
-}
-
 void readScrollContent(SceneNode& node, const facebook::react::ShadowView& shadowView) {
-    node.scrollContentOffset = std::nullopt;
     node.scrollIndicators = std::nullopt;
 
     const std::shared_ptr<const facebook::react::ConcreteState<facebook::react::ScrollViewState>> scrollState =
@@ -1045,12 +1024,16 @@ void readScrollContent(SceneNode& node, const facebook::react::ShadowView& shado
             shadowView.state);
 
     if (scrollState == nullptr) {
+        node.scrollContentOffset = std::nullopt;
         node.maintainedScroll = std::nullopt;
 
         return;
     }
 
-    node.scrollContentOffset = scrollState->getData().contentOffset;
+    if (!node.scrollContentOffset.has_value()) {
+        node.scrollContentOffset = scrollState->getData().contentOffset;
+    }
+
     node.clipsChildren = true;
 
     const auto* scrollProps = dynamic_cast<const facebook::react::ScrollViewProps*>(shadowView.props.get());
@@ -1061,7 +1044,6 @@ void readScrollContent(SceneNode& node, const facebook::react::ShadowView& shado
                               .horizontal = scrollProps == nullptr || scrollProps->showsHorizontalScrollIndicator};
 
     readMaintainedScroll(node, shadowView, scrollState->getData());
-    preferAdoptedOffset(node);
 }
 
 /**
@@ -1768,21 +1750,34 @@ std::vector<MaintainedScrollOffset> RetainedScene::maintainScrollPositions() {
         maintained.horizontalChildren = std::move(horizontalChildren);
         maintained.verticalChildren = std::move(verticalChildren);
 
-        if (adjusted == offset) {
-            continue;
+        if (setScrollOffset(tag, adjusted)) {
+            adjustments.push_back(MaintainedScrollOffset{.tag = tag, .correction = adjusted - offset});
         }
-
-        // Damaged on both sides of the write, exactly as `updateNode` does it: every child is composed from the
-        // frame origin minus this number, so moving it moves the whole subtree.
-        damageSubtree(tag);
-        node.scrollContentOffset = adjusted;
-        maintained.adoptedOffset = adjusted;
-        damageSubtree(tag);
-
-        adjustments.push_back(MaintainedScrollOffset{.tag = tag, .offset = adjusted});
     }
 
     return adjustments;
+}
+
+std::optional<facebook::react::Point> RetainedScene::scrollOffset(facebook::react::Tag tag) const {
+    const auto entry = nodes_.find(tag);
+
+    return entry == nodes_.end() ? std::nullopt : entry->second.scrollContentOffset;
+}
+
+bool RetainedScene::setScrollOffset(facebook::react::Tag tag, facebook::react::Point offset) {
+    const std::optional<facebook::react::Point> current = scrollOffset(tag);
+
+    if (!current.has_value() || current.value() == offset) {
+        return false;
+    }
+
+    // Damaged on both sides of the write, exactly as `updateNode` does it: every child is composed from the
+    // frame origin minus this number, so moving it moves the whole subtree.
+    damageSubtree(tag);
+    nodes_.at(tag).scrollContentOffset = offset;
+    damageSubtree(tag);
+
+    return true;
 }
 
 bool RetainedScene::hasNode(facebook::react::Tag tag) const { return nodes_.contains(tag); }

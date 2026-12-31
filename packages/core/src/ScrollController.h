@@ -41,14 +41,13 @@ struct ScrollTargetAxis {
     std::optional<double> pendingVelocity;
 
     /**
-     * Where the last mounting transaction's `maintainVisibleContentPosition` adjustment put this axis, waiting to
-     * be adopted.
+     * How far mounting transactions moved this axis for `maintainVisibleContentPosition`, waiting to be adopted.
      *
      * It is pending for the same reason `pendingOffset` is: `advanceTarget` reads the offset it compares against
      * before it advances, so an offset written straight into the state would already be the previous one by the
      * time the frame looked, and the commit that earned the adjustment would emit no `onScroll` for it.
      */
-    std::optional<double> pendingMaintainedOffset;
+    double pendingCorrection{0.0};
 };
 
 /**
@@ -64,18 +63,18 @@ struct ScrollTargetAxis {
  * cadence contract of issue #45 and is arithmetic, so it lives inside the coverage gate rather than here.
  *
  * The offset the platform holds is authoritative between commits, seeded from the state the first time a
- * ScrollView is scrolled. Writing it back through `ConcreteState::updateState` rather than reading it back is what
- * keeps a fling smooth: the write is queued and applied on the JavaScript thread at the next event beat, so a
- * controller that trusted the mounted value would stall for a frame every time that thread was busy.
+ * ScrollView is scrolled. It goes to the scene directly, in the frame that computed it, and to JavaScript and layout
+ * through `ConcreteState::updateState`. That write is queued and applied on the JavaScript thread, so a picture that
+ * waited for it would freeze whenever that thread is busy (#1029).
  *
- * Routing is a hit test plus one walk up. `UIManager::findNodeAtPoint` answers what is under the pointer, exactly
- * as it does for a click, and the deepest enabled `ScrollViewShadowNode` on the path from the root to that node whose
- * content overflows it on the event's axis is what a wheel over it scrolls (#840). While a `<Modal>` is
- * presented, the walk starts at the topmost one the scene's overlay list names instead of the root (ADR-0005), so
- * a wheel over it never scrolls the page beneath, and a point with no `<ScrollView>` inside it scrolls nothing.
+ * Routing is a hit test plus one walk up. The scene answers what is under the pointer, exactly as it does for a
+ * click, and the deepest enabled `ScrollViewShadowNode` on the path from the root to that node whose content
+ * overflows it on the event's axis is what a wheel over it scrolls (#840). While a `<Modal>` is presented, the walk
+ * starts at the topmost one the scene's overlay list names instead of the root (ADR-0005), so a wheel over it never
+ * scrolls the page beneath, and a point with no `<ScrollView>` inside it scrolls nothing.
  *
- * Threading contract: every member runs on the platform frame thread. `findNodeAtPoint`,
- * `getNewestCloneOfShadowNode` and `ShadowNodeFamily::getAncestors` all take the shadow tree's shared lock and are
+ * Threading contract: every member runs on the platform frame thread. `LinuxMountingManager` takes its own mutex.
+ * `getNewestCloneOfShadowNode` and `ShadowNodeFamily::getAncestors` take the shadow tree's shared lock and are
  * documented as callable from any thread; `ConcreteState::updateState` and the event emitters enqueue under their
  * own locks and are flushed by whoever induces the beat.
  */
@@ -83,7 +82,7 @@ class ScrollController final {
 public:
     /** `canFieldScroll` says whether the `<TextInput>` with this tag has lines outside its box to scroll to. */
     ScrollController(std::shared_ptr<facebook::react::UIManager> uiManager,
-                     std::shared_ptr<const LinuxMountingManager> mountingManager, facebook::react::SurfaceId surfaceId,
+                     std::shared_ptr<LinuxMountingManager> mountingManager, facebook::react::SurfaceId surfaceId,
                      std::function<bool(facebook::react::Tag)> canFieldScroll);
 
     /**
@@ -104,7 +103,7 @@ public:
     void dispatchCommands(const std::vector<SceneCommand>& commands);
 
     /**
-     * Adopts the offsets a mounting transaction moved maintaining `<ScrollView>`s to, so the position this class
+     * Adopts how far mounting transactions moved maintaining `<ScrollView>`s, so the position this class
      * owns agrees with the scene that transaction already produced.
      *
      * The number is not recomputed here. `RetainedScene::maintainScrollPositions` decided it while the mounting
@@ -173,7 +172,7 @@ private:
     scrollViewUnderPointer(facebook::react::Point surfacePoint, ScrollAxisKind scrollAxis) const;
 
     std::shared_ptr<facebook::react::UIManager> uiManager_;
-    std::shared_ptr<const LinuxMountingManager> mountingManager_;
+    std::shared_ptr<LinuxMountingManager> mountingManager_;
     facebook::react::SurfaceId surfaceId_;
     std::function<bool(facebook::react::Tag)> canFieldScroll_;
     std::unordered_map<facebook::react::Tag, ScrollTarget> targets_;

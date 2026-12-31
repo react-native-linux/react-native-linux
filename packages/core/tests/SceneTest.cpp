@@ -1724,8 +1724,8 @@ TEST(RetainedSceneScrollTest, ThePressFollowsTheOffsetTheSceneHoldsThisCommit) {
 
     ASSERT_EQ(scene.findNodeAtPoint(kSurfaceTag, kScrolledRowPoint).tag, 3);
 
-    // The controller writes a new offset back every frame it moves; the frame's hit test reads what it wrote.
-    scene.updateNode(makeScrollView(2, scrollViewFrame(), Point{.x = 0, .y = 0}, scrollContentBounds()));
+    // The controller hands the scene a new offset every frame it moves; the frame's hit test reads what it wrote.
+    scene.setScrollOffset(2, Point{});
 
     EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, kScrolledRowPoint).tag, 2);
     EXPECT_EQ(scene.findNodeAtPoint(kSurfaceTag, kUnscrolledRowPoint).tag, 3);
@@ -1815,7 +1815,7 @@ TEST(RetainedSceneScrollTest, AnOffsetChangeDamagesExactlyTheScrollViewFrame) {
     RetainedScene scene = sceneWithScrollView(Point{});
 
     scene.takeDamage();
-    scene.updateNode(makeScrollView(2, scrollViewFrame(), Point{.x = 0, .y = 120}, scrollContentBounds()));
+    scene.setScrollOffset(2, Point{.x = 0, .y = 120});
 
     const SceneDamage damage = scene.takeDamage();
 
@@ -2598,9 +2598,9 @@ TEST(RetainedSceneDamageTest, AScrolledRotatedRowDamagesTheTransformedBoundsAtBo
 
     fixture.scene.takeDamage();
 
-    // The scroll: the content offset moves by 150, which the scene reads off the scroll view's state - the row
+    // The scroll: the content offset moves by 150 - the row
     // frame itself is untouched, exactly as a real scroll leaves it.
-    fixture.scene.updateNode(makeScrollViewAt(2, {0, -150}));
+    fixture.scene.setScrollOffset(2, {0, -150});
 
     const SceneDamage damage = fixture.scene.takeDamage();
 
@@ -2654,7 +2654,7 @@ TEST(RetainedSceneDamageTest, ATransformedRowOverhangingAClipIsCutTheSameScrolle
     scrolled.createNode(scrolledRow);
     scrolled.insertChild(2, scrolledRow, 0);
 
-    scrolled.updateNode(makeScrollViewAt(2, {0, -150}));
+    scrolled.setScrollOffset(2, {0, -150});
 
     EXPECT_TRUE(sameSnapshot(scrolled.snapshot(), laidOutSnapshot));
 
@@ -2685,12 +2685,12 @@ TEST(RetainedSceneDamageTest, ScrollByNThenMinusNRestoresTheSnapshotAndMirrorsTh
 
     fixture.scene.takeDamage();
 
-    fixture.scene.updateNode(makeScrollViewAt(2, {0, -150}));
+    fixture.scene.setScrollOffset(2, {0, -150});
 
     const SceneDamage outwardDamage = fixture.scene.takeDamage();
     ASSERT_FALSE(outwardDamage.empty());
 
-    fixture.scene.updateNode(makeScrollViewAt(2, {0, 0}));
+    fixture.scene.setScrollOffset(2, {0, 0});
 
     const SceneDamage returnDamage = fixture.scene.takeDamage();
     ASSERT_FALSE(returnDamage.empty());
@@ -2723,7 +2723,7 @@ TEST(RetainedSceneDamageTest, AnIncrementallyScrolledTransformedListMatchesAFres
     incremental.insertChild(2, secondRow, 0);
 
     for (const float offset : {0.0F, -150.0F, -300.0F}) {
-        incremental.updateNode(makeScrollViewAt(2, {0, offset}));
+        incremental.setScrollOffset(2, {0, offset});
     }
 
     RetainedScene fresh;

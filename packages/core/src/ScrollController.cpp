@@ -201,7 +201,7 @@ void advanceAxis(ScrollTargetAxis& axis, bool isFingerDown, bool isSettlingFromR
 }
 
 /**
- * Adopts the mounting transaction's `maintainVisibleContentPosition` adjustment for one axis, if it made one.
+ * Adopts the mounting transactions' `maintainVisibleContentPosition` adjustment for one axis.
  *
  * It is taken here, after the frame has read the offset it compares against and before the physics run, for the
  * same reason the adjustment used to be computed here: the commit that changed the children is the commit that
@@ -209,14 +209,7 @@ void advanceAxis(ScrollTargetAxis& axis, bool isFingerDown, bool isSettlingFromR
  * previous one. What changed with #292 is only who decided the number — the mount did, and the scene it produced
  * already carries it, so there is no frame between the two that could paint a displaced one.
  */
-void adoptMaintainedOffset(ScrollTargetAxis& axis) {
-    if (!axis.pendingMaintainedOffset.has_value()) {
-        return;
-    }
-
-    axis.state.offset = axis.pendingMaintainedOffset.value();
-    axis.pendingMaintainedOffset.reset();
-}
+void adoptMaintainedOffset(ScrollTargetAxis& axis) { axis.state.offset += std::exchange(axis.pendingCorrection, 0.0); }
 
 /**
  * One positional argument of a `dispatchCommand` payload, or a default. A command whose arguments are missing, of
@@ -273,7 +266,7 @@ facebook::react::ScrollEvent makeScrollEvent(const ScrollViewMetrics& metrics, f
 }
 
 /**
- * Publishes the platform's scroll position into the shadow tree.
+ * Tells the shadow tree, and through it JavaScript and layout, where the platform scrolled to.
  *
  * The transforming form of `updateState` is what is called rather than the replacing one: a commit may land
  * between reading the state and applying this update, and only one of the fields in it is ours to move.
@@ -300,7 +293,7 @@ void writeContentOffset(const facebook::react::ScrollViewShadowNode& scrollView,
 } // namespace
 
 ScrollController::ScrollController(std::shared_ptr<facebook::react::UIManager> uiManager,
-                                   std::shared_ptr<const LinuxMountingManager> mountingManager,
+                                   std::shared_ptr<LinuxMountingManager> mountingManager,
                                    facebook::react::SurfaceId surfaceId,
                                    std::function<bool(facebook::react::Tag)> canFieldScroll)
     : uiManager_(std::move(uiManager)), mountingManager_(std::move(mountingManager)), surfaceId_(surfaceId),
@@ -413,8 +406,8 @@ void ScrollController::applyMaintainedScrollOffsets(const std::vector<Maintained
 
         ScrollTarget& target = acquireMaintainedNode(scrollView);
 
-        target.horizontal.pendingMaintainedOffset = maintained.offset.x;
-        target.vertical.pendingMaintainedOffset = maintained.offset.y;
+        target.horizontal.pendingCorrection += maintained.correction.x;
+        target.vertical.pendingCorrection += maintained.correction.y;
     }
 }
 
@@ -536,6 +529,10 @@ bool ScrollController::advanceTarget(ScrollTarget& target, const facebook::react
     const facebook::react::Point contentOffset = toPoint(target.horizontal.state.offset, target.vertical.state.offset);
     const bool hasMoved = contentOffset != previousOffset;
 
+    // On every frame, not only on one that moved: a view that was unmounted and mounted again starts from the state,
+    // which can be older than this offset.
+    mountingManager_->setScrollOffset(scrollView.getTag(), contentOffset);
+
     if (hasMoved) {
         writeContentOffset(scrollView, contentOffset);
     }
@@ -646,12 +643,9 @@ ScrollController::scrollViewUnderPointer(facebook::react::Point surfacePoint, Sc
 
     const std::shared_ptr<const facebook::react::ShadowNode> rootNode = overlay == nullptr ? surfaceRoot : overlay;
 
-    // The overlay lays out at its parent's origin but is painted at the surface's, so the point moves by that origin
-    // into the frame `findNodeAtPoint` tests it against. The surface root's origin is zero.
-    const facebook::react::Point rootOrigin =
-        dynamic_cast<const facebook::react::LayoutableShadowNode&>(*rootNode).getLayoutMetrics().frame.origin;
+    // The scene's hit and not the shadow tree's, which places scrolled content where JavaScript last heard it was.
     const std::shared_ptr<const facebook::react::ShadowNode> hitNode =
-        uiManager_->findNodeAtPoint(rootNode, surfacePoint + rootOrigin);
+        findNodeWithTag(surfaceRoot, mountingManager_->findNodeAtPoint(surfaceId_, surfacePoint).tag);
 
     if (hitNode == nullptr) {
         return nullptr;

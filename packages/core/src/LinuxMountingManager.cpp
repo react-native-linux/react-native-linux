@@ -180,6 +180,33 @@ void LinuxMountingManager::setEditorState(facebook::react::Tag tag, const SceneE
     hasPendingDamage_ = hasPendingDamage_ || hasChanged;
 }
 
+void LinuxMountingManager::setScrollOffset(facebook::react::Tag tag, facebook::react::Point offset) {
+    const std::lock_guard<std::mutex> guard(sceneMutex_);
+
+    for (const MaintainedScrollOffset& maintained : maintainedScrollOffsets_) {
+        if (maintained.tag == tag) {
+            offset += maintained.correction;
+        }
+    }
+
+    const bool hasChanged = scene_.setScrollOffset(tag, offset);
+
+    hasPendingDamage_ = hasPendingDamage_ || hasChanged;
+}
+
+std::optional<facebook::react::Point> LinuxMountingManager::scrollOffset(facebook::react::Tag tag) const {
+    const std::lock_guard<std::mutex> guard(sceneMutex_);
+
+    return scene_.scrollOffset(tag);
+}
+
+std::optional<facebook::react::Rect> LinuxMountingManager::frameInRoot(facebook::react::Tag tag,
+                                                                       facebook::react::SurfaceId surfaceId) const {
+    const std::lock_guard<std::mutex> guard(sceneMutex_);
+
+    return scene_.frameInRoot(tag, surfaceId);
+}
+
 SceneFrame LinuxMountingManager::takeFrame() {
     const std::lock_guard<std::mutex> guard(sceneMutex_);
 

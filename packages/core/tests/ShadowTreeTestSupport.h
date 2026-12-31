@@ -9,6 +9,7 @@
 #include <folly/dynamic.h>
 #include <gtest/gtest.h>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -199,6 +200,15 @@ commitChildren(facebook::react::ShadowTree& shadowTree,
             return cloneRootWithChildren(oldRootShadowNode, std::move(children));
         },
         commitOptions);
+}
+
+/** Mounts what `shadowTree` committed since its last mount, for a fixture that needs the scene and the tree. */
+inline void mountCommitted(facebook::react::ShadowTree& shadowTree, LinuxMountingManager& mountingManager) {
+    std::optional<facebook::react::MountingTransaction> transaction =
+        shadowTree.getMountingCoordinator()->pullTransaction();
+
+    ASSERT_TRUE(transaction.has_value());
+    mountingManager.executeMount(shadowTree.getSurfaceId(), std::move(transaction.value()));
 }
 
 /**

@@ -196,6 +196,23 @@ public:
      * frame, and an unchanged one must not keep an idle window drawing (#703).
      */
     void setEditorState(facebook::react::Tag tag, const SceneEditorState& editorState);
+
+    /**
+     * Moves a `<ScrollView>`'s content in the scene, with no commit, so a scroll reaches the next frame while the
+     * JavaScript thread is busy (#1029). Called from the frame thread by the scroll controller.
+     *
+     * `offset` does not contain the corrections `takeMaintainedScrollOffsets` has not handed over yet. A mount can
+     * land after the controller took them and before this call, so what is still queued for `tag` is added here,
+     * under the mutex that mount held.
+     */
+    void setScrollOffset(facebook::react::Tag tag, facebook::react::Point offset);
+
+    /** Where a mounted `<ScrollView>` is scrolled to on screen, which `ScrollViewState` can be behind of. */
+    std::optional<facebook::react::Point> scrollOffset(facebook::react::Tag tag) const;
+
+    /** The box a mounted node is painted in, in `surfaceId`'s coordinates. */
+    std::optional<facebook::react::Rect> frameInRoot(facebook::react::Tag tag,
+                                                     facebook::react::SurfaceId surfaceId) const;
     SceneFrame takeFrame();
 
     /**
@@ -206,10 +223,10 @@ public:
     std::vector<SceneCommand> takeCommands();
 
     /**
-     * Hands over every offset a mounting transaction moved a maintaining `<ScrollView>` to since the last call,
-     * and empties the queue.
+     * Hands over how far each mounting transaction moved a maintaining `<ScrollView>` since the last call, and
+     * empties the queue.
      *
-     * The scene it produced already carries these offsets — that is the point of computing them here rather than
+     * The scene it produced already carries these corrections — that is the point of computing them here rather than
      * on the frame that follows — so this is the frame thread being told what the mount decided, not being asked
      * to decide it. The frame consumer drains it before it advances the scroll physics, so the platform's copy of
      * the offset agrees with the picture already mounted. See *Holding the visible content still* in

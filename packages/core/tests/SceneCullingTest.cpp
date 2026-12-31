@@ -43,9 +43,8 @@ constexpr float kRowHeight = 50;
 constexpr float kQuarterTurnRadians = 0.78539816F;
 constexpr size_t kConcurrentScrolls = 200;
 
-ShadowView scrollAt(float y) {
-    return makeScrollView(kScrollTag, makeRect(0, 0, 400, 200), Point{.x = 0, .y = y},
-                          makeRect(0, 0, 400, kRowCount * kRowHeight));
+ShadowView listScrollView() {
+    return makeScrollView(kScrollTag, makeRect(0, 0, 400, 200), Point{}, makeRect(0, 0, 400, kRowCount * kRowHeight));
 }
 
 Tag rowTag(int row) { return kFirstRowTag + (row * 2); }
@@ -60,7 +59,7 @@ struct List {
 
     explicit List(const std::shared_ptr<ViewProps>& props = propsWithBackground(blue())) {
         scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
-        addChild(scene, kSurfaceTag, scrollAt(0));
+        addChild(scene, kSurfaceTag, listScrollView());
         addChild(scene, kScrollTag, makeView(kContentTag, makeRect(0, 0, 400, kRowCount * kRowHeight)));
 
         for (int row = 0; row < kRowCount; ++row) {
@@ -68,7 +67,7 @@ struct List {
         }
     }
 
-    void scrollTo(float y) { scene.updateNode(scrollAt(y)); }
+    void scrollTo(float y) { scene.setScrollOffset(kScrollTag, Point{.x = 0, .y = y}); }
 
     bool isVisible(Tag tag) const {
         return std::ranges::any_of(scene.snapshot(SceneWalk::Visible),
@@ -130,12 +129,12 @@ std::optional<Rect> unionOfVisible(const SceneSnapshot& snapshot) {
 
 /** Scrolls the whole list in steps that never line up with a row, and holds each step to the full walk. */
 void expectEveryStepMatchesTheFullWalk(RetainedScene& scene) {
-    for (float offset = 0; offset < kRowCount * kRowHeight; offset += 33.3F) {
+    for (float offset = 33.3F; offset < kRowCount * kRowHeight; offset += 33.3F) {
         scene.takeDamage();
 
         const std::optional<Rect> before = unionOfVisible(scene.snapshot());
 
-        scene.updateNode(scrollAt(offset));
+        scene.setScrollOffset(kScrollTag, Point{.x = 0, .y = offset});
 
         const SceneSnapshot full = scene.snapshot();
         const SceneSnapshot visible = scene.snapshot(SceneWalk::Visible);
@@ -256,7 +255,7 @@ TEST(SceneCullingTest, ANestedScrollViewIsCutByBothClipsAndMovesItsOwnContentOnl
     EXPECT_TRUE(list.isVisible(rowTag(0) + 1));
     EXPECT_FALSE(list.isVisible(rowTag(10) + 1));
 
-    list.scene.updateNode(makeScrollView(4, frame, {.x = 0, .y = 500}, content));
+    list.scene.setScrollOffset(4, Point{.x = 0, .y = 500});
     EXPECT_FALSE(list.isVisible(rowTag(0) + 1));
     EXPECT_TRUE(list.isVisible(rowTag(10) + 1));
 }
@@ -379,7 +378,7 @@ TEST(SceneCullingTest, AFieldsTextNeverLeavesItsBox) {
 
 // The TSan half: `snapshot` and `findNodeAtPoint` are const and still write the cached extents, so the frame thread's
 // calls and the JavaScript thread's mounts are only safe because every one of them takes the scene mutex.
-TEST(SceneCullingLifetimeTest, ScrollingAndMountingWhileTheFrameThreadTakesFramesAndHitTestsIsSerialized) {
+TEST(SceneCullingLifetimeTest, MountingWhileTheFrameThreadScrollsTakesFramesAndHitTestsIsSerialized) {
     LinuxMountingManager manager;
     std::latch startLatch{2};
     const ShadowView extraRow = rowAt(kRowCount, propsWithBackground(red()));
@@ -392,7 +391,7 @@ TEST(SceneCullingLifetimeTest, ScrollingAndMountingWhileTheFrameThreadTakesFrame
         mounting.push_back(ShadowViewMutation::InsertMutation(parent, view, 0));
     };
 
-    mount(kSurfaceTag, scrollAt(0));
+    mount(kSurfaceTag, listScrollView());
     mount(kScrollTag, makeView(kContentTag, makeRect(0, 0, 400, kRowCount * kRowHeight)));
 
     for (int row = 0; row < kRowCount; ++row) {
@@ -405,11 +404,8 @@ TEST(SceneCullingLifetimeTest, ScrollingAndMountingWhileTheFrameThreadTakesFrame
         startLatch.arrive_and_wait();
 
         for (size_t step = 0; step < kConcurrentScrolls; ++step) {
-            const auto offset = static_cast<float>(step % kRowCount) * kRowHeight;
-
             manager.executeMount(kSurfaceTag,
-                                 transactionOf({ShadowViewMutation::UpdateMutation(scrollAt(0), scrollAt(offset), 0),
-                                                ShadowViewMutation::CreateMutation(extraRow),
+                                 transactionOf({ShadowViewMutation::CreateMutation(extraRow),
                                                 ShadowViewMutation::InsertMutation(kContentTag, extraRow, 0)}));
             manager.executeMount(kSurfaceTag,
                                  transactionOf({ShadowViewMutation::RemoveMutation(kContentTag, extraRow, 0),
@@ -420,6 +416,7 @@ TEST(SceneCullingLifetimeTest, ScrollingAndMountingWhileTheFrameThreadTakesFrame
     startLatch.arrive_and_wait();
 
     for (size_t frame = 0; frame < kConcurrentScrolls; ++frame) {
+        manager.setScrollOffset(kScrollTag, {.x = 0, .y = static_cast<float>(frame % kRowCount) * kRowHeight});
         manager.takeFrame();
         static_cast<void>(manager.findNodeAtPoint(kSurfaceTag, {.x = 10, .y = 100}));
     }
