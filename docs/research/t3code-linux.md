@@ -31,7 +31,7 @@
    `@expo/ui` stays declined (#87), so each of these
    gets a core-component variant for Linux. #707 wrote them in `packages/test-harness/modules/t3-expo-ui/src` as
    `.linux.tsx` files T3 Code carries beside `Progress`, `SliderRow`, `NumberField` and `CustomSnoozeSheet`, and the
-   fixture copies them into its checkout; `NumberField`'s re-exports T3 Code's own Android stepper. `NativeThemeHost` has no Linux importer once those three are replaced, the
+   fixture copies them into its checkout; `NumberField`'s re-exports T3 Code's own Android stepper. #684 adds `native/codeBlockMarkdown.linux.ts` there (§4). `NativeThemeHost` has no Linux importer once those three are replaced, the
    widget files are reached only from `.ios` and `.android` files, `masked-view`'s base file already draws its
    children unmasked, and `nativeTheme.ts` imports only a type. The `datetime-picker` is left out (§2).
 4. **The pin is behind.** T3 Code is on react-native 0.88.1 and this platform pins 0.87.1: #636.
@@ -252,8 +252,8 @@ transitive package.
 | `expo-clipboard` | `~58.0.4` | tracked | #278 | 8 files: copying codes and commands, terminal paste; `ExpoClipboard` answers strings in-process until #754, and its change listener is left |
 | `react-native-keyboard-controller` | `1.23.0` | shimmed | `packages/test-harness/e2e/keyboard-controller.json` | KeyboardProvider at the root; a desktop has no soft keyboard, so its height stays zero, its events and handlers never fire, its views are Views and `dismiss` blurs the focused input (`linuxPackageOverlayIndex` replaces the library's native bindings) |
 | `react-native-enriched-markdown` | `file:deps/react-native-enriched-markdown-1.2.0-t3.18-16db4c75.tgz` | shimmed | `packages/enriched-markdown/e2e/streaming-markdown.json` | T3 Code's fork; every message; markdown-it + React Native `Text`/`View`/`Image` stand-in with streaming `code`/`image` slots, `resolveImageSource`, `onImagePress`, interactive GFM task lists and `flavor` (#639, #688) |
-| `@t3tools/mobile-source-text` | `file:./modules/t3-source-text` | tracked | #684 | source file view; no Linux code, its `Text` fallback renders |
-| `@t3tools/mobile-highlights-native` | `file:./modules/t3-highlights` | tracked | #684 | The native probe calls the package's own Nitro hybrid (#153). T3 Code renders plain text when the package is absent. |
+| `@t3tools/mobile-source-text` | `file:./modules/t3-source-text` | shimmed | `packages/test-harness/e2e/t3-source-file.json` | source file view; no Linux code, its `Text` fallback renders; selecting and copying a range is #43 |
+| `@t3tools/mobile-highlights-native` | `file:./modules/t3-highlights` | tracked | #640 | The native probe calls the package's own Nitro hybrid (#153). T3 Code renders plain text when the package is absent. |
 | `@t3tools/mobile-review-diff-native` | `file:./modules/t3-review-diff` | tracked | #685 | review diff view; Linux renders it in JavaScript, no native code |
 | `@t3tools/mobile-terminal-native` | `file:./modules/t3-terminal` | tracked | #640 | terminal view |
 | `@react-native-menu/menu` | `^2.0.0` | shimmed | `packages/test-harness/e2e/menu-view.json` | 28 files: thread rows, list filter, composer; `linuxPackageOverlayIndex` replaces `UIMenuView` with an in-surface `Modal` overlay supporting actions, subactions, inline sections, flipping, hover, keyboard navigation, light/dark themes and unsupported-prop warnings; long-press menus have no keyboard route until right click and the menu key land (#63); action ids must be unique within one level; a `View` that wraps a `Pressable` trigger, as in `PullRequestFiles.tsx`, `PullRequestControls.tsx` and, newer than the pinned revision, `IssueCommentComposer.tsx`, gives two Tab stops, and only the first opens the menu (#646) |
@@ -285,7 +285,7 @@ other seven are Expo local modules, linked by directory rather than declared as 
 | --- | --- | --- |
 | `t3-native-controls` | iOS, Android | #640: DPoP keys, keyboard commands, workspace navigation; required. The video and file previews' `present*` methods have no Linux counterpart: their `.linux.tsx` variants open the file in the default application (#763) |
 | `t3-composer-editor` | iOS, Android | #640; the plain `TextInput` composer until then |
-| `t3-source-text` | iOS | #684: none needed, `SourceText` renders `Text` off iOS; selection is #43 |
+| `t3-source-text` | iOS | none needed, `SourceText` renders `Text` off iOS; selection is #43 |
 | `t3-highlights` | Nitro, C++ core | Linux registers `T3Highlights` from the package manifest and links its C lexer separately (#153). |
 | `t3-review-diff` | iOS, Android | #685: `nativeReviewDiffSurface.linux.ts` draws the same rows, props and events with React Native views |
 | `t3-terminal` | iOS, Android | #640 |
@@ -299,3 +299,13 @@ T3 Code's `src/lib/highlights.ts` checks `NitroModules.hasHybridObject('T3Highli
 highlighter. The [native probe](../../packages/test-harness/test-bundles/t3-highlights.js) exercises the pinned
 package's tokenizer. When the binary links Nitro without the highlights package, the lookup returns false
 and T3 Code uses its own plain-text fallback (#767).
+
+For highlighted code on Linux, T3 Code carries:
+
+- A `linux/CMakeLists.txt` for the lexer's C sources, linked from its `react-native.config.js`, as the
+  [harness target](../../packages/test-harness/modules/t3-highlights/linux/CMakeLists.txt) does.
+- [`native/codeBlockMarkdown.linux.ts`](../../packages/test-harness/modules/t3-expo-ui/src/native/codeBlockMarkdown.linux.ts).
+  `react-native-enriched-markdown` colours no fence on Linux (#1017), so every language highlights knows goes to T3
+  Code's `HighlightedCodeBlock`. A fence inside a list item stays one colour (#1018).
+- The display names of the languages that now reach that block, such as `ts` and `js`, in its
+  `FENCE_DISPLAY_NAMES`. Until then its header reads `Ts` where the native block reads `TypeScript`.

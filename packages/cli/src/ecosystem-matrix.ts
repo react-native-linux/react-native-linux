@@ -129,13 +129,13 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
   },
   {
     flagshipVersion: "file:./modules/t3-source-text",
-    issue: 684,
     packageName: "@t3tools/mobile-source-text",
-    state: "in progress",
+    state: "shimmed",
+    test: "packages/test-harness/e2e/t3-source-file.json",
   },
   {
     flagshipVersion: "file:./modules/t3-highlights",
-    issue: 684,
+    issue: 640,
     packageName: "@t3tools/mobile-highlights-native",
     state: "in progress",
   },

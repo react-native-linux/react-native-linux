@@ -15,11 +15,12 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { driveSidebar, exerciseSidebar } from "./t3code-header.ts";
 import { embedExpoAppAssets, installOverlays } from "./t3code-app.ts";
 import { execFile, spawn, spawnSync } from "node:child_process";
+import { exerciseCodeFence, exerciseThreads } from "./t3code-threads.ts";
 import { findExecutable, findLavapipeIcd } from "./window-golden.ts";
 import { injectorBinaryPath, windowBinaryPath } from "./e2e-processes.ts";
 import type { Rig } from "./fixture-window.ts";
 import type { WindowRun } from "./e2e/t3code.ts";
-import { exerciseThreads } from "./t3code-threads.ts";
+import { gradeScreenshot } from "./e2e/grade.ts";
 import { isRecord } from "./e2e/fields.ts";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -38,6 +39,12 @@ const SERVER_TIMEOUT_MS = 60_000;
 const SERVER_STOP_GRACE_MS = 5000;
 /** Nothing listens there. A server with a dev URL offers `devReplay`, which answers with recorded turns. */
 const UNUSED_DEV_URL = "http://127.0.0.1:1/";
+/** The `ts` block of the replayed answer, its header and both buttons included, as T3 Code draws it on Linux. */
+const CODE_FENCE_SCREENSHOT = {
+  crop: { height: 112, left: 400, top: 256, width: 861 },
+  golden: "t3code-code-fence.png",
+  maxDifferentPixels: 0,
+};
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const artifactsDirectory = path.join(repositoryRoot, "build", "e2e", SCENARIO_NAME);
@@ -51,6 +58,7 @@ const mobileRoot = path.join(checkout, "apps", "mobile");
 const serverEntry = path.join(checkout, "apps", "server", "src", "bin.ts");
 const serverLogPath = path.join(artifactsDirectory, "server.log");
 const screenshotPath = path.join(artifactsDirectory, "screenshot.png");
+const codeFencePath = path.join(artifactsDirectory, "threads-code-fence.png");
 const goldensDirectory = path.join(repositoryRoot, "packages", "test-harness", "e2e", "goldens");
 
 const t3Environment = { ...env, NO_COLOR: "1", T3CODE_DISABLE_AUTO_UPDATE: "true", T3CODE_TELEMETRY_ENABLED: "false" };
@@ -158,7 +166,10 @@ const waitForPairingUrl = async ({ state }: Server): Promise<string | null> => {
 };
 
 const reportRun = (run: WindowRun): void => {
-  const { failures, notes } = gradeMainScreenRun(run, goldensDirectory, screenshotPath);
+  const mainScreen = gradeMainScreenRun(run, goldensDirectory, screenshotPath);
+  const codeFence = gradeScreenshot(CODE_FENCE_SCREENSHOT, goldensDirectory, codeFencePath);
+  const failures = [...mainScreen.failures, ...codeFence.failures];
+  const notes = [...mainScreen.notes, ...codeFence.notes];
   stdout.write(notes.map((note) => `e2e ${SCENARIO_NAME}: ${note}\n`).join(""));
 
   if (failures.length === EMPTY_LENGTH) {
@@ -190,6 +201,7 @@ const runWithServer = async (server: Server, baseDirectory: string, rig: Rig): P
           await exerciseSidebar(session, screenshotPath);
           await seedThreads(baseDirectory, runT3);
           await exerciseThreads(session);
+          await exerciseCodeFence(session, baseDirectory, runT3);
         }),
       rig,
       scenario: { env: {}, name: SCENARIO_NAME, windowFlags: ["--no-decorations", link] },
