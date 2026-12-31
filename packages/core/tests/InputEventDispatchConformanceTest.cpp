@@ -228,8 +228,8 @@ protected:
 TEST_F(InputEventDispatchConformanceTest, APressReachesOnlyTheDeepestNodeUnderThePointAsDownUpAndClick) {
     pressAndRelease(100.0F, 100.0F);
 
-    EXPECT_EQ(recordedTypes(),
-              (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerUp", "topClick", "topTouchEnd"}));
+    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerUp", "topClick",
+                                                         "topTouchMove", "topTouchEnd"}));
 
     for (const RecordedRawEvent& recordedEvent : *recordedEvents_) {
         EXPECT_EQ(recordedEvent.tag, kChildTag) << recordedEvent.type << " was dispatched to the wrong node";
@@ -382,8 +382,9 @@ TEST_F(InputEventDispatchConformanceTest, CancellingAllContactsDoesNotEndTheMous
                            {.kind = InputEventKind::TouchMove, .touchId = 2},
                            {.kind = InputEventKind::TouchUp, .touchId = 3},
                            pointerEvent(InputEventKind::PointerButtonRelease, 10, 10)});
-    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerCancel", "topTouchCancel", "topPointerCancel",
-                                                         "topTouchCancel", "topPointerUp", "topClick", "topTouchEnd"}));
+    EXPECT_EQ(recordedTypes(),
+              (std::vector<std::string>{"topPointerCancel", "topTouchCancel", "topPointerCancel", "topTouchCancel",
+                                        "topPointerUp", "topClick", "topTouchMove", "topTouchEnd"}));
     EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
 }
 
@@ -391,9 +392,9 @@ TEST_F(InputEventDispatchConformanceTest, RepeatedDownCancelsTheOldTargetBeforeR
     dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {80, 80}, .touchId = 2},
                            {.kind = InputEventKind::TouchDown, .surfacePoint = {10, 10}, .touchId = 2},
                            {.kind = InputEventKind::TouchUp, .touchId = 2}});
-    EXPECT_EQ(recordedTypes(),
-              (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerCancel", "topTouchCancel",
-                                        "topPointerDown", "topTouchStart", "topPointerUp", "topClick", "topTouchEnd"}));
+    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerCancel",
+                                                         "topTouchCancel", "topPointerDown", "topTouchStart",
+                                                         "topPointerUp", "topClick", "topTouchMove", "topTouchEnd"}));
     EXPECT_EQ(recordedEventOfType("topPointerCancel").tag, kChildTag);
     EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
 }
@@ -417,8 +418,8 @@ TEST_F(InputEventDispatchConformanceTest, RemovingThePressedChildContinuesOnTheP
 
     recordedEvents_->clear();
     dispatcher_->dispatch({kTouchDownOnChild, kTouchUp});
-    EXPECT_EQ(recordedTypes(),
-              (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerUp", "topClick", "topTouchEnd"}));
+    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerDown", "topTouchStart", "topPointerUp", "topClick",
+                                                         "topTouchMove", "topTouchEnd"}));
     EXPECT_EQ(recordedEventOfType("topClick").tag, kPanelTag);
 }
 
@@ -446,7 +447,7 @@ TEST_F(InputEventDispatchConformanceTest, TwoRestingFingersKeepTheSurvivingButto
     ASSERT_NE(second.pointer, nullptr);
     EXPECT_EQ(second.tag, kPanelTag);
     EXPECT_EQ(second.pointer->offsetPoint, (Point{90, 90}));
-    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerUp", "topTouchEnd"}));
+    EXPECT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerUp", "topTouchMove", "topTouchEnd"}));
 }
 
 TEST_F(InputEventDispatchConformanceTest, AContactWithoutAnySurvivingViewEndsOnceAndFreesItsSlot) {
@@ -456,7 +457,7 @@ TEST_F(InputEventDispatchConformanceTest, AContactWithoutAnySurvivingViewEndsOnc
 
     react_native_linux::commitChildren(*shadowTree_, std::make_shared<const ChildList>());
     dispatcher_->dispatch({kTouchUp, kTouchUp});
-    ASSERT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerUp", "topTouchEnd"}));
+    ASSERT_EQ(recordedTypes(), (std::vector<std::string>{"topPointerUp", "topTouchMove", "topTouchEnd"}));
     EXPECT_EQ(recordedEventOfType("topPointerUp").tag, kChildTag);
     EXPECT_EQ(recordedEventOfType("topTouchEnd").tag, kChildTag);
 

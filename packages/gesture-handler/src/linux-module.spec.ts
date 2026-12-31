@@ -33,6 +33,8 @@ const scrollHandlerTag = 10;
 const siblingHandlerTag = 11;
 const touchPanHandlerTag = 12;
 const touchTapHandlerTag = 13;
+const claimingPanHandlerTag = 14;
+const unclaimingNativeHandlerTag = 15;
 const firstPointerId = 1;
 const secondPointerId = 2;
 const touchType = 0;
@@ -370,4 +372,34 @@ it("releases a cancelled touch for a tap and a fresh pan with the same identifie
   ]);
 
   expect(statesOf(tap)).toStrictEqual([stateBegan, stateActive, stateEnd]);
+});
+
+const noContacts = 0;
+const oneContact = 1;
+
+const dragOn = async (handler: { handlerTag: number; name?: string }, pointerId: number): Promise<void> => {
+  const target = createElement();
+  const pointer = pointerOn(target, pointerId);
+  await routeToHandler({ element: target, ...handler }, [
+    pointer("pointerdown", pressPoint),
+    pointer("pointermove", releasePoint),
+    pointer("pointerup", releasePoint),
+  ]);
+};
+
+const claimAfterReleases = (router: unknown): unknown[] =>
+  [oneContact, noContacts].map((remaining) => {
+    methodOf(router, "releaseLinuxContacts")(remaining);
+
+    return methodOf(router, "isLinuxContactClaimed")();
+  });
+
+it("claims the contacts for an activated pan, not for a Native recognizer, until the last one lifts", async () => {
+  const router: unknown = await import(routerPath);
+  claimAfterReleases(router);
+  await dragOn({ handlerTag: unclaimingNativeHandlerTag, name: "NativeViewGestureHandler" }, firstPointerId);
+  const claimedByNative = methodOf(router, "isLinuxContactClaimed")();
+  await dragOn({ handlerTag: claimingPanHandlerTag }, secondPointerId);
+
+  expect([claimedByNative, ...claimAfterReleases(router)]).toStrictEqual([false, true, false]);
 });

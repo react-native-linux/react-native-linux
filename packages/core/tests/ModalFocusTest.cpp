@@ -616,7 +616,7 @@ TEST_F(ModalFocusTest, TouchEndsOnTheSurvivingModalBetweenDismissalCommitAndMoun
 
     commit({outerModal({})});
     dispatcher_->dispatch({{.kind = InputEventKind::TouchUp, .touchId = 2}});
-    EXPECT_EQ(takeEvents(), (std::vector<std::string>{"40:topPointerUp", "40:topTouchEnd"}));
+    EXPECT_EQ(takeEvents(), (std::vector<std::string>{"40:topPointerUp", "40:topTouchMove", "40:topTouchEnd"}));
     dispatcher_->dispatch({{.kind = InputEventKind::TouchDown, .surfacePoint = {10, 10}, .touchId = 2},
                            {.kind = InputEventKind::TouchUp, .touchId = 2},
                            press(10, 10)});

@@ -1,0 +1,14 @@
+{
+  "name": "gesture-claimed-click-touch",
+  "bundle": "claimed-click.tsx",
+  "ready": "claimed: committed",
+  "frames": 600,
+  "windowFlags": [
+    "--no-decorations",
+    "--inject-key-sequence",
+    "{TouchDown:42 120 120}{TouchUp:42}{TouchDown:42 110 120}{TouchMove:42 125 121}{TouchMove:42 150 121}{TouchUp:42}{TouchDown:42 280 120}{TouchMove:42 295 121}{TouchMove:42 320 121}{TouchUp:42}{TouchDown:42 340 120}{TouchUp:42}"
+  ],
+  "steps": ["move 700 300", "await claimed: click 1"],
+  "expect": ["claimed: toggle 1 value=true", "claimed: pan start", "claimed: pan start", "claimed: click 1"],
+  "reject": ["claimed: toggle 2", "claimed: click 2"]
+}

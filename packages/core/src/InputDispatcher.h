@@ -138,6 +138,7 @@ private:
         bool primary;
         facebook::react::Tag downTag;
         facebook::react::Tag focusTag;
+        bool hasMoved{false};
     };
 
     std::shared_ptr<const facebook::react::ShadowNode> rootShadowNode() const;

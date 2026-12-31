@@ -1,3 +1,4 @@
+import { SingleGestureName } from '../../v3/types';
 import type IGestureHandler from '../handlers/IGestureHandler';
 import type EventManager from './EventManager';
 import GestureHandlerOrchestrator from './GestureHandlerOrchestrator';
@@ -10,6 +11,7 @@ import {
   forgetLinuxView,
   type LinuxElement,
   LinuxView,
+  claimLinuxContact,
   setLinuxGestureActive,
 } from './LinuxPointerRouter';
 
@@ -94,6 +96,10 @@ export class GestureHandlerLinuxDelegate
 
   onActivate(): void {
     setLinuxGestureActive(this, true);
+    // A Native gesture wraps the control it must let work.
+    if (this.gestureHandler.name !== SingleGestureName.Native) {
+      claimLinuxContact();
+    }
   }
 
   onEnd(): void {
