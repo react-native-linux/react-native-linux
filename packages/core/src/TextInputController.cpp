@@ -109,8 +109,6 @@ void TextInputController::adoptField(const std::shared_ptr<const TextInputShadow
     field.adoptShadowNode(shadowNode);
 
     if (!isNew) {
-        reconcile(field);
-
         return;
     }
 

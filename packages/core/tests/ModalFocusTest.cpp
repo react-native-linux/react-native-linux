@@ -313,9 +313,13 @@ TEST_F(FocusAcrossCommitsTest, TheFocusedNodeAnswersWithItsNewestProps) {
 }
 
 TEST_F(FocusAcrossCommitsTest, TabFollowsTheOrderOfTheNewestCommit) {
-    present({button(kFirstButtonTag), button(kInvokerTag), button(kSecondButtonTag)});
+    const std::shared_ptr<const ShadowNode> first = button(kFirstButtonTag);
+    const std::shared_ptr<const ShadowNode> focused = button(kInvokerTag);
+    const std::shared_ptr<const ShadowNode> second = button(kSecondButtonTag);
+
+    present({first, focused, second});
     focus(kInvokerTag);
-    present({button(kSecondButtonTag), button(kInvokerTag), button(kFirstButtonTag)});
+    present({second, focused, first});
     dispatcher_->dispatch({});
     takeEvents();
 
@@ -345,15 +349,17 @@ TEST_F(FocusAcrossCommitsTest, TheFirstKeyReachesAFieldTheSameFrameMounted) {
     EXPECT_EQ(std::count(events.begin(), events.end(), "20:topChange"), 1);
 }
 
-/** A blurred node must not keep the tree it was committed in alive until something reads the list again. */
+/** The focusable list must not keep the previous tree's nodes alive until something reads it again. */
 TEST_F(FocusAcrossCommitsTest, ACommitReleasesTheListOfTheTreeBeforeIt) {
-    present({button(kFirstButtonTag), button(kSecondButtonTag)});
+    const std::shared_ptr<const ShadowNode> focused = button(kFirstButtonTag);
+
+    present({focused, button(kSecondButtonTag)});
     dispatcher_->dispatch({keyPress("Tab")});
 
     const std::weak_ptr<const ShadowNode> dropped =
         shadowTree_->getCurrentRevision().rootShadowNode->getChildren().back();
 
-    present({button(kFirstButtonTag)});
+    present({focused});
     dispatcher_->dispatch({});
 
     EXPECT_TRUE(dropped.expired());

@@ -979,7 +979,7 @@ void InputDispatcher::adoptChangedFields(const facebook::react::ShadowNode& shad
 }
 
 std::shared_ptr<const facebook::react::ShadowNode> InputDispatcher::newestFocusedNode() const {
-    if (syncedRoot_ == nullptr || focusedNode_ == nullptr) {
+    if (syncedRoot_ == nullptr) {
         return nullptr;
     }
 

@@ -82,6 +82,7 @@ protected:
 
         mountedField_ = newestFieldNode();
         controller_->adoptField(mountedField_);
+        controller_->reconcileFields();
     }
 
     std::shared_ptr<const TextInputShadowNode> newestFieldNode() {
@@ -570,6 +571,7 @@ TEST_F(StateRecordingTextInputControllerTest, DisablingSecureEntryWithNewTextUse
     commitRecordedProps(
         folly::dynamic::object("secureTextEntry", false)("text", "public")("mostRecentEventCount", eventCount));
     controller_->adoptField(newestFieldNode());
+    controller_->reconcileFields();
     controller_->publishPendingChange();
     EXPECT_TRUE(takeStateWrites().empty());
 

@@ -66,8 +66,8 @@ public:
                         std::shared_ptr<LinuxMountingManager> mountingManager, facebook::react::SurfaceId surfaceId);
 
     /**
-     * Takes a `<TextInput>` node a commit added or changed. A known field keeps its buffer; `reconcileFields` drops
-     * it once its node leaves the tree.
+     * Takes a `<TextInput>` node a commit added or changed. A known field keeps its buffer until
+     * `reconcileFields`, which adopts a new controlled value and drops a field whose node left the tree.
      */
     void adoptField(const std::shared_ptr<const TextInputShadowNode>& shadowNode);
 
