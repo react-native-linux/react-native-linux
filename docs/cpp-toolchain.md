@@ -1010,7 +1010,7 @@ compositor takes over the pointer the instant `move` or `resize` is sent, so for
 press the application never sees released — and everything below the bar is translated into the content's
 coordinate system, which is the same shift the canvas gets before `paintScene` runs. A chrome change (activation,
 a resize, the mode itself) repaints the whole surface rather than adding another damage rectangle: it happens
-once per user gesture, and an empty damage list is already the renderer's word for a full repaint.
+once per user gesture, so it damages the whole surface.
 
 **`TitleBarPainter` draws into the same swapchain-backed `SkSurface` the scene is painted into**, above the
 surface root, for the reason the scene itself is one picture: one present, one screenshot. A golden of a

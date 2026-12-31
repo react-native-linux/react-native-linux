@@ -43,7 +43,7 @@ facebook::react::Size toSurfaceSize(WindowSize size) {
                                  .height = static_cast<facebook::react::Float>(size.height)};
 }
 
-// A fixed nominal refresh, matching the 16.7 ms CI regression budget documented for the animated-frames scenario
+// A fixed nominal refresh, matching the 16.7 ms CI regression budget documented for the animated-views scenario
 // in *Frame timing* (docs/cpp-toolchain.md): a real per-output refresh-rate-driven threshold needs the frame
 // journal to see `wp_presentation`'s refresh hint, which `WindowSession` does not have — it knows nothing about
 // Wayland. Reading that hint into the threshold is a follow-up, not this change.
