@@ -1,0 +1,43 @@
+{
+  "name": "modal-focus-held-key",
+  "bundle": "modal-focus.tsx",
+  "ready": "modal-focus: committed",
+  "frames": 900,
+  "steps": [
+    "sleep 500",
+    "click 100 28",
+    "sleep 150",
+    "key Tab press",
+    "key Tab release",
+    "await modal-focus: focus open",
+    "key Return press",
+    "await modal-focus: focus first",
+    "await modal-focus: repeat Enter",
+    "sleep 200",
+    "key Return release",
+    "sleep 150",
+    "key Escape press",
+    "key Escape release",
+    "await modal-focus: request close",
+    "sleep 300",
+    "key space press",
+    "sleep 1200",
+    "key space release",
+    "sleep 150",
+    "key space press",
+    "key space release",
+    "await modal-focus: press first 1",
+    "sleep 400"
+  ],
+  "expect": [
+    "modal-focus: focus open",
+    "modal-focus: focus first",
+    "modal-focus: repeat Enter",
+    "modal-focus: request close",
+    "modal-focus: focus open",
+    "modal-focus: focus first",
+    "modal-focus: repeat Space",
+    "modal-focus: press first 1"
+  ],
+  "reject": ["modal-focus: press first 2"]
+}

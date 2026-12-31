@@ -192,6 +192,9 @@ private:
     TextInputController textInputController_;
     std::function<void()> onHardwareBackPress_;
 
+    /** What had focus when Enter or Space last went down: a held key's repeats activate nothing else (#861). */
+    facebook::react::Tag activationKeyDownTag_{0};
+
     /**
      * The emitter of the last node a pointer event reached, other than the surface root. The root has no instance
      * handle, so an event aimed at it never reaches `PointerEventsProcessor` and moving onto the bare background
