@@ -2404,6 +2404,8 @@ TEST(RetainedSceneTextInputTest, AnOlderCommitDoesNotReplaceThePublishedText) {
     EXPECT_FALSE(scene.setEditorState(2, publishedState("hi")));
     EXPECT_TRUE(scene.setEditorState(2, publishedState("")));
     EXPECT_EQ(paintedText(scene), "");
+    EXPECT_TRUE(scene.setEditorState(2, SceneEditorState{}));
+    EXPECT_EQ(paintedText(scene), "");
 }
 
 TEST(RetainedSceneTextInputTest, ThePublishedTextTurnsThePlaceholderOffAndOn) {
