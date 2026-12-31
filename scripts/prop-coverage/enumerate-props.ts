@@ -35,7 +35,7 @@ const COMPONENT_SOURCES: readonly ComponentSources[] = [
       { className: "BaseViewProps", path: `${COMPONENTS_ROOT}/view/BaseViewProps.h` },
       {
         className: "HostPlatformViewProps",
-        path: `${COMPONENTS_ROOT}/view/platform/cxx/react/renderer/components/view/HostPlatformViewProps.h`,
+        path: "packages/core/src/platform/react/renderer/components/view/HostPlatformViewProps.h",
       },
       { className: "ViewProps", path: `${COMPONENTS_ROOT}/view/ViewProps.h` },
     ],

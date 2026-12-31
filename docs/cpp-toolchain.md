@@ -3706,7 +3706,7 @@ the CSS logical properties are different only because Yoga and `AccessibilityPro
 C++ this platform links directly.
 
 The ledger (`docs/prop-coverage.json`) gains no new rows for this issue: its enumeration
-(`scripts/prop-coverage/enumerate-props.ts`) reads only `BaseViewProps.h`, the `cxx` `HostPlatformViewProps.h` and
+(`scripts/prop-coverage/enumerate-props.ts`) reads only `BaseViewProps.h`, Linux's `HostPlatformViewProps.h` and
 `ViewProps.h` for `View`, and the alias fields above live in `AccessibilityProps.h` and `YogaStylableProps.h` —
 base classes in different headers the enumerator does not scan. Adding entries for them without also teaching the
 enumerator about those headers would be flagged as stale by `prop-coverage:check`; that enumerator lives in
@@ -6002,9 +6002,8 @@ wl_keyboard ─▶ WaylandSeat ─▶ InputQueue ─┐                         
 ### What makes a node focusable, and why it is `accessible`
 
 There is no `focusable` prop to read. Android and tvOS each declare one on their own `HostPlatformViewProps`;
-the shared `BaseViewProps` the `cxx` platform aliases has none, and neither does `Props::rawProps`, which only
-exists under `RN_SERIALIZABLE_STATE`. Adding one means a `platform/linux/.../HostPlatformViewProps.h` inside the
-vendored tree, which is a fork of upstream headers and an ADR-level decision rather than an input one.
+Linux's, from [ADR-0007](adr/0007-linux-host-platform-view-props.md), declares only `keyDownEvents`, and
+`Props::rawProps` exists only under `RN_SERIALIZABLE_STATE`.
 
 So the signal is **`accessible`**, from `AccessibilityProps`, minus **`accessibilityState.disabled`**. That is not
 a workaround dressed up: `Pressable` already sets `accessible` on every control it renders, the web platform
@@ -6174,8 +6173,24 @@ not a delivered event; see *Keyboard scrolling* below.
 The key reaches React **before** the traversal or activation it may also trigger, so a Tab is visible to the node
 that had focus rather than swallowed by the platform. A key that arrives while a field is composing is delivered
 the same way, with `isComposing` set, but does not reach the editor: the commit is the text, and letting the key
-edit the buffer too would insert every character twice. Nothing can cancel that traversal: there is no return
-channel from JavaScript on this path, which is the `preventDefault` deferral below.
+edit the buffer too would insert every character twice. There is no return channel from JavaScript on this path,
+so a handler cannot cancel what follows; a view declares the keys it handles instead, below.
+
+### Keys a view claims (`keyDownEvents`)
+
+`keyDownEvents={[{ code: "Tab" }, { code: "Escape" }]}` on a `View`, a `Pressable` or a `TextInput` takes react-native-windows'
+shape: the DOM `code`, `altKey`, `ctrlKey`, `metaKey` and `shiftKey`. An absent modifier must not be held. A claimed
+key press is still delivered to `onKeyDown`, and then does not traverse, activate, scroll, close a `<Modal>` or go
+back. The claim of the focused node, and of any ancestor up to its `<Modal>`, counts, also on a view Fabric flattens.
+A focused field's editor still handles a key that only an ancestor claims. A composing key belongs to the input method
+before any claim.
+
+A claim does not stop JavaScript propagation, which react-native-windows' `View` does, and there is no TypeScript
+declaration yet: it ships with the first typed consumer.
+
+**Leaving such a view.** A claim of `Tab` alone leaves `Shift`+`Tab` and `Ctrl`+`Tab` moving the focus, and a
+click elsewhere always does. A view that claims all three must give the user another way out, such as a claimed
+`Escape` that its handler answers with `ref.blur()`, or it is a keyboard trap.
 
 Enter and Space on a focused node synthesise **the same `click` the pointer path produces**, built by the same
 code, with the target's own origin as the coordinates so the offset inside the target is zero. `Pressability`
@@ -6312,8 +6327,8 @@ in it is Fabric plumbing that needs a `UIManager` and a committed tree, and `--f
 
 ### Deferrals, with owners
 
-- **`focusable`, `tabIndex` and `nextFocus*` as props.** All three need a platform `HostPlatformViewProps` inside
-  the vendored tree, which is a fork of upstream headers and belongs in an ADR rather than in this issue.
+- **`focusable`, `tabIndex` and `nextFocus*` as props.** Linux has its own `HostPlatformViewProps`
+  ([ADR-0007](adr/0007-linux-host-platform-view-props.md)), and each prop joins it with the change that reads it.
   `accessible` is what stands in for `focusable`; `tabIndex` is why traversal is mount order and only mount order.
 - **Programmatic `blur()` and `isFocused()`.** react-native-macos#518 and #913. `focus()` is no longer deferred —
   see *Focus-visible's second layer* below — but `blur()` and `isFocused()` are the same `dispatchCommand`/
@@ -6323,9 +6338,8 @@ in it is Fabric plumbing that needs a `UIManager` and a committed tree, and `--f
   says the second consumer has to exist first.
 - **Accessibility focus.** The screen-reader cursor is a second focus with its own order, and there is no
   accessibility tree here at all — no AT-SPI bridge, no `accessibilityRole` mapping. A separate subsystem.
-- **`preventDefault` on a key.** A component cannot cancel a traversal or an activation, because Fabric's event
-  path has no return channel a platform can read synchronously. `validKeysDown`/`validKeysUp` — Windows' answer,
-  where a component declares the keys it wants — is the same deferral: it is a prop, and props are the fork above.
+- **`preventDefault` on a key.** Fabric's event path has no return channel a platform can read synchronously, so a
+  view declares its keys in `keyDownEvents` (above). `keyUpEvents` waits for a default on release to claim.
 - **Key repeat** is no longer a deferral either: `KeyRepeat` synthesizes it from `wl_keyboard.repeat_info`, once
   per frame. Named in *Input* as well.
 - **Keys during composition** is no longer a deferral. While a `zwp_text_input_v3` composition is active a key is

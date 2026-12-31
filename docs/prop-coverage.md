@@ -57,14 +57,14 @@ assertion and not an implementation.
 
 | Component | Props | Implemented | Deviating | Not implemented |
 | --- | --- | --- | --- | --- |
-| View | 35 | 14 | 5 | 16 |
+| View | 36 | 15 | 5 | 16 |
 | Text | 46 | 22 | 6 | 18 |
 | Image | 14 | 7 | 3 | 4 |
 | ScrollView | 39 | 12 | 2 | 25 |
 | TextInput | 24 | 15 | 0 | 9 |
 | Switch | 8 | 5 | 3 | 0 |
 | ActivityIndicator | 4 | 4 | 0 | 0 |
-| **Total** | 170 | 79 | 19 | 72 |
+| **Total** | 171 | 80 | 19 | 72 |
 
 ## View
 
@@ -105,6 +105,7 @@ assertion and not an implementation.
 | `collapsable` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/view/BaseViewProps.h:109` | not-implemented | #69 |
 | `collapsableChildren` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/view/BaseViewProps.h:110` | not-implemented | #69 |
 | `removeClippedSubviews` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/view/BaseViewProps.h:112` | not-implemented | #69 |
+| `keyDownEvents` | `packages/core/src/platform/react/renderer/components/view/HostPlatformViewProps.h:63` | implemented | `ModalFocusTest, AClaimedTabStaysAndAnUnclaimedModifierStillTraverses` |
 
 ## Text
 

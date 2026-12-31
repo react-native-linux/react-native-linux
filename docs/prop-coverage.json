@@ -67,6 +67,10 @@
     },
     "hitSlop": { "state": "not-implemented", "issue": "#64" },
     "onLayout": { "state": "not-implemented", "issue": "#115" },
+    "keyDownEvents": {
+      "state": "implemented",
+      "test": "ModalFocusTest, AClaimedTabStaysAndAnUnclaimedModifierStillTraverses"
+    },
     "events": { "state": "not-implemented", "issue": "#36" },
     "collapsable": { "state": "not-implemented", "issue": "#69" },
     "collapsableChildren": { "state": "not-implemented", "issue": "#69" },

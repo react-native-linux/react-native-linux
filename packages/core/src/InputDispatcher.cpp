@@ -124,6 +124,36 @@ folly::dynamic makeKeyPayload(const InputEvent& event, bool isComposing) {
     return payload;
 }
 
+/** Where a `keyDownEvents` claim stops the platform's own answer to a key: nowhere, before the focused field's
+ * editor, or after it. */
+enum class KeyClaim : uint8_t { None, AfterEditor, BeforeEditor };
+
+bool claimsKey(const facebook::react::HandledKeyEvent& claim, const InputEvent& event) {
+    return claim.code == event.code && claim.altKey == event.modifiers.alt &&
+           claim.ctrlKey == event.modifiers.control && claim.metaKey == event.modifiers.meta &&
+           claim.shiftKey == event.modifiers.shift;
+}
+
+/** Linux's own rule, not react-native-windows' routing: the focused node's claim comes before a field's editor, an
+ * ancestor's after it. */
+KeyClaim keyClaim(const facebook::react::ShadowNode& focused, const facebook::react::ShadowNode& root,
+                  const InputEvent& event) {
+    const auto claims = [&event](const facebook::react::ShadowNode& node) {
+        const auto viewProps = std::dynamic_pointer_cast<const facebook::react::ViewProps>(node.getProps());
+        return viewProps != nullptr && std::ranges::any_of(viewProps->keyDownEvents, [&event](const auto& claim) {
+                   return claimsKey(claim, event);
+               });
+    };
+    if (claims(focused)) {
+        return KeyClaim::BeforeEditor;
+    }
+    const auto ancestors = focused.getFamily().getAncestors(root);
+
+    return std::ranges::any_of(ancestors, [&claims](const auto& ancestor) { return claims(ancestor.first.get()); })
+               ? KeyClaim::AfterEditor
+               : KeyClaim::None;
+}
+
 bool isKeyEvent(const InputEvent& event) {
     return event.kind == InputEventKind::KeyPress || event.kind == InputEventKind::KeyRelease;
 }
@@ -692,8 +722,8 @@ void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
     // The key reaches React before anything else, so a Tab is visible to the node that had focus rather than
     // swallowed by the platform, and a composing key is visible with `isComposing` set — react-native-windows
     // #5821 needs a handler to tell a real Enter from the one that commits an IME candidate. There is no return
-    // channel from JavaScript on this path, so nothing can cancel what follows; that is the `preventDefault`
-    // deferral in docs/cpp-toolchain.md. An edit earlier in this frame reaches React before the next keyDown, so a
+    // channel from JavaScript on this path, so only a `keyDownEvents` claim stops what follows; `preventDefault` is
+    // the deferral in docs/cpp-toolchain.md. An edit earlier in this frame reaches React before the next keyDown, so a
     // handler that reads its draft on that key sees the change; a keyUp drives nothing and keeps the frame's order.
     if (event.kind == InputEventKind::KeyPress) {
         textInputController_.publishPendingChange();
@@ -713,7 +743,15 @@ void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
         return;
     }
 
-    if (isBareEscapePress(event) && overlayNode_ != nullptr) {
+    // A claim around a `<Modal>` stops at it, as the focus trap does.
+    const KeyClaim claim = focusedNode_ == nullptr
+                               ? KeyClaim::None
+                               : keyClaim(*focusedNode_, overlayNode_ == nullptr ? *syncedRoot_ : *overlayNode_, event);
+    if (claim == KeyClaim::BeforeEditor) {
+        return;
+    }
+
+    if (claim == KeyClaim::None && isBareEscapePress(event) && overlayNode_ != nullptr) {
         overlayNode_->getConcreteEventEmitter().onRequestClose({});
 
         return;
@@ -731,7 +769,7 @@ void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
         return;
     }
 
-    if (event.kind != InputEventKind::KeyPress) {
+    if (event.kind != InputEventKind::KeyPress || claim == KeyClaim::AfterEditor) {
         return;
     }
 

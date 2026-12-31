@@ -30,6 +30,16 @@ set(REACT_ANDROID_DIR ${RNL_VENDOR_DIR}/ReactAndroid)
 # ReactCxxPlatform subdirectory CMakeLists resolve their own include root through this variable.
 set(REACT_CXX_PLATFORM_DIR ${RNL_VENDOR_DIR}/ReactCxxPlatform)
 
+# ADR-0007: Linux's HostPlatformViewProps.h shadows the platform/cxx one for every target here and below. One
+# object compiled against the other layout would be an ODR violation, so every configuration's own build directory is
+# checked, with whatever targets it has.
+include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}/src/platform)
+if(CMAKE_GENERATOR STREQUAL "Ninja")
+    add_test(NAME view_props_header
+        COMMAND ${CMAKE_COMMAND} -DRNL_BUILD=${CMAKE_BINARY_DIR} -DRNL_NINJA=${CMAKE_MAKE_PROGRAM}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/view-props-header.cmake)
+endif()
+
 include(${REACT_COMMON_DIR}/cmake-utils/react-native-flags.cmake)
 include(${REACT_COMMON_DIR}/cmake-utils/internal/react-native-platform-selector.cmake)
 

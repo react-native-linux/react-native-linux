@@ -21,6 +21,7 @@ describe("mergeBaseViewConfigs", () => {
       directEventTypes: { topAccessibilityAction: "ios", topLayout: "android" },
       validAttributes: {
         cursor: true,
+        keyDownEvents: true,
         onPointerDown: true,
         onPointerDownCapture: true,
         onPointerUp: true,
@@ -35,7 +36,13 @@ describe("mergeBaseViewConfigs", () => {
     expect(mergeBaseViewConfigs({}, {})).toStrictEqual({
       bubblingEventTypes: {},
       directEventTypes: {},
-      validAttributes: { onPointerDown: true, onPointerDownCapture: true, onPointerUp: true, onPointerUpCapture: true },
+      validAttributes: {
+        keyDownEvents: true,
+        onPointerDown: true,
+        onPointerDownCapture: true,
+        onPointerUp: true,
+        onPointerUpCapture: true,
+      },
     });
   });
 });
