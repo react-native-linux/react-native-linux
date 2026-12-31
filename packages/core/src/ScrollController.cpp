@@ -36,8 +36,8 @@ constexpr double kMaximumFrameMilliseconds = 100.0;
 constexpr double kMillisecondsPerSecond = 1000.0;
 
 /**
- * What the physics needs to know about a ScrollView this frame, read fresh from the shadow tree because a commit
- * may have resized the viewport or grown the content since the last one.
+ * What the physics needs to know about a ScrollView this frame, read fresh because a commit may have resized the
+ * viewport or grown the content since the last one.
  */
 struct ScrollViewMetrics {
     facebook::react::Size viewportSize;
@@ -100,6 +100,28 @@ ScrollViewMetrics readMetrics(const facebook::react::ScrollViewShadowNode& scrol
                              .decelerationRate = scrollView.getConcreteProps().decelerationRate,
                              .scrollEventThrottleMilliseconds = scrollView.getConcreteProps().scrollEventThrottle,
                              .snapping = readSnapping(scrollView.getConcreteProps())};
+}
+
+/**
+ * `readMetrics` with the sizes that are on screen, and the corrections made for them queued on the axes. The committed
+ * sizes can be newer than both, and clamping to them would count a shrink again when its correction arrives. A
+ * ScrollView that is not mounted has only the committed ones.
+ */
+ScrollViewMetrics takeMountedMetrics(const facebook::react::ScrollViewShadowNode& scrollView,
+                                     LinuxMountingManager& mountingManager, ScrollTargetAxis& horizontal,
+                                     ScrollTargetAxis& vertical) {
+    ScrollViewMetrics metrics = readMetrics(scrollView);
+    const std::optional<MountedScroll> mounted = mountingManager.takeMountedScroll(scrollView.getTag());
+
+    if (mounted.has_value()) {
+        metrics.viewportSize = mounted->viewportSize;
+        metrics.contentSize = mounted->contentSize;
+        metrics.contentInset = mounted->contentInset;
+        horizontal.pendingCorrection += mounted->correction.x;
+        vertical.pendingCorrection += mounted->correction.y;
+    }
+
+    return metrics;
 }
 
 /**
@@ -211,6 +233,8 @@ void advanceAxis(ScrollTargetAxis& axis, bool isFingerDown, bool isSettlingFromR
  */
 void adoptMaintainedOffset(ScrollTargetAxis& axis) { axis.state.offset += std::exchange(axis.pendingCorrection, 0.0); }
 
+double finiteOrZero(double value) { return std::isfinite(value) ? value : 0.0; }
+
 /**
  * One positional argument of a `dispatchCommand` payload, or a default. A command whose arguments are missing, of
  * the wrong type, or not a finite number scrolls to the origin rather than failing: it arrives from JavaScript,
@@ -225,9 +249,7 @@ double readNumberArgument(const folly::dynamic& args, size_t index) {
         return 0.0;
     }
 
-    const double value = args[index].asDouble();
-
-    return std::isfinite(value) ? value : 0.0;
+    return finiteOrZero(args[index].asDouble());
 }
 
 bool readBooleanArgument(const folly::dynamic& args, size_t index) {
@@ -444,7 +466,8 @@ void ScrollController::routeCommand(const SceneCommand& command) {
     target->hasReleased = false;
     target->isSettlingFromRelease = false;
 
-    const ScrollViewMetrics metrics = readMetrics(*scrollView);
+    const ScrollViewMetrics metrics =
+        takeMountedMetrics(*scrollView, *mountingManager_, target->horizontal, target->vertical);
     const bool isAnimated = isScrollTo ? readBooleanArgument(command.args, 2) : readBooleanArgument(command.args, 0);
     const ScrollAxisBounds horizontalBounds = axisBounds(metrics, true);
     const ScrollAxisBounds verticalBounds = axisBounds(metrics, false);
@@ -470,9 +493,10 @@ ScrollController::ScrollTarget& ScrollController::acquireMaintainedNode(
     // Seeded from the state, so a ScrollView that JavaScript mounted at a non-zero `contentOffset` keeps it, and
     // so does one this controller already scrolled before its entry was dropped.
     const facebook::react::Point contentOffset = scrollView->getStateData().contentOffset;
-    const ScrollTarget target{.shadowNode = scrollView,
-                              .horizontal = ScrollTargetAxis{.state = ScrollAxisState{.offset = contentOffset.x}},
-                              .vertical = ScrollTargetAxis{.state = ScrollAxisState{.offset = contentOffset.y}}};
+    const ScrollTarget target{
+        .shadowNode = scrollView,
+        .horizontal = ScrollTargetAxis{.state = ScrollAxisState{.offset = finiteOrZero(contentOffset.x)}},
+        .vertical = ScrollTargetAxis{.state = ScrollAxisState{.offset = finiteOrZero(contentOffset.y)}}};
 
     return targets_.emplace(scrollView->getTag(), target).first->second;
 }
@@ -498,7 +522,8 @@ ScrollController::ScrollTarget* ScrollController::acquire(const InputEvent& even
 
 bool ScrollController::advanceTarget(ScrollTarget& target, const facebook::react::ScrollViewShadowNode& scrollView,
                                      double frameMilliseconds) {
-    const ScrollViewMetrics metrics = readMetrics(scrollView);
+    const ScrollViewMetrics metrics =
+        takeMountedMetrics(scrollView, *mountingManager_, target.horizontal, target.vertical);
     const ScrollAxisBounds horizontalBounds = axisBounds(metrics, true);
     const ScrollAxisBounds verticalBounds = axisBounds(metrics, false);
     const facebook::react::Point previousOffset = toPoint(target.horizontal.state.offset, target.vertical.state.offset);
@@ -644,8 +669,17 @@ ScrollController::scrollViewUnderPointer(facebook::react::Point surfacePoint, Sc
     const std::shared_ptr<const facebook::react::ShadowNode> rootNode = overlay == nullptr ? surfaceRoot : overlay;
 
     // The scene's hit and not the shadow tree's, which places scrolled content where JavaScript last heard it was.
-    const std::shared_ptr<const facebook::react::ShadowNode> hitNode =
+    std::shared_ptr<const facebook::react::ShadowNode> hitNode =
         findNodeWithTag(surfaceRoot, mountingManager_->findNodeAtPoint(surfaceId_, surfacePoint).tag);
+
+    if (hitNode == nullptr) {
+        // The view on screen was replaced by a commit that is not mounted yet, so only that tree can say what scrolls.
+        // An overlay lays out at its parent's origin but is painted at the surface's, hence the offset.
+        const facebook::react::Point rootOrigin =
+            dynamic_cast<const facebook::react::LayoutableShadowNode&>(*rootNode).getLayoutMetrics().frame.origin;
+
+        hitNode = uiManager_->findNodeAtPoint(rootNode, surfacePoint + rootOrigin);
+    }
 
     if (hitNode == nullptr) {
         return nullptr;

@@ -1163,6 +1163,70 @@ protected:
         react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
     }
 
+    /** Commits `children` as the committed ScrollView's own, and leaves the mount to the test. */
+    void commitScrollViewChildren(ChildList children) {
+        const std::shared_ptr<const ShadowNode> scrollView =
+            shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front();
+
+        react_native_linux::commitChildren(
+            *shadowTree_, std::make_shared<const ChildList>(ChildList{scrollView->clone(ShadowNodeFragment{
+                              .props = ShadowNodeFragment::propsPlaceholder(),
+                              .children = std::make_shared<const ChildList>(std::move(children))})}));
+    }
+
+    /** A maintaining page of ten 100-point rows in a content container, mounted and scrolled to its end at 900. */
+    ScrollController makeControllerAtTheEndOfTenRows() {
+        ChildList rows;
+
+        for (Tag tag = 30; tag < 40; tag++) {
+            rows.push_back(makeUnflattenedView(tag, folly::dynamic::object("height", 100), ChildList{}));
+        }
+
+        commitScrollView(
+            folly::dynamic::object("maintainVisibleContentPosition", folly::dynamic::object("minIndexForVisible", 0)));
+        commitScrollViewChildren(ChildList{makeUnflattenedView(29, folly::dynamic::object(), std::move(rows))});
+        react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
+        mountingManager_->takeMaintainedScrollOffsets();
+
+        ScrollController controller = makeController();
+
+        scrollToThenAdvance(controller, 900);
+        EXPECT_EQ(mountingManager_->scrollOffset(20), (Point{.x = 0, .y = 900}));
+
+        return controller;
+    }
+
+    /** Commits the page of `makeControllerAtTheEndOfTenRows` without its first two rows. */
+    void commitWithoutTheFirstTwoRows() {
+        const std::shared_ptr<const ShadowNode> content =
+            shadowTree_->getCurrentRevision().rootShadowNode->getChildren().front()->getChildren().front();
+        const ChildList& rows = content->getChildren();
+
+        commitScrollViewChildren(ChildList{content->clone(
+            ShadowNodeFragment{.props = ShadowNodeFragment::propsPlaceholder(),
+                               .children = std::make_shared<const ChildList>(rows.begin() + 2, rows.end())})});
+    }
+
+    std::shared_ptr<const ShadowNode> makeUnflattenedView(Tag tag, folly::dynamic props, ChildList children) {
+        props["collapsable"] = false;
+
+        return makeConfiguredShadowNode(viewDescriptor_, tag, kSurfaceId, contextContainer_, std::move(props),
+                                        std::make_shared<const ChildList>(std::move(children)));
+    }
+
+    void advanceAsTheHostDoes(ScrollController& controller) {
+        controller.applyMaintainedScrollOffsets(mountingManager_->takeMaintainedScrollOffsets());
+        controller.advance(kFrameMilliseconds60Hz);
+    }
+
+    void expectTheNewEndAfterAFrameOnEachSideOfTheMount(ScrollController& controller) {
+        advanceAsTheHostDoes(controller);
+        react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
+        advanceAsTheHostDoes(controller);
+
+        EXPECT_EQ(mountingManager_->scrollOffset(20), (Point{.x = 0, .y = 700}));
+    }
+
     /** Whether a settled ScrollView is away from its start: a `scrollTo` the start then moves it. */
     static bool hasLeftTheStart(ScrollController& controller, Tag tag) {
         controller.dispatchCommands({{.tag = tag, .name = "scrollTo", .args = folly::dynamic::array(0, 0, false)}});
@@ -1243,7 +1307,6 @@ protected:
 
     ShadowTree* shadowTree_;
 
-private:
     std::shared_ptr<const ShadowNode> makeScrollView(Tag tag, folly::dynamic props, double contentHeight) {
         std::vector<std::shared_ptr<const ShadowNode>> children;
         children.push_back(makeChild(21, 100, contentHeight));
@@ -1272,7 +1335,6 @@ private:
     TextInputComponentDescriptor textInputDescriptor_{ComponentDescriptorParameters{
         .eventDispatcher = EventDispatcher::Shared{}, .contextContainer = contextContainer_, .flavor = nullptr}};
 
-protected:
     void TearDown() override {
         // The registry asserts on destruction while it still holds trees.
         removedTree_ = uiManager_->getShadowTreeRegistry().remove(kSurfaceId);
@@ -1431,6 +1493,17 @@ TEST_F(ScrollControllerTest, AWheelScrollsTheViewTheScreenShowsUnderThePointer) 
 
     EXPECT_EQ(mountingManager_->scrollOffset(21), Point{});
     EXPECT_GT(mountingManager_->scrollOffset(20)->y, 40);
+}
+
+TEST_F(ScrollControllerTest, AWheelOverAViewThatIsAlreadyReplacedScrollsThePage) {
+    commitPageOverScrollView(folly::dynamic::object("width", 100)("height", 50), 100, 300);
+    ScrollController controller = makeController();
+
+    commitScrollViewChildren(ChildList{makeChild(24, 100, 400)});
+    controller.dispatch({wheel(1, 50.0, 20.0)});
+    controller.advance(kFrameMilliseconds60Hz);
+
+    EXPECT_GT(mountingManager_->scrollOffset(20)->y, 0);
 }
 
 TEST_F(ScrollControllerTest, AWheelFlingStaysActiveThroughMomentumAndSettles) {
@@ -1697,6 +1770,58 @@ TEST_F(ScrollControllerTest, AScrollViewMountedAgainWithAnOlderStateReturnsToThe
     controller.advance(kFrameMilliseconds60Hz);
 
     EXPECT_EQ(mountingManager_->scrollOffset(20), (Point{.x = 0, .y = 100}));
+}
+
+// The mount's correction already contains the clamp to the shorter content, so clamping earlier counts it twice.
+TEST_F(ScrollControllerTest, AFrameBetweenAShrinkingCommitAndItsMountKeepsTheLastRowInPlace) {
+    ScrollController controller = makeControllerAtTheEndOfTenRows();
+
+    commitWithoutTheFirstTwoRows();
+    expectTheNewEndAfterAFrameOnEachSideOfTheMount(controller);
+}
+
+TEST_F(ScrollControllerTest, AShrinkMountedAfterTheFrameTookItsCorrectionsKeepsTheLastRowInPlace) {
+    ScrollController controller = makeControllerAtTheEndOfTenRows();
+
+    commitWithoutTheFirstTwoRows();
+    controller.applyMaintainedScrollOffsets(mountingManager_->takeMaintainedScrollOffsets());
+    react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
+    controller.advance(kFrameMilliseconds60Hz);
+    advanceAsTheHostDoes(controller);
+
+    EXPECT_EQ(mountingManager_->scrollOffset(20), (Point{.x = 0, .y = 700}));
+}
+
+TEST_F(ScrollControllerTest, AScrollToEndBetweenAShrinkingCommitAndItsMountEndsAtTheNewEnd) {
+    ScrollController controller = makeControllerAtTheEndOfTenRows();
+
+    commitWithoutTheFirstTwoRows();
+    controller.dispatchCommands({{.tag = 20, .name = "scrollToEnd", .args = folly::dynamic::array(false)}});
+    expectTheNewEndAfterAFrameOnEachSideOfTheMount(controller);
+}
+
+TEST_F(ScrollControllerTest, AScrollViewThatIsNotMountedYetScrollsWithinItsCommittedSize) {
+    commitScrollView(folly::dynamic::object());
+    react_native_linux::commitChildren(
+        *shadowTree_, std::make_shared<const ChildList>(
+                          ChildList{makeScrollView(25, folly::dynamic::object("width", 100)("height", 100), 300)}));
+    ScrollController controller = makeController();
+
+    controller.dispatchCommands({{.tag = 25, .name = "scrollToEnd", .args = folly::dynamic::array(false)}});
+    controller.advance(kFrameMilliseconds60Hz);
+
+    EXPECT_TRUE(controller.hasDispatchedScrollEvent());
+}
+
+TEST_F(ScrollControllerTest, AContentOffsetThatIsNotFiniteStartsAtTheOrigin) {
+    commitScrollView(folly::dynamic::object(
+        "contentOffset", folly::dynamic::object("x", 0)("y", std::numeric_limits<double>::quiet_NaN())));
+    ScrollController controller = makeController();
+
+    controller.dispatch({wheel(1)});
+    controller.advance(kFrameMilliseconds60Hz);
+
+    EXPECT_GT(mountingManager_->scrollOffset(20)->y, 0);
 }
 
 TEST_F(ScrollControllerTest, ProbeHitChain) {

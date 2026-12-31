@@ -1038,10 +1038,11 @@ void readScrollContent(SceneNode& node, const facebook::react::ShadowView& shado
 
     const auto* scrollProps = dynamic_cast<const facebook::react::ScrollViewProps*>(shadowView.props.get());
 
-    node.scrollIndicators =
-        SceneScrollIndicators{.content = scrollState->getData().getContentSize(),
-                              .vertical = scrollProps == nullptr || scrollProps->showsVerticalScrollIndicator,
-                              .horizontal = scrollProps == nullptr || scrollProps->showsHorizontalScrollIndicator};
+    node.scrollIndicators = SceneScrollIndicators{
+        .content = scrollState->getData().getContentSize(),
+        .inset = scrollProps == nullptr ? facebook::react::EdgeInsets{} : scrollProps->contentInset,
+        .vertical = scrollProps == nullptr || scrollProps->showsVerticalScrollIndicator,
+        .horizontal = scrollProps == nullptr || scrollProps->showsHorizontalScrollIndicator};
 
     readMaintainedScroll(node, shadowView, scrollState->getData());
 }
@@ -1767,7 +1768,7 @@ std::optional<facebook::react::Point> RetainedScene::scrollOffset(facebook::reac
 bool RetainedScene::setScrollOffset(facebook::react::Tag tag, facebook::react::Point offset) {
     const std::optional<facebook::react::Point> current = scrollOffset(tag);
 
-    if (!current.has_value() || current.value() == offset) {
+    if (!current.has_value() || current.value() == offset || !std::isfinite(offset.x) || !std::isfinite(offset.y)) {
         return false;
     }
 

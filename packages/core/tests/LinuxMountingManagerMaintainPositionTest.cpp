@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <gtest/gtest.h>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -314,6 +315,8 @@ TEST(LinuxMountingManagerMaintainPositionTest, OnlyAnOffsetThatMovesAMountedScro
     mountingManager.setScrollOffset(kScrollViewTag, Point{.x = 0, .y = 100});
     mountingManager.setScrollOffset(kContentViewTag, Point{.x = 0, .y = 50});
     mountingManager.setScrollOffset(kFirstPrependedRowTag, Point{.x = 0, .y = 50});
+    mountingManager.setScrollOffset(kScrollViewTag, Point{.x = 0, .y = std::numeric_limits<float>::quiet_NaN()});
+    mountingManager.setScrollOffset(kScrollViewTag, Point{.x = std::numeric_limits<float>::infinity(), .y = 100});
 
     EXPECT_FALSE(mountingManager.hasPendingDamage());
     EXPECT_FALSE(mountingManager.scrollOffset(kContentViewTag).has_value());
@@ -341,6 +344,32 @@ TEST(LinuxMountingManagerMaintainPositionTest, AnOffsetPublishedAfterAPrependThe
 
     ASSERT_EQ(maintained.size(), 1U);
     EXPECT_EQ(maintained.front().correction, (Point{.x = 0, .y = 200}));
+}
+
+TEST(LinuxMountingManagerMaintainPositionTest, TheMountedScrollTakesOnlyItsOwnCorrections) {
+    LinuxMountingManager mountingManager;
+
+    mountRows(mountingManager, Point{.x = 0, .y = 100}, true);
+    mountingManager.executeMount(kSurfaceTag, transactionOf(prependMutations(Point{.x = 0, .y = 100}, true)));
+
+    ShadowViewMutationList secondScrollView;
+    constexpr facebook::react::Tag kSecondScrollViewTag = 50;
+
+    appendCreateAndInsert(secondScrollView, kSurfaceTag,
+                          makeScrollView(kSecondScrollViewTag, scrollViewFrame(), Point{}, contentBounds(1)), 1);
+    mountingManager.executeMount(kSurfaceTag, transactionOf(std::move(secondScrollView)));
+
+    EXPECT_EQ(mountingManager.takeMountedScroll(kSecondScrollViewTag).value().correction, Point{});
+    EXPECT_FALSE(mountingManager.takeMountedScroll(kContentViewTag).has_value());
+    EXPECT_FALSE(mountingManager.takeMountedScroll(kSecondPrependedRowTag).has_value());
+
+    const std::optional<react_native_linux::MountedScroll> mounted = mountingManager.takeMountedScroll(kScrollViewTag);
+
+    ASSERT_TRUE(mounted.has_value());
+    EXPECT_EQ(mounted->viewportSize, scrollViewFrame().size);
+    EXPECT_EQ(mounted->contentSize, contentBounds(kRowCount + kPrependedRowCount).size);
+    EXPECT_EQ(mounted->correction, (Point{.x = 0, .y = 200}));
+    EXPECT_TRUE(mountingManager.takeMaintainedScrollOffsets().empty());
 }
 
 /** One more row above the `rowCount` rows already mounted, which are the tags from `kFirstRowTag` on. */

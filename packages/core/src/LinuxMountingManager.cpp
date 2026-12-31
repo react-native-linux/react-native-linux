@@ -194,6 +194,32 @@ void LinuxMountingManager::setScrollOffset(facebook::react::Tag tag, facebook::r
     hasPendingDamage_ = hasPendingDamage_ || hasChanged;
 }
 
+std::optional<MountedScroll> LinuxMountingManager::takeMountedScroll(facebook::react::Tag tag) {
+    const std::lock_guard<std::mutex> guard(sceneMutex_);
+    const auto entry = scene_.nodes().find(tag);
+
+    if (entry == scene_.nodes().end() || !entry->second.scrollIndicators.has_value()) {
+        return std::nullopt;
+    }
+
+    const SceneScrollIndicators& content = entry->second.scrollIndicators.value();
+    MountedScroll mounted{.viewportSize = entry->second.layoutMetrics.frame.size,
+                          .contentSize = content.content,
+                          .contentInset = content.inset};
+
+    std::erase_if(maintainedScrollOffsets_, [tag, &mounted](const MaintainedScrollOffset& maintained) {
+        if (maintained.tag != tag) {
+            return false;
+        }
+
+        mounted.correction += maintained.correction;
+
+        return true;
+    });
+
+    return mounted;
+}
+
 std::optional<facebook::react::Point> LinuxMountingManager::scrollOffset(facebook::react::Tag tag) const {
     const std::lock_guard<std::mutex> guard(sceneMutex_);
 

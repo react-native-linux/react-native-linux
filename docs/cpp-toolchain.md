@@ -5034,10 +5034,11 @@ directly behind a discrete one on the same axis is dropped as the duplicate it i
 
 `ScrollController::route` asks the retained scene what is under the pointer and then walks up the committed shadow
 tree: `ShadowNodeFamily::getAncestors` returns the path from the root down as (parent, child index) pairs, and the
-first enabled `ScrollViewShadowNode` found walking
-that path backwards whose content overflows it on the event's axis by a point or more is what scrolls. So a wide code block in a chat
-reply takes a sideways gesture and leaves a vertical one to the chat (#840). Overflow decides, not the offset: a
-ScrollView at its end stop keeps the wheel. When nothing on the path can scroll on that axis, the gesture does nothing.
+first enabled `ScrollViewShadowNode` found walking that path backwards whose content overflows it on the event's axis
+by a point or more is what scrolls. So a wide code block in a chat reply takes a sideways gesture and leaves a vertical
+one to the chat (#840). Overflow decides, not the offset: a ScrollView at its end stop keeps the wheel. When nothing on
+the path can scroll on that axis, the gesture does nothing. When a commit that is not mounted yet has already replaced
+the view on screen, the committed tree is hit-tested instead, so the gesture is not lost.
 
 Drift that `ScrollAxisLock` filters out is dropped before this walk, so it cannot begin a drag on the view that
 scrolls the other way. `TextInputController` filters with a lock of its own, so a field ignores the same drift.
@@ -5253,6 +5254,11 @@ controller's offset can have moved on by the time it reads the adjustment, and `
 is added to whatever it is by then. A mount can also land between that read and the controller's `setScrollOffset`,
 with an offset that does not contain the correction yet. `LinuxMountingManager::setScrollOffset` therefore adds the
 corrections still queued for that ScrollView, under the mutex the mount held.
+
+The correction of a commit that shrinks the content already contains the clamp to the new size. So `ScrollController`
+clamps to the sizes that are *mounted*, and `LinuxMountingManager::takeMountedScroll` hands them over together with the
+corrections still queued for that ScrollView, under one lock. With the committed sizes, a frame between such a commit
+and its mount would clamp first and then get the correction on top.
 
 `ScrollController` computes none of it. It drains `LinuxMountingManager::takeMaintainedScrollOffsets` through
 `FabricHost::advanceScroll`, sums the corrections in `pendingCorrection`, and adopts them in `advanceTarget` at

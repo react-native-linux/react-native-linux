@@ -516,9 +516,13 @@ struct SceneAccessibility {
     facebook::react::AccessibilityValue value;
 };
 
-/** What a `<ScrollView>`'s overlay indicators are drawn from (#49): its content size and which axes may show one. */
+/**
+ * What a `<ScrollView>`'s overlay indicators are drawn from (#49): its content size and which axes may show one. The
+ * inset is only for `LinuxMountingManager::takeMountedScroll`.
+ */
 struct SceneScrollIndicators {
     facebook::react::Size content;
+    facebook::react::EdgeInsets inset;
     bool vertical{true};
     bool horizontal{true};
 };
@@ -606,8 +610,8 @@ struct SceneNode {
      *
      * Fabric lays a ScrollView's children out relative to the ScrollView itself and never moves them, so scrolling
      * is entirely this number: children are composed from the frame origin minus it. That is the same
-     * `-contentOffset` translation `ScrollViewShadowNode::getContentOriginOffset` applies for hit testing, so the
-     * picture and the hit test agree by construction.
+     * `-contentOffset` translation `ScrollViewShadowNode::getContentOriginOffset` applies, but with an offset that can
+     * be newer than the shadow tree's, so only the scene's own hit test always agrees with the picture.
      */
     std::optional<facebook::react::Point> scrollContentOffset;
 
@@ -657,6 +661,14 @@ using SceneNodes = std::unordered_map<facebook::react::Tag, SceneNode>;
  */
 struct MaintainedScrollOffset {
     facebook::react::Tag tag{};
+    facebook::react::Point correction{};
+};
+
+/** The sizes a mounted `<ScrollView>` scrolls within, and the corrections its mounts made for them. */
+struct MountedScroll {
+    facebook::react::Size viewportSize;
+    facebook::react::Size contentSize;
+    facebook::react::EdgeInsets contentInset;
     facebook::react::Point correction{};
 };
 
@@ -904,7 +916,10 @@ public:
     /** Where a mounted `<ScrollView>` is scrolled to on screen, or nothing for any other tag. */
     std::optional<facebook::react::Point> scrollOffset(facebook::react::Tag tag) const;
 
-    /** Moves a mounted `<ScrollView>`'s content and damages it. Returns whether that changed anything. */
+    /**
+     * Moves a mounted `<ScrollView>`'s content and damages it. Returns whether that changed anything, which an offset
+     * that is not finite never does.
+     */
     bool setScrollOffset(facebook::react::Tag tag, facebook::react::Point offset);
 
     /**

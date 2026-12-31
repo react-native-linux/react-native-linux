@@ -207,6 +207,13 @@ public:
      */
     void setScrollOffset(facebook::react::Tag tag, facebook::react::Point offset);
 
+    /**
+     * Hands over the corrections still queued for `tag` with the sizes they were made for, or nothing when no
+     * `<ScrollView>` is mounted there. Both come from one lock: a shrinking commit already clamps its correction, so
+     * an offset clamped to the new sizes without that correction, or before it, would count the shrink twice.
+     */
+    std::optional<MountedScroll> takeMountedScroll(facebook::react::Tag tag);
+
     /** Where a mounted `<ScrollView>` is scrolled to on screen, which `ScrollViewState` can be behind of. */
     std::optional<facebook::react::Point> scrollOffset(facebook::react::Tag tag) const;
 
