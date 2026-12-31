@@ -6,7 +6,21 @@
   "frameBudget": { "minFrames": 12 },
   "harnessAutolinking": true,
   "windowFlags": ["--no-decorations"],
-  "steps": ["move 640 360", "wheel down 30", "sleep 1500"],
+  "steps": [
+    "move 640 360",
+    "wheel down 5",
+    "sleep 250",
+    "wheel down 5",
+    "sleep 250",
+    "wheel down 5",
+    "sleep 250",
+    "wheel down 5",
+    "sleep 250",
+    "wheel down 5",
+    "sleep 250",
+    "wheel down 5",
+    "sleep 1500"
+  ],
   "expect": ["screen-chrome-blur: dark false reduced false"],
   "reject": ["Unable to get the view config", "has no native component registered"],
   "screenshot": {

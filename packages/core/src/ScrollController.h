@@ -23,13 +23,16 @@ namespace react_native_linux {
  * last frame.
  *
  * Deltas and notches are separate because they mean different things. A touchpad delta is displacement that has
- * already happened and moves the content one-to-one; a wheel notch is a velocity impulse whose distance is still
- * ahead of it.
+ * already happened and moves the content one-to-one; a wheel notch moves the target of the ease, so its distance is
+ * still ahead of it.
  */
 struct ScrollTargetAxis {
     ScrollAxisState state;
     double pendingDrag{0.0};
     double pendingNotches{0.0};
+
+    /** Set while the wheel moves this axis. It replaces the glide: the velocity is then the ease's own. */
+    std::optional<WheelEase> wheelEase;
 
     /**
      * What a `scrollTo` command left for the next frame: an offset to jump to, a velocity to glide with, or

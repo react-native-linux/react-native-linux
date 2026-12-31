@@ -20,12 +20,9 @@ namespace react_native_linux {
 inline constexpr double kDecelerationRateNormal = 0.998;
 inline constexpr double kDecelerationRateFast = 0.99;
 
-/**
- * How far one wheel notch scrolls. The notch is turned into the velocity whose deceleration curve covers exactly
- * this distance, so a wheel and a touchpad fling share one curve instead of the wheel jumping and the touchpad
- * gliding.
- */
+/** How far one wheel notch scrolls, and how long that takes from rest, as in Chromium for up to 120 points. */
 inline constexpr double kWheelNotchDistance = 40.0;
+inline constexpr double kWheelEaseMilliseconds = 200.0;
 
 /**
  * Momentum ends once the distance it still has to travel is under half a point. That remainder is applied in the
@@ -43,6 +40,12 @@ inline constexpr double kMinimumMomentumTravel = 0.5;
 struct ScrollAxisState {
     double offset{0.0};
     double velocity{0.0};
+};
+
+/** Where the wheel is taking one axis, and how long that still takes. */
+struct WheelEase {
+    double target{0.0};
+    double remainingMilliseconds{kWheelEaseMilliseconds};
 };
 
 /**
@@ -84,8 +87,8 @@ double maximumScrollOffset(const ScrollAxisBounds& bounds);
 double clampScrollOffset(double offset, const ScrollAxisBounds& bounds);
 
 /**
- * The velocity whose deceleration curve travels exactly `distance` before coming to rest, which is what turns a
- * discrete wheel notch into a smooth scroll on the same curve a fling uses.
+ * The velocity whose deceleration curve travels exactly `distance` before coming to rest, which is what aims a glide
+ * at a snap point or at the destination of an animated `scrollTo`.
  */
 double velocityForTravel(double distance, double decelerationRate);
 
@@ -95,6 +98,14 @@ double velocityForTravel(double distance, double decelerationRate);
  * That velocity is what the fling starts from when the finger lifts.
  */
 ScrollAxisState dragAxis(const ScrollAxisState& axis, double delta, double frameMilliseconds,
+                         const ScrollAxisBounds& bounds);
+
+/**
+ * One frame of the cubic that leads from the axis' offset and velocity to `ease.target` at rest. The rest of a cubic
+ * is that same cubic, so nothing has to remember where the ease began and the frame rate does not change its path.
+ * A velocity that would carry the content past the target shortens the ease instead.
+ */
+ScrollAxisState easeAxis(const ScrollAxisState& axis, WheelEase& ease, double frameMilliseconds,
                          const ScrollAxisBounds& bounds);
 
 /**
@@ -111,8 +122,8 @@ ScrollAxisState dragAxis(const ScrollAxisState& axis, double delta, double frame
  * negative offsets to JavaScript because the clamp came after the event.
  *
  * An animated scroll reuses the deceleration curve rather than introducing a second motion model: the velocity
- * whose curve travels exactly the remaining distance is what `velocityForTravel` already answers for a wheel
- * notch, so an animated `scrollTo` is a flick aimed at a known destination and its bracket is the ordinary
+ * whose curve travels exactly the remaining distance is what `velocityForTravel` already answers for a snap
+ * point, so an animated `scrollTo` is a flick aimed at a known destination and its bracket is the ordinary
  * momentum bracket.
  */
 struct ScrollDestination {

@@ -1,5 +1,6 @@
-// Issue #1012: `decelerationRate="fast"` stops a glide sooner than `"normal"`. One wheel notch travels 40 points at either
-// rate and ends with half a point left: after about 0.4 seconds at 0.99, and after about 2.2 at 0.998.
+// Issue #1012: `decelerationRate="fast"` stops a glide sooner than `"normal"`. The same touchpad
+// flick of 30 points ends after 0.4 to 0.7 seconds at 0.99 and after 2.8 to 4.2 at 0.998, depending on the frame it
+// lands in.
 import { AppRegistry, ScrollView, View } from "react-native";
 import { useEffect, useRef } from "react";
 

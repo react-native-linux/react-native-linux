@@ -1,0 +1,28 @@
+{
+  "name": "scroll-wheel-notch",
+  "bundle": "scroll-wheel-notch.tsx",
+  "ready": "scroll-wheel-notch: committed",
+  "frames": 900,
+  "steps": [
+    "sleep 500",
+    "move 200 200",
+    "sleep 100",
+    "wheel down 1",
+    "await scroll-wheel-notch: rests at 40",
+    "wheel down 1",
+    "sleep 40",
+    "wheel down 1",
+    "sleep 40",
+    "wheel down 1",
+    "await scroll-wheel-notch: rests at 160",
+    "wheel up 1",
+    "await scroll-wheel-notch: rests at 120",
+    "sleep 200"
+  ],
+  "expect": [
+    "scroll-wheel-notch: rests at 40, short",
+    "scroll-wheel-notch: rests at 160, short",
+    "scroll-wheel-notch: rests at 120, short"
+  ],
+  "reject": ["scroll-wheel-notch: rests at 80", ", long"]
+}

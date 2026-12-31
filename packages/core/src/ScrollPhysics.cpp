@@ -14,8 +14,8 @@ namespace {
 
 /**
  * React Native accepts `decelerationRate` values this curve has no finite answer for: `0` means "stop the moment
- * the finger lifts" and `1` means "never stop", and both the momentum integral and the wheel impulse divide by
- * `log(rate)`. The rate is therefore confined to the range where that division is defined.
+ * the finger lifts" and `1` means "never stop", and the momentum integral divides by `log(rate)`. The rate is therefore
+ * confined to the range where that division is defined.
  *
  * `0.5` per millisecond has decayed to 1.5e-5 of its velocity inside one 60 Hz frame, which is the "stop at once"
  * end of the range; `0.9999` takes about forty seconds to come to rest, which is the other.
@@ -26,6 +26,9 @@ constexpr double kSlowestDecelerationRate = 0.9999;
 // Touchpads report about 140 times a second at most, so a delta never took less than this. The first frame after an
 // idle one can be far shorter, and dividing by that would turn a small flick into a jump.
 constexpr double kMinimumTouchpadReportMilliseconds = 7.0;
+
+// A cubic that starts faster than three times its mean speed overshoots its target. Chromium allows this much.
+constexpr double kFastestEaseStart = 2.5;
 
 constexpr char kSpaceKey[] = " ";
 
@@ -190,6 +193,35 @@ ScrollAxisState dragAxis(const ScrollAxisState& axis, double delta, double frame
     const double dragMilliseconds = std::max(frameMilliseconds, kMinimumTouchpadReportMilliseconds);
 
     return ScrollAxisState{.offset = moved, .velocity = hasElapsed ? (moved - axis.offset) / dragMilliseconds : 0.0};
+}
+
+ScrollAxisState easeAxis(const ScrollAxisState& axis, WheelEase& ease, double frameMilliseconds,
+                         const ScrollAxisBounds& bounds) {
+    ease.target = clampScrollOffset(ease.target, bounds);
+
+    const double distance = ease.target - axis.offset;
+    const bool isApproaching = axis.velocity * distance > 0.0;
+    const double duration = isApproaching
+                                ? std::min(ease.remainingMilliseconds, kFastestEaseStart * distance / axis.velocity)
+                                : ease.remainingMilliseconds;
+
+    ease.remainingMilliseconds = std::max(duration - frameMilliseconds, 0.0);
+
+    if (distance == 0.0 || ease.remainingMilliseconds == 0.0) {
+        ease.remainingMilliseconds = 0.0;
+
+        return ScrollAxisState{.offset = ease.target};
+    }
+
+    const double progress = frameMilliseconds / duration;
+    const double startSlope = axis.velocity * duration;
+    const double square = 3.0 * distance - 2.0 * startSlope;
+    const double cube = startSlope - 2.0 * distance;
+    const double offset = axis.offset + progress * (startSlope + progress * (square + progress * cube));
+    const double moved = clampScrollOffset(offset, bounds);
+    const double velocity = (startSlope + progress * (2.0 * square + progress * 3.0 * cube)) / duration;
+
+    return ScrollAxisState{.offset = moved, .velocity = moved == offset ? velocity : 0.0};
 }
 
 ScrollDestination scrollToDestination(double currentOffset, double targetOffset, bool isAnimated,
