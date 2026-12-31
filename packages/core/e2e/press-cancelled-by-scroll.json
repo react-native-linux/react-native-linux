@@ -10,6 +10,12 @@
     "button left press",
     "sleep 100",
     "wheel down 3",
+    "sleep 100",
+    "button left release",
+    "sleep 400",
+    "button left press",
+    "sleep 100",
+    "wheel up 3",
     "sleep 400",
     "button left release",
     "sleep 200",
@@ -21,7 +27,11 @@
     "press-scroll: topScroll on list clicks=0",
     "press-scroll: topPointerUp on row clicks=0",
     "press-scroll: topPointerDown on row clicks=0",
+    "press-scroll: topScroll on list clicks=0",
+    "press-scroll: topPointerUp on row clicks=0",
+    "press-scroll: topPointerDown on row clicks=0",
     "press-scroll: topPointerUp on row clicks=0",
     "press-scroll: topClick on row clicks=1"
-  ]
+  ],
+  "reject": ["clicks=2"]
 }
