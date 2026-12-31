@@ -120,8 +120,8 @@ bool areSurfacesIdentical(SkSurface& first, SkSurface& second) {
     const std::optional<PixelCoordinate> difference = findFirstPixelDifference(firstPixels, secondPixels);
 
     if (difference.has_value()) {
-        std::cerr << "[golden] the damage-clipped redraw differs from the full redraw at (" << difference.value().x
-                  << ", " << difference.value().y << ")" << std::endl;
+        std::cerr << "[golden] the partial redraw differs from the full redraw at (" << difference.value().x << ", "
+                  << difference.value().y << ")" << std::endl;
 
         return false;
     }
@@ -668,12 +668,18 @@ int paintSettledScene(const FabricRunResult& run, const std::string& outputPath,
     }
 
     const sk_sp<SkSurface> surface = makeRasterSurface(width, height);
+    const sk_sp<SkSurface> visibleSurface = makeRasterSurface(width, height);
 
-    if (surface == nullptr) {
+    if (surface == nullptr || visibleSurface == nullptr) {
         return 1;
     }
 
     paintScene(*surface->getCanvas(), run.scene, {});
+    paintScene(*visibleSurface->getCanvas(), run.visibleScene, {});
+
+    if (!areSurfacesIdentical(*visibleSurface, *surface)) {
+        return 1;
+    }
 
     if (!writeSurfaceAsPng(*surface, outputPath)) {
         return 1;
@@ -859,6 +865,7 @@ int renderMaintainPositionGolden(const std::string& bundlePath, const std::strin
     }
 
     return paintSettledScene(FabricRunResult{.scene = run.afterScene,
+                                             .visibleScene = run.visibleScene,
                                              .sceneDump = {},
                                              .hasReportedFatalError = run.hasReportedFatalError,
                                              .hasSettled = run.hasSettled},
@@ -873,6 +880,7 @@ int renderFirstFrameGolden(const std::string& bundlePath, const std::string& out
     }
 
     return paintSettledScene(FabricRunResult{.scene = run.settledScene,
+                                             .visibleScene = run.visibleScene,
                                              .sceneDump = {},
                                              .hasReportedFatalError = run.hasReportedFatalError,
                                              .hasSettled = run.hasSettled},

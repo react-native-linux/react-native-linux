@@ -5,6 +5,7 @@
 #include "OnJavaScriptThread.h"
 #include "TextGeometry.h"
 
+#include <algorithm>
 #include <cxxreact/JSBigString.h>
 #include <gtest/gtest.h>
 #include <memory>
@@ -215,6 +216,39 @@ TEST(NestedTextHitTest, AChangedParagraphIsNotAnsweredFromTheLastOne) {
 TEST(NestedTextHitTest, AnUnmountedParagraphIsForgotten) {
     for (Tag tag = kLinkTag; tag < 50; ++tag) {
         EXPECT_EQ(tagAt(textOf({{tag, "link"}}, 300), 5, 10), tag);
+    }
+}
+
+// #884 skips a row the viewport hides, so its link has to come back with it.
+TEST(NestedTextHitTest, ALinkInARowScrolledIntoViewTakesThePress) {
+    constexpr Point kPress{.x = 5, .y = 60};
+    const Rect viewport = makeRect(0, 0, 300, 100);
+    const auto scrollAt = [&](float y) { return makeScrollView(20, viewport, {.x = 0, .y = y}, viewport); };
+    ShadowView row = makeParagraph(kParagraphTag, makeRect(0, 1050, 300, 40), "");
+    RetainedScene scene;
+
+    row.state = std::make_shared<const facebook::react::ConcreteState<facebook::react::ParagraphState>>(
+        std::make_shared<const facebook::react::ParagraphState>(
+            facebook::react::ParagraphState{*textOf({{kLinkTag, "documentation"}}, 300).attributedString, {}, {}}),
+        facebook::react::ShadowNodeFamily::Weak{});
+    scene.createSurfaceRoot(kSurfaceTag, kSurfaceSize);
+    addChild(scene, kSurfaceTag, scrollAt(0));
+    addChild(scene, 20, row);
+
+    for (const float offset : {0.0F, 1000.0F, 0.0F, 1000.0F}) {
+        scene.updateNode(scrollAt(offset));
+
+        const bool isShown = offset > 0;
+        const SceneHit hit = scene.findNodeAtPoint(kSurfaceTag, kPress);
+
+        EXPECT_EQ(std::ranges::any_of(scene.snapshot(SceneWalk::Visible),
+                                      [](const ScenePrimitive& primitive) { return primitive.tag == kParagraphTag; }),
+                  isShown);
+        ASSERT_EQ(hit.text.has_value(), isShown);
+
+        if (isShown) {
+            EXPECT_EQ(textTagAtPoint(hit.text.value(), hit.frameOrigin + (kPress - hit.origin)), kLinkTag);
+        }
     }
 }
 

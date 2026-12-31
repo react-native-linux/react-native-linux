@@ -250,6 +250,14 @@ facebook::react::SharedColor scaleColorAlpha(facebook::react::SharedColor color,
                                           static_cast<uint8_t>(std::lround(scaledAlpha)));
 }
 
+facebook::react::Rect contentBox(const facebook::react::Rect& frame, const facebook::react::EdgeInsets& contentInsets) {
+    return facebook::react::Rect{
+        .origin =
+            facebook::react::Point{.x = frame.origin.x + contentInsets.left, .y = frame.origin.y + contentInsets.top},
+        .size = facebook::react::Size{.width = frame.size.width - contentInsets.left - contentInsets.right,
+                                      .height = frame.size.height - contentInsets.top - contentInsets.bottom}};
+}
+
 /**
  * Resolves a node's text for one snapshot: the absolute content box the paragraph occupies, and the inherited
  * opacity folded into every colour a fragment can paint with.
@@ -261,11 +269,7 @@ SceneTextContent resolveText(const SceneTextContent& text, const facebook::react
                              const facebook::react::Rect& frame, float opacity) {
     SceneTextContent resolved = text;
 
-    resolved.frame = facebook::react::Rect{
-        .origin =
-            facebook::react::Point{.x = frame.origin.x + contentInsets.left, .y = frame.origin.y + contentInsets.top},
-        .size = facebook::react::Size{.width = frame.size.width - contentInsets.left - contentInsets.right,
-                                      .height = frame.size.height - contentInsets.top - contentInsets.bottom}};
+    resolved.frame = contentBox(frame, contentInsets);
 
     if (opacity >= 1.0F) {
         return resolved;
@@ -1291,6 +1295,95 @@ std::optional<facebook::react::Rect> clippedPrimitiveBounds(const SceneNodes& no
     return bounds;
 }
 
+// Antialiasing spreads a shape over every pixel it touches, so a row that ends just short of a clip still blends
+// into the pixel they share.
+constexpr facebook::react::Float kExtentSlack = 1;
+
+/** Where an extent the scene cached in its parent's content coordinates lands on the surface. */
+facebook::react::Rect surfaceExtent(facebook::react::Rect extent, const ScenePaintState& parentState) {
+    extent.origin += parentState.origin;
+
+    const facebook::react::Rect bounds = mappedBounds(extent, parentState.matrix);
+
+    return facebook::react::Rect{
+        .origin = {.x = bounds.origin.x - kExtentSlack, .y = bounds.origin.y - kExtentSlack},
+        .size = {.width = bounds.size.width + (2 * kExtentSlack), .height = bounds.size.height + (2 * kExtentSlack)}};
+}
+
+/** The part of the surface every clip leaves, as a rectangle around it, or nothing when nothing clips. */
+std::optional<facebook::react::Rect> clippedRegion(const std::vector<SceneClip>& clips) {
+    std::optional<facebook::react::Rect> region;
+
+    for (const SceneClip& clip : clips) {
+        const facebook::react::Rect bounds = mappedBounds(clip.frame, clip.matrix);
+
+        region = region.has_value() ? facebook::react::Rect::intersect(region.value(), bounds) : bounds;
+    }
+
+    return region;
+}
+
+/**
+ * Three font sizes: how far a glyph is trusted to reach outside its line box, and how tall a line without a
+ * `lineHeight` can be. Nastaliq, the tallest script in common use, needs about two and a half.
+ */
+constexpr facebook::react::Float kGlyphReachInFontSizes = 3;
+
+/**
+ * An upper estimate of what a paragraph laid out in the content box `frame` paints.
+ *
+ * Glyphs draw outside the measured frame (see *Vertical metrics (#110)* in docs/cpp-toolchain.md) and only
+ * SkParagraph knows by how much, so this counts instead: every byte is at most one font size wide, and greedy
+ * wrapping leaves at most half of a line empty. A short frame is overhung by those lines and by nothing else. A line
+ * is up to one font size taller than its `lineHeight`, because each font in it is centered on its own ascent and
+ * descent. Combining marks stacked higher than `kGlyphReachInFontSizes` can still exceed it.
+ */
+facebook::react::Rect textExtent(const facebook::react::Rect& frame, const SceneTextContent& text) {
+    using facebook::react::Float;
+    const Float defaultFontSize = facebook::react::TextAttributes::defaultTextAttributes().fontSize;
+    Float fontSize = 0;
+    Float lineHeight = 0;
+    Float advance = 0;
+    Float shadowReach = 0;
+    Float lines = 1;
+
+    for (const facebook::react::AttributedString::Fragment& fragment : text.attributedString->getFragments()) {
+        const facebook::react::TextAttributes& attributes = fragment.textAttributes;
+        const Float size = (std::isnan(attributes.fontSize) ? defaultFontSize : attributes.fontSize) *
+                           std::fmax(attributes.fontSizeMultiplier, 1.0F);
+        const facebook::react::Size attachment = fragment.parentShadowView.layoutMetrics.frame.size;
+        const facebook::react::Size shadowOffset = attributes.textShadowOffset.value_or(facebook::react::Size{});
+
+        // The NaN React Native spells "unset" with fails every comparison, and `fmax` answers with the other operand.
+        fontSize = std::max(fontSize, size);
+        lineHeight = std::max(lineHeight,
+                              attributes.lineHeight > 0 ? attributes.lineHeight : size * (kGlyphReachInFontSizes - 1));
+        advance += static_cast<Float>(fragment.string.size()) * (size + std::fmax(attributes.letterSpacing, 0.0F));
+        shadowReach = std::max(shadowReach, std::max(std::abs(shadowOffset.width), std::abs(shadowOffset.height)) +
+                                                (std::fmax(attributes.textShadowRadius, 0.0F) * 3));
+        lines += static_cast<Float>(std::ranges::count(fragment.string, '\n'));
+
+        if (fragment.isAttachment()) {
+            advance += attachment.width;
+            lineHeight = std::max(lineHeight, attachment.height);
+        }
+    }
+
+    lines += 2 * advance / std::max(frame.size.width, 1.0F);
+
+    if (text.paragraphAttributes.maximumNumberOfLines > 0) {
+        lines = std::min(lines, static_cast<Float>(text.paragraphAttributes.maximumNumberOfLines));
+    }
+
+    const Float reach = (fontSize * kGlyphReachInFontSizes) + shadowReach;
+    const Float sideReach = std::max(advance - frame.size.width, 0.0F) + reach;
+
+    return facebook::react::Rect{
+        .origin = {.x = frame.origin.x - sideReach, .y = frame.origin.y - reach},
+        .size = {.width = frame.size.width + (2 * sideReach),
+                 .height = std::max(frame.size.height, lines * (lineHeight + fontSize)) + (2 * reach)}};
+}
+
 // A matrix whose determinant is below this maps every point onto a line or onto a point, so the rectangle it
 // paints has no area and nothing can be inside it. `scale: 0` is the transform that produces one.
 constexpr float kSingularDeterminant = 1e-6F;
@@ -1561,6 +1654,7 @@ void RetainedScene::deleteNode(facebook::react::Tag tag) {
     }
 
     nodes_.erase(tag);
+    animatableTags_.erase(tag);
     editorStates_.erase(tag);
 
     // Otherwise a later commit that reuses this tag inherits a focus ring it never earned: `focusedTag_` is scene
@@ -1717,7 +1811,9 @@ void RetainedScene::damageImageSource(const std::string& uri,
 bool RetainedScene::advanceImageAnimations(double frameMilliseconds) {
     bool hasAdvanced = false;
 
-    for (auto& [tag, node] : nodes_) {
+    for (facebook::react::Tag tag : animatableTags_) {
+        SceneNode& node = nodes_.at(tag);
+
         if (!node.image.has_value() || node.image.value().frames == nullptr ||
             !isAnimatedImage(*node.image.value().frames)) {
             continue;
@@ -1751,7 +1847,9 @@ bool RetainedScene::advanceImageAnimations(double frameMilliseconds) {
 bool RetainedScene::advanceControlAnimations(double frameMilliseconds) {
     bool hasAdvanced = false;
 
-    for (auto& [tag, node] : nodes_) {
+    for (facebook::react::Tag tag : animatableTags_) {
+        SceneNode& node = nodes_.at(tag);
+
         if (node.switchControl.has_value()) {
             SceneSwitchContent& switchControl = node.switchControl.value();
             const float advancedProgress =
@@ -1949,7 +2047,7 @@ std::optional<ScenePrimitiveDisplacement> findDisplacedPrimitive(const SceneSnap
     return std::nullopt;
 }
 
-SceneSnapshot RetainedScene::snapshot() const {
+SceneSnapshot RetainedScene::snapshot(SceneWalk walk) const {
     SceneSnapshot primitives;
     const ScenePaintState rootState{};
 
@@ -1959,7 +2057,7 @@ SceneSnapshot RetainedScene::snapshot() const {
     primitives.reserve(nodes_.size());
 
     for (facebook::react::Tag tag : sortedRootTags()) {
-        appendPrimitives(primitives, tag, rootState);
+        appendPrimitives(primitives, tag, rootState, false, walk);
 
         const auto overlays = overlayTags_.find(tag);
 
@@ -1968,7 +2066,8 @@ SceneSnapshot RetainedScene::snapshot() const {
         }
 
         for (facebook::react::Tag overlayTag : overlays->second) {
-            appendPrimitives(primitives, overlayTag, overlayRootState(nodes_.at(overlayTag)), /*isOverlayWalk=*/true);
+            appendPrimitives(primitives, overlayTag, overlayRootState(nodes_.at(overlayTag)), /*isOverlayWalk=*/true,
+                             walk);
         }
     }
 
@@ -2016,6 +2115,12 @@ SceneNode& RetainedScene::writeNode(const facebook::react::ShadowView& shadowVie
     readActivityIndicatorContent(node, shadowView);
     readScrollContent(node, shadowView);
     rejectNonFiniteValues(node, rejectedNonFiniteProps_);
+
+    if (node.image.has_value() || node.switchControl.has_value() || node.activityIndicator.has_value()) {
+        animatableTags_.insert(node.tag);
+    } else {
+        animatableTags_.erase(node.tag);
+    }
 
     return node;
 }
@@ -2066,7 +2171,7 @@ std::shared_ptr<const SvgNode> RetainedScene::svgSubtree(const SceneNode& node) 
 }
 
 void RetainedScene::appendPrimitives(SceneSnapshot& primitives, facebook::react::Tag tag, const ScenePaintState& state,
-                                     bool isOverlayWalk, bool damageOnly) const {
+                                     bool isOverlayWalk, SceneWalk walk) const {
     const auto entry = nodes_.find(tag);
 
     if (entry == nodes_.end() || (entry->second.isOverlayRoot && !isOverlayWalk)) {
@@ -2099,7 +2204,7 @@ void RetainedScene::appendPrimitives(SceneSnapshot& primitives, facebook::react:
 
     if (node.svg) {
         if (node.svg->isRoot && visit.childState.opacity > 0) {
-            visit.primitive.svg = damageOnly ? node.svg : svgSubtree(node);
+            visit.primitive.svg = walk == SceneWalk::Damage ? node.svg : svgSubtree(node);
             primitives.push_back(std::move(visit.primitive));
         }
     } else {
@@ -2107,8 +2212,17 @@ void RetainedScene::appendPrimitives(SceneSnapshot& primitives, facebook::react:
             primitives.push_back(std::move(visit.primitive));
         }
 
-        for (facebook::react::Tag childTag : node.childTags) {
-            appendPrimitives(primitives, childTag, visit.childState, false, damageOnly);
+        const std::optional<facebook::react::Rect> region =
+            walk == SceneWalk::Full ? std::nullopt : clippedRegion(visit.childState.clips);
+
+        for (size_t position = 0; position < node.childTags.size(); ++position) {
+            if (region.has_value() &&
+                !hasArea(facebook::react::Rect::intersect(
+                    region.value(), surfaceExtent(childExtents(node)[position], visit.childState)))) {
+                continue;
+            }
+
+            appendPrimitives(primitives, node.childTags[position], visit.childState, false, walk);
         }
     }
 
@@ -2156,6 +2270,10 @@ SceneHit RetainedScene::hitTestNode(facebook::react::Tag tag, facebook::react::P
 
         // Backwards, because child order is paint order and the last sibling painted is the one on top.
         for (size_t position = node.childTags.size(); position > 0; --position) {
+            if (!surfaceExtent(childExtents(node)[position - 1], childState).containsPoint(surfacePoint)) {
+                continue;
+            }
+
             const SceneHit hit = hitTestNode(node.childTags[position - 1], surfacePoint, childState);
 
             if (hit.tag != 0) {
@@ -2175,10 +2293,47 @@ SceneHit RetainedScene::hitTestNode(facebook::react::Tag tag, facebook::react::P
     return nodeHit;
 }
 
+const std::vector<facebook::react::Rect>& RetainedScene::childExtents(const SceneNode& node) const {
+    if (node.childExtents.size() != node.childTags.size()) {
+        node.childExtents.clear();
+        node.childExtents.reserve(node.childTags.size());
+
+        for (facebook::react::Tag childTag : node.childTags) {
+            const auto child = nodes_.find(childTag);
+
+            node.childExtents.push_back(child == nodes_.end() ? facebook::react::Rect{}
+                                                              : extentInParent(child->second));
+        }
+    }
+
+    return node.childExtents;
+}
+
+facebook::react::Rect RetainedScene::extentInParent(const SceneNode& node) const {
+    const facebook::react::Rect& frame = node.layoutMetrics.frame;
+    facebook::react::Rect extent = shadowExtent(frame, node.shadows);
+
+    // A field clips its text to its own box, so only a paragraph's glyphs can leave the frame.
+    if (node.text.has_value() && !node.editor.has_value()) {
+        extent.unionInPlace(textExtent(contentBox(frame, node.layoutMetrics.contentInsets), node.text.value()));
+    }
+
+    if (!node.clipsChildren) {
+        const facebook::react::Point origin = contentOrigin(node, frame.origin);
+
+        for (facebook::react::Rect childExtent : childExtents(node)) {
+            childExtent.origin += origin;
+            extent.unionInPlace(childExtent);
+        }
+    }
+
+    return mappedBounds(extent, matrixAboutCenter(node.transform, frame.getCenter()));
+}
+
 std::optional<facebook::react::Rect> RetainedScene::subtreeExtent(facebook::react::Tag tag) const {
     SceneSnapshot primitives;
 
-    appendPrimitives(primitives, tag, paintStateOfAncestors(nodes_, tag), /*isOverlayWalk=*/true, /*damageOnly=*/true);
+    appendPrimitives(primitives, tag, paintStateOfAncestors(nodes_, tag), /*isOverlayWalk=*/true, SceneWalk::Damage);
 
     std::optional<facebook::react::Rect> extent;
 
@@ -2200,6 +2355,16 @@ std::optional<facebook::react::Rect> RetainedScene::subtreeExtent(facebook::reac
 }
 
 void RetainedScene::damageSubtree(facebook::react::Tag tag) {
+    // The node's own `childExtents` stay: they are relative to its content origin, which is what makes a scroll
+    // step free of them.
+    for (auto entry = nodes_.find(tag); entry != nodes_.end();) {
+        entry = nodes_.find(entry->second.parentTag);
+
+        if (entry != nodes_.end()) {
+            entry->second.childExtents.clear();
+        }
+    }
+
     for (auto entry = nodes_.find(tag); entry != nodes_.end(); entry = nodes_.find(entry->second.parentTag)) {
         SceneNode& node = entry->second;
 

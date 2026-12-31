@@ -1,5 +1,6 @@
 #include "ScenePainter.h"
 
+#include "../SceneTestSupport.h"
 #include "SvgContent.h"
 #include "SvgPainter.h"
 #include "TextGeometry.h"
@@ -11,12 +12,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <gtest/gtest.h>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+#include <yoga/enums/Overflow.h>
 
 namespace react_native_linux {
 namespace {
@@ -131,11 +134,11 @@ TEST(ScenePainterTest, ReusesCurrentParagraphsAfterScrollingPastEarlierPages) {
     const sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(96, 36));
     ASSERT_NE(surface, nullptr);
     constexpr size_t paragraphsPerPage = 256;
-    SceneSnapshot page;
+    // Every page stays alive, as a list's rows do while they are scrolled out of view.
+    std::vector<SceneSnapshot> pages(3);
 
     registerApplicationFonts("");
-    for (int pageNumber = 0; pageNumber < 3; ++pageNumber) {
-        page.clear();
+    for (SceneSnapshot& page : pages) {
         page.resize(paragraphsPerPage);
         for (ScenePrimitive& primitive : page) {
             primitive.frame = {{0, 0}, {96, 36}};
@@ -149,9 +152,163 @@ TEST(ScenePainterTest, ReusesCurrentParagraphsAfterScrollingPastEarlierPages) {
         EXPECT_EQ(paragraphLayoutCount() - layoutsBefore, paragraphsPerPage);
     }
 
+    // Two pages fill the cache, so the third is kept from its second frame on.
+    paintScene(*surface->getCanvas(), pages.back(), {});
+
     const uint64_t layoutsBeforeRepaint = paragraphLayoutCount();
-    paintScene(*surface->getCanvas(), page, {});
+    paintScene(*surface->getCanvas(), pages.back(), {});
     EXPECT_EQ(paragraphLayoutCount(), layoutsBeforeRepaint);
+}
+
+/** A paragraph whose text wants more room than `frame` gives it, so its glyphs land outside. */
+ShadowView overhangingText(Tag tag, Rect frame, const std::string& string, float fontSize, float lineHeight) {
+    ShadowView view = makeParagraph(tag, frame, string);
+    facebook::react::ParagraphState state =
+        std::static_pointer_cast<const facebook::react::ConcreteState<facebook::react::ParagraphState>>(view.state)
+            ->getData();
+
+    for (facebook::react::AttributedString::Fragment& fragment : state.attributedString.getFragments()) {
+        fragment.textAttributes.fontSize = fontSize;
+        fragment.textAttributes.lineHeight = lineHeight;
+        fragment.textAttributes.foregroundColor = red();
+    }
+
+    view.state = std::make_shared<const facebook::react::ConcreteState<facebook::react::ParagraphState>>(
+        std::make_shared<const facebook::react::ParagraphState>(state), facebook::react::ShadowNodeFamily::Weak{});
+
+    return view;
+}
+
+TEST(ScenePainterTest, SkippingWhatTheViewportHidesChangesNoPixel) {
+    constexpr int kRows = 48;
+    constexpr float kRowHeight = 40;
+    constexpr Size kViewport{.width = 200, .height = 120};
+    const auto scrollAt = [&](float y) {
+        return makeScrollView(2, Rect{.origin = {}, .size = kViewport}, {.x = 0, .y = y},
+                              makeRect(0, 0, kViewport.width, kRows * kRowHeight));
+    };
+    RetainedScene scene;
+
+    registerApplicationFonts("");
+    scene.createSurfaceRoot(kSurfaceTag, kViewport);
+    addChild(scene, kSurfaceTag, scrollAt(0));
+    addChild(scene, 2, makeView(3, makeRect(0, 0, kViewport.width, kRows * kRowHeight)));
+
+    for (int row = 0; row < kRows; ++row) {
+        const Tag tag = 10 + (row * 3);
+        const std::shared_ptr<ViewProps> props = propsWithBackground(row % 2 == 0 ? blue() : SharedColor{});
+        const auto addRow = [&] {
+            addChild(scene, 3, makeStyledView(tag, makeRect(20, row * kRowHeight, 150, kRowHeight - 10), props));
+        };
+
+        switch (row % 8) {
+        case 0:
+            props->boxShadow = {facebook::react::BoxShadow{
+                .offsetX = 4, .offsetY = 50, .blurRadius = 20, .spreadDistance = 3, .color = red()}};
+            addRow();
+            break;
+        case 1:
+            props->backgroundColor = red();
+            props->transform = Transform::RotateZ(1);
+            addRow();
+            break;
+        case 2:
+            addRow();
+            addChild(scene, tag, makePaintedView(tag + 1, makeRect(-10, 130, 30, 30), red()));
+            break;
+        case 3:
+            addRow();
+            addChild(scene, tag,
+                     overhangingText(tag + 1, makeRect(0, 0, 40, 10), "tall jgÅ over several lines", 20, 22));
+            break;
+        case 4:
+            addRow();
+            addChild(scene, tag, overhangingText(tag + 1, makeRect(0, 10, 100, 4), "ÅÊjg", 48, 4));
+            break;
+        case 5:
+            props->opacity = 0.5F;
+            props->backgroundColor = red();
+            addRow();
+            addChild(scene, tag, makePaintedView(tag + 1, makeRect(100, -90, 40, 40), blue()));
+            addChild(scene, tag, overhangingText(tag + 2, makeRect(0, 0, 60, 20), "Unbreakabletoken", 24, 30));
+            break;
+        case 6:
+            props->yogaStyle.setOverflow(facebook::yoga::Overflow::Hidden);
+            addRow();
+            addChild(scene, tag, makePaintedView(tag + 1, makeRect(0, 20, 50, 200), red()));
+            break;
+        default:
+            addChild(scene, 3,
+                     makeScrollView(tag, makeRect(20, row * kRowHeight, 100, 30), {.x = 0, .y = 60},
+                                    makeRect(0, 0, 100, 200)));
+            addChild(scene, tag, makePaintedView(tag + 1, makeRect(0, 70, 60, 10), red()));
+            break;
+        }
+    }
+
+    const SkImageInfo info = SkImageInfo::MakeN32Premul(kViewport.width, kViewport.height);
+    const sk_sp<SkSurface> fullSurface = SkSurfaces::Raster(info);
+    const sk_sp<SkSurface> visibleSurface = SkSurfaces::Raster(info);
+    SkPixmap fullPixels;
+    SkPixmap visiblePixels;
+
+    ASSERT_TRUE(fullSurface->peekPixels(&fullPixels));
+    ASSERT_TRUE(visibleSurface->peekPixels(&visiblePixels));
+
+    for (float offset = 0; offset < kRows * kRowHeight; offset += 7.3F) {
+        scene.updateNode(scrollAt(offset));
+
+        const SceneSnapshot full = scene.snapshot();
+        const SceneSnapshot visible = scene.snapshot(SceneWalk::Visible);
+
+        EXPECT_LT(visible.size(), full.size() / 2);
+        paintScene(*fullSurface->getCanvas(), full, {});
+        paintScene(*visibleSurface->getCanvas(), visible, {});
+        ASSERT_EQ(std::memcmp(fullPixels.addr(), visiblePixels.addr(), fullPixels.computeByteSize()), 0)
+            << "at offset " << offset;
+    }
+}
+
+TEST(ScenePainterTest, LinesThatMixFontSizesAreKeptThoughTheyOutgrowTheirLineHeight) {
+    constexpr int kLines = 40;
+    constexpr float kLineHeight = 90;
+    constexpr Size kViewport{.width = 200, .height = 120};
+    const Rect frame = makeRect(0, 0, 4000, 10);
+    ShadowView text = makeParagraph(3, frame, "");
+    facebook::react::ParagraphState state;
+    RetainedScene scene;
+
+    for (int line = 0; line < kLines; ++line) {
+        for (const auto& [string, fontSize] : {std::pair{"a", 14.0F}, std::pair{"A\n", 100.0F}}) {
+            facebook::react::AttributedString::Fragment fragment;
+
+            fragment.string = string;
+            fragment.textAttributes.fontSize = fontSize;
+            fragment.textAttributes.lineHeight = kLineHeight;
+            fragment.textAttributes.foregroundColor = red();
+            state.attributedString.appendFragment(std::move(fragment));
+        }
+    }
+
+    text.state = std::make_shared<const facebook::react::ConcreteState<facebook::react::ParagraphState>>(
+        std::make_shared<const facebook::react::ParagraphState>(state), facebook::react::ShadowNodeFamily::Weak{});
+
+    registerApplicationFonts("");
+    scene.createSurfaceRoot(kSurfaceTag, kViewport);
+    // Lines of 123 points put the last one here; lines of 90 would end 1200 points above.
+    addChild(scene, kSurfaceTag,
+             makeScrollView(2, Rect{.origin = {}, .size = kViewport}, {.x = 0, .y = 4813}, makeRect(0, 0, 200, 5000)));
+    addChild(scene, 2, text);
+
+    const sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(kViewport.width, kViewport.height));
+    SkPixmap pixels;
+
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    paintScene(*surface->getCanvas(), scene.snapshot(), {});
+    ASSERT_TRUE(redInk(pixels).has_value());
+
+    paintScene(*surface->getCanvas(), scene.snapshot(SceneWalk::Visible), {});
+    EXPECT_TRUE(redInk(pixels).has_value());
 }
 
 TEST(ScenePainterTest, RepaintsDamageUnionAndPreservesPixelsOutsideIt) {

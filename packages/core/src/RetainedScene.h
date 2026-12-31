@@ -547,6 +547,13 @@ struct SceneNode {
     std::string accessibilityLabel;
     SceneAccessibility accessibility;
     std::vector<facebook::react::Tag> childTags;
+
+    /**
+     * What each child's subtree can paint or be pressed in, relative to this node's content origin and before this
+     * node's own transform. Empty until a walk asks for it. See *Skipping what a clip hides* in
+     * docs/cpp-toolchain.md.
+     */
+    mutable std::vector<facebook::react::Rect> childExtents;
     facebook::react::LayoutMetrics layoutMetrics{};
     std::optional<facebook::react::SharedColor> backgroundColor;
     float backdropSigma{};
@@ -645,6 +652,12 @@ struct MaintainedScrollOffset {
 
 struct ScenePaintState;
 
+/**
+ * What a walk of the tree is for. `Full` visits every node, which automation and the goldens read. `Visible` and
+ * `Damage` skip the subtrees an inherited clip hides, and `Damage` also leaves an SVG's children out.
+ */
+enum class SceneWalk : uint8_t { Full, Visible, Damage };
+
 #ifdef RNL_ENABLE_WEBGPU
 /** Nothing for a view other than `WebGPUView`. */
 std::optional<int> webGPUContextId(const facebook::react::ShadowView& shadowView);
@@ -676,7 +689,9 @@ std::string webGPUCanvasUri(int contextId);
  * transaction. `snapshot` paints each surface's tree and then its overlays in list order, and `findNodeAtPoint`
  * answers from the topmost overlay alone: a point that misses its children lands on the overlay itself.
  *
- * Threading contract: this type is not synchronised. Its owner serialises access.
+ * Threading contract: this type is not synchronised. Its owner serialises access, to the const members too:
+ * `snapshot` and `findNodeAtPoint` fill `SceneNode::childExtents` while they walk. `LinuxMountingManager` holds its
+ * scene mutex around every one of them.
  */
 class RetainedScene final {
 public:
@@ -855,7 +870,7 @@ public:
      * animated to `opacity: 0` — see *Hit-testing under animation* in docs/cpp-toolchain.md.
      */
     SceneHit findNodeAtPoint(facebook::react::Tag rootTag, facebook::react::Point surfacePoint) const;
-    SceneSnapshot snapshot() const;
+    SceneSnapshot snapshot(SceneWalk walk = SceneWalk::Full) const;
 
     /** Whether any surface has a `ModalHostView` presented, which is when a resize has a modal to size. */
     bool hasOverlays() const;
@@ -901,10 +916,12 @@ private:
     std::vector<facebook::react::Tag> sortedRootTags() const;
     std::shared_ptr<const SvgNode> svgSubtree(const SceneNode& node) const;
     void appendPrimitives(SceneSnapshot& primitives, facebook::react::Tag tag, const ScenePaintState& state,
-                          bool isOverlayWalk = false, bool damageOnly = false) const;
+                          bool isOverlayWalk, SceneWalk walk) const;
     SceneHit hitTestNode(facebook::react::Tag tag, facebook::react::Point surfacePoint,
                          const ScenePaintState& state) const;
     void appendNode(std::string& output, facebook::react::Tag tag, size_t depth) const;
+    const std::vector<facebook::react::Rect>& childExtents(const SceneNode& node) const;
+    facebook::react::Rect extentInParent(const SceneNode& node) const;
     std::optional<facebook::react::Rect> subtreeExtent(facebook::react::Tag tag) const;
     void damageSubtree(facebook::react::Tag tag);
     void presentOverlay(facebook::react::SurfaceId surfaceId, facebook::react::Tag tag);
@@ -912,6 +929,9 @@ private:
     bool isDescendantOf(facebook::react::Tag tag, facebook::react::Tag ancestorTag) const;
 
     SceneNodes nodes_;
+
+    // The nodes with an image, a switch or a spinner, which are the ones a frame of time can move.
+    std::unordered_set<facebook::react::Tag> animatableTags_;
     std::unordered_map<facebook::react::SurfaceId, std::vector<facebook::react::Tag>> overlayTags_;
     std::vector<RejectedNonFiniteProp> rejectedNonFiniteProps_;
     std::vector<std::function<void()>> imageLoadSubscriptions_;

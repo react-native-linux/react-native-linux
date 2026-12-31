@@ -28,6 +28,9 @@ enum class BundleMode {
  * stopped: the scene as a flat list of absolute rectangles, the same scene as the human-readable dump, whether the
  * run reported a fatal JavaScript error, and whether the settle behind it reached a fixed point.
  *
+ * `visibleScene` is the same moment as a window would take it, without what the clips hide; painting both is the
+ * proof that skipping it changes no pixel.
+ *
  * The scene and the dump are captured before teardown because stopping the surface commits an empty tree.
  * `hasSettled` is false only when `settleImageDecodesAndJavaScript` gave up after
  * `kMaximumJavaScriptSettleIterations` — a decode-woken handler that never stops committing (issue #301) — in
@@ -39,6 +42,7 @@ enum class BundleMode {
  */
 struct FabricRunResult {
     SceneSnapshot scene;
+    SceneSnapshot visibleScene;
     std::string sceneDump;
     bool hasReportedFatalError{};
     bool hasSettled{};
@@ -236,6 +240,7 @@ FabricDamageRunResult runFabricBundleAcrossCommits(const std::string& bundlePath
 struct FabricFrameRunResult {
     SceneSnapshot firstScene;
     SceneSnapshot settledScene;
+    SceneSnapshot visibleScene;
     bool hasReportedFatalError{};
     bool hasSettled{};
 };
@@ -255,6 +260,7 @@ FabricFrameRunResult runFabricBundleAcrossFrames(const std::string& bundlePath, 
 struct FabricPrependRunResult {
     SceneSnapshot beforeScene;
     SceneSnapshot afterScene;
+    SceneSnapshot visibleScene;
     std::string failure;
     bool hasReportedFatalError{};
     bool hasSettled{};

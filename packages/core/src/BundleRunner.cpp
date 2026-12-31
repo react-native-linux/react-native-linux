@@ -106,6 +106,7 @@ void settlePendingImageDecodes() {
  */
 struct SettledFrame {
     SceneSnapshot scene;
+    SceneSnapshot visibleScene;
     SceneDamage damage;
     bool hasSettled;
 };
@@ -120,19 +121,21 @@ struct SettledFrame {
  */
 SettledFrame settleFabricRun(ReactHost& reactHost, FabricHost& fabricHost) {
     SceneDamage accumulatedDamage;
+    SceneSnapshot visibleScene;
 
-    const bool hasSettled =
-        settleImageDecodesAndJavaScript(settlePendingImageDecodes, [&reactHost, &fabricHost, &accumulatedDamage]() {
+    const bool hasSettled = settleImageDecodesAndJavaScript(
+        settlePendingImageDecodes, [&reactHost, &fabricHost, &accumulatedDamage, &visibleScene]() {
             fabricHost.induceEventBeat();
 
             if (!reactHost.runUntilQuiescent(kQuiescenceBudget)) {
                 std::cerr << "[bundle-runner] gave up waiting for pending timers" << std::endl;
             }
 
-            SceneDamage damage = fabricHost.takeFrame().damage;
-            const bool hasNewDamage = !damage.empty();
+            SceneFrame frame = fabricHost.takeFrame();
+            const bool hasNewDamage = !frame.damage.empty();
 
-            mergeDamage(accumulatedDamage, damage);
+            mergeDamage(accumulatedDamage, frame.damage);
+            visibleScene = std::move(frame.scene);
 
             return hasNewDamage;
         });
@@ -141,8 +144,10 @@ SettledFrame settleFabricRun(ReactHost& reactHost, FabricHost& fabricHost) {
         std::cerr << "[bundle-runner] gave up waiting for JavaScript to settle after an image decode" << std::endl;
     }
 
-    return SettledFrame{
-        .scene = fabricHost.snapshotScene(), .damage = std::move(accumulatedDamage), .hasSettled = hasSettled};
+    return SettledFrame{.scene = fabricHost.snapshotScene(),
+                        .visibleScene = std::move(visibleScene),
+                        .damage = std::move(accumulatedDamage),
+                        .hasSettled = hasSettled};
 }
 
 /**
@@ -166,10 +171,12 @@ SceneSnapshot waitForFirstCommit(ReactHost& reactHost, FabricHost& fabricHost, b
             settlePendingImageDecodes();
         }
 
-        SceneFrame frame = fabricHost.takeFrame();
+        fabricHost.takeFrame();
 
-        if (!frame.scene.empty()) {
-            return std::move(frame.scene);
+        SceneSnapshot scene = fabricHost.snapshotScene();
+
+        if (!scene.empty()) {
+            return scene;
         }
 
         std::this_thread::sleep_for(kCommitPollInterval);
@@ -356,6 +363,7 @@ FabricRunResult finishFabricRun(ReactHost& reactHost, std::unique_ptr<FabricHost
     fabricHost.reset();
 
     return FabricRunResult{.scene = std::move(settled.scene),
+                           .visibleScene = std::move(settled.visibleScene),
                            .sceneDump = std::move(sceneDump),
                            .hasReportedFatalError = reactHost.hasReportedFatalError(),
                            .hasSettled = settled.hasSettled};
@@ -477,6 +485,7 @@ FabricFrameRunResult runFabricBundleAcrossFrames(const std::string& bundlePath, 
     SettledFrame settled = settleFabricRun(reactHost, *fabricHost);
 
     result.settledScene = std::move(settled.scene);
+    result.visibleScene = std::move(settled.visibleScene);
     result.hasSettled = settled.hasSettled;
 
     fabricHost->stopSurface();
@@ -558,6 +567,7 @@ FabricPrependRunResult runFabricBundleAcrossPrepend(const std::string& bundlePat
     // The scene the mounting transaction produced, with no frame of the window loop between the prepend and this
     // line: the adjustment is part of the mount rather than of the frame that follows it.
     result.afterScene = run.fabricHost->snapshotScene();
+    result.visibleScene = run.fabricHost->takeFrame().scene;
 
     run.fabricHost->advanceScroll(kInjectedFrameMilliseconds);
     run.fabricHost->induceEventBeat();

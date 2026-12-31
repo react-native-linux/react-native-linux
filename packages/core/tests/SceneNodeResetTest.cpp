@@ -227,6 +227,7 @@ void expectResetTo(const SceneNode& node, const SceneNode& reference) {
     EXPECT_EQ(node.clipsChildren, reference.clipsChildren);
     EXPECT_EQ(node.text.has_value(), reference.text.has_value());
     EXPECT_EQ(node.image.has_value(), reference.image.has_value());
+    EXPECT_EQ(node.childExtents, reference.childExtents);
     EXPECT_EQ(node.svgTree, reference.svgTree);
     EXPECT_EQ(node.svg, reference.svg);
     EXPECT_EQ(node.editor.has_value(), reference.editor.has_value());
@@ -248,6 +249,7 @@ const std::vector<std::string>& comparedSceneNodeFields() {
                                                  "accessibilityLabel",
                                                  "accessibility",
                                                  "childTags",
+                                                 "childExtents",
                                                  "layoutMetrics",
                                                  "backgroundColor",
                                                  "backdropSigma",

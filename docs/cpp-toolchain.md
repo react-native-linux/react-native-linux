@@ -3450,6 +3450,29 @@ A node whose parent chain is broken — an insert under a tag that was never cre
 root. Nothing paints it, so the damage is a region that did not need repainting. A superset is safe; the inverse
 is not.
 
+### Skipping what a clip hides
+
+A scroll step costs what the viewport shows, not what the list holds (#884). Each node caches one rectangle per child,
+`SceneNode::childExtents`: everything that child's subtree can paint or be pressed in, relative to the node's content
+origin. It covers shadows, transforms, children outside their parent and an upper estimate of the ink a paragraph
+draws outside its frame (`textExtent`). A node that clips its children contributes only its own box and shadow.
+
+Three walks skip a child whose rectangle misses the clips it inherits, or the point being pressed: the damage walk,
+`findNodeAtPoint`, and the snapshot `takeFrame` hands the window. `snapshotScene` stays complete, for automation, for
+the goldens and as the reference the skipping is tested against: every golden of one settled scene paints both and
+fails if one pixel differs.
+
+`damageSubtree` empties the arrays of a node's ancestors, and every write to the scene goes through it, an animated
+transform without a commit included. The node's own array stays, because a scroll offset moves the content origin the
+array is relative to. The next walk rebuilds what is missing.
+
+The painter keeps 512 laid-out paragraphs. When all of them are taken, it drops the ones the previous frame did not
+draw, so a long scroll keeps laying out only the rows that enter. A screen that shows more than 512 paragraphs still
+lays the rest out every frame.
+
+What stays proportional to the number of rows is one rectangle test per row and walk, one rebuild of the array in the
+frame after a row changed, and `sortedRootTags`.
+
 ### The merge policy
 
 Damage is a list of absolute-space rectangles, capped at **eight**. The ninth rectangle collapses the entire list

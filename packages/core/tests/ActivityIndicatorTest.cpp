@@ -168,6 +168,8 @@ TEST(ActivityIndicatorSceneTest, TheSceneCarriesThePropsAndFallsBackToUpstreamsO
 TEST(ActivityIndicatorSceneTest, ASpinningIndicatorAdvancesAndDamagesItsOwnBoxAndNothingElse) {
     RetainedScene scene = sceneWithIndicator(makeSpinningIndicator(2, kSmallFrame));
 
+    // The image animations walk the same nodes and leave this one to the controls.
+    EXPECT_FALSE(scene.advanceImageAnimations(kSixtyHertzMilliseconds));
     EXPECT_TRUE(scene.advanceControlAnimations(kSixtyHertzMilliseconds));
     EXPECT_DOUBLE_EQ(indicatorOf(scene.snapshot(), 2).elapsedMilliseconds, kSixtyHertzMilliseconds);
 

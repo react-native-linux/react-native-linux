@@ -188,7 +188,7 @@ SceneFrame LinuxMountingManager::takeFrame() {
     paintedOverlays_.insert(paintedOverlays_.end(), unpaintedOverlays_.begin(), unpaintedOverlays_.end());
     unpaintedOverlays_.clear();
 
-    return SceneFrame{.scene = scene_.snapshot(), .damage = scene_.takeDamage()};
+    return SceneFrame{.scene = scene_.snapshot(SceneWalk::Visible), .damage = scene_.takeDamage()};
 }
 
 std::vector<SceneCommand> LinuxMountingManager::takeCommands() {
