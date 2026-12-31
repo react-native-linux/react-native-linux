@@ -4970,7 +4970,7 @@ it inside the coverage gate. Everything that can be numerically wrong lives ther
 
 | Constant | Value | Where it comes from |
 | --- | --- | --- |
-| `kDecelerationRateNormal` | `0.998` | `UIScrollViewDecelerationRateNormal`. React Native's `decelerationRate` prop resolves `"normal"` to it and `BaseScrollViewProps::decelerationRate` carries it unchanged, so the prop is read rather than remapped. |
+| `kDecelerationRateNormal` | `0.998` | `UIScrollViewDecelerationRateNormal`. `processDecelerationRate.linux.ts` resolves `"normal"` to it, and `"fast"` to `0.99`, because upstream names no rate for Linux (#1012); `BaseScrollViewProps::decelerationRate` carries it unchanged, so the prop is read rather than remapped. |
 | `kDecelerationRateFast` | `0.99` | `UIScrollViewDecelerationRateFast`, the same way. |
 | `kWheelNotchDistance` | `40.0` points | Ours. A notch has no distance on iOS because iOS has no wheel. |
 | `kMinimumMomentumTravel` | `0.5` points | Ours. When less than half a point of travel is left, the glide ends. |
