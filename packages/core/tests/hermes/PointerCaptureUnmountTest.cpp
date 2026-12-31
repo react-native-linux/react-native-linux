@@ -123,7 +123,6 @@ protected:
 
 TEST_P(PointerCaptureUnmountTest, UnmountingTheCapturingViewLetsThePointerGo) {
     const auto [press, move, release, touchId] = GetParam();
-    static_cast<void>(touchId);
 
     send(press);
     const std::string captured = send(move, kStillOnGrip);
@@ -140,7 +139,6 @@ TEST_P(PointerCaptureUnmountTest, UnmountingTheCapturingViewLetsThePointerGo) {
 
 TEST_P(PointerCaptureUnmountTest, ARerenderOfTheCapturingViewKeepsTheCapture) {
     const auto [press, move, release, touchId] = GetParam();
-    static_cast<void>(touchId);
 
     send(press);
     send(move, kStillOnGrip);
@@ -151,12 +149,14 @@ TEST_P(PointerCaptureUnmountTest, ARerenderOfTheCapturingViewKeepsTheCapture) {
     const std::string afterRerenders = send(move, kOffGrip);
     EXPECT_NE(afterRerenders.find("PointerMove:grip"), std::string::npos) << afterRerenders;
     send(release, kOffGrip);
+
+    const std::string nextPress = send(press, kOffGrip);
+    EXPECT_NE(nextPress.find("PointerDown:panel"), std::string::npos) << nextPress;
+    send(release, kOffGrip);
 }
 
 TEST_P(PointerCaptureUnmountTest, StoppingTheSurfaceDuringACaptureShutsDownCleanly) {
     const auto [press, move, release, touchId] = GetParam();
-    static_cast<void>(release);
-    static_cast<void>(touchId);
 
     send(press);
     ASSERT_NE(send(move, kStillOnGrip).find("GotPointerCapture:grip"), std::string::npos);

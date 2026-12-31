@@ -9496,16 +9496,16 @@ abort with `unexpected memory mapping` when the kernel hands out more ASLR entro
 
 | Cache | Path | Key | Size |
 | --- | --- | --- | --- |
-| Vendored React Native | `third_party/react-native` | `rnl-vendor-react-native-ubuntu-24.04-<hash of scripts/vendor.lock.json + scripts/vendor-react-native.ts>` | ~18 MB |
+| Vendored React Native | `third_party/react-native` | `rnl-vendor-react-native-ubuntu-24.04-<hash of scripts/vendor.lock.json + scripts/vendor-react-native.ts + scripts/react-native-pointer-capture.patch>` | ~18 MB |
 | Vendored Skia | `third_party/skia` | `rnl-vendor-skia-ubuntu-24.04-<hash of scripts/skia.lock.json + scripts/vendor-skia.ts>` | ~93 MB |
 | Vendored fonts | `packages/core/fonts` | `rnl-vendor-fonts-ubuntu-24.04-<hash of scripts/fonts.lock.json + scripts/vendor-fonts.ts + scripts/vendor-fonts/>` | ~13 MB |
 | ccache | `.ccache` | `rnl-ccache-ubuntu-24.04-clang-18-<preset>-<hash of the CMake files and both lock files>-<run id>` | 2 GB ceiling per preset |
 | Bun install cache | `~/.bun/install/cache` | `bun-<os>-<hash of bun.lock>`, saved only from `main` | small |
 
-The three vendor caches are keyed on the lock file **and** the script that reads it, because a change to either
-can change the tree. Both keys are content-deterministic, so the plain `actions/cache` action is used and a miss saves
+The three vendor caches are keyed on the lock file **and** the script that reads it, plus React Native's patch,
+because a change to any of them can change the tree. Both keys are content-deterministic, so the plain `actions/cache` action is used and a miss saves
 automatically; both vendor scripts are no-ops on a hit, since they compare the restored `.vendor-stamp.json`
-against the lock.
+against the lock, and React Native's also against the patch's hash.
 
 ccache is split: `actions/cache/restore` on every event, `actions/cache/save` only on a push to `main`. A per-preset
 ccache is up to 2 GB and the repository-wide GitHub cache ceiling is 10 GB, so letting every pull request save its
