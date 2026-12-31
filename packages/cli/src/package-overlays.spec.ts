@@ -29,6 +29,9 @@ const keyboardControllerSource = (fileName: string): string =>
     fileName,
   );
 
+const menuViewSource = (...segments: readonly string[]): string =>
+  path.join("/app", "node_modules", "@react-native-menu", "menu", ...segments);
+
 describe("resolveLinuxPackageOverlayForResolvedFile", () => {
   it("takes this platform's polyfill for expo-modules-core's, which installs globalThis.expo", () => {
     expect(resolveLinuxPackageOverlayForResolvedFile(expoPolyfill("index.js"), "linux")).toBe(
@@ -40,6 +43,15 @@ describe("resolveLinuxPackageOverlayForResolvedFile", () => {
     expect(resolveLinuxPackageOverlayForResolvedFile(keyboardControllerSource("bindings.native.ts"), "linux")).toBe(
       linuxPackageOverlayIndex["react-native-keyboard-controller/src/bindings.native"],
     );
+  });
+
+  it("takes this platform's MenuView on linux", () => {
+    const resolvedPath = menuViewSource("src", "UIMenuView.tsx");
+
+    expect(resolveLinuxPackageOverlayForResolvedFile(resolvedPath, "linux")).toBe(
+      linuxPackageOverlayIndex["@react-native-menu/menu/src/UIMenuView"],
+    );
+    expect(resolveLinuxPackageOverlayForResolvedFile(resolvedPath, "ios")).toBeNull();
   });
 
   it.each(Object.entries(linuxPackageOverlayIndex))("names an overlay for %s that exists", (_subpath, overlayPath) => {

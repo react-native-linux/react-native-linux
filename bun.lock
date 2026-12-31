@@ -155,6 +155,7 @@
         "@react-native-linux/enriched-markdown": "workspace:*",
         "@react-native-linux/gesture-handler": "workspace:*",
         "@react-native-linux/reanimated": "workspace:*",
+        "@react-native-menu/menu": "2.0.0",
         "gt-react-native": "11.4.27",
         "react": "19.3.1",
         "react-native": "0.88.2",
@@ -739,6 +740,8 @@
     "@react-native-linux/test-harness": ["@react-native-linux/test-harness@workspace:packages/test-harness"],
 
     "@react-native-masked-view/masked-view": ["@react-native-masked-view/masked-view@0.3.2", "", { "peerDependencies": { "react": ">=16", "react-native": ">=0.57" } }, "sha512-XwuQoW7/GEgWRMovOQtX3A4PrXhyaZm0lVUiY8qJDvdngjLms9Cpdck6SmGAUNqQwcj2EadHC1HwL0bEyoa/SQ=="],
+
+    "@react-native-menu/menu": ["@react-native-menu/menu@2.0.0", "", { "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-hb8Mirw6aKPGONhgo52IiNpwHtISVrgCT3rMdFX1qS7eOFNzOcQh8d2UDnaH5zVpxN+QuvWtaaiRMGFpIjzdtA=="],
 
     "@react-native-windows/find-repo-root": ["@react-native-windows/find-repo-root@0.84.1", "", { "dependencies": { "@react-native-windows/fs": "0.84.1", "find-up": "^4.1.0", "minimatch": "^10.0.3" } }, "sha512-2gDcq90z6v6Kt99I64Ch76P8GQB/JGPwRDkKjtSEybdBO3E0WZPTdY24c5a8YC07Slv4HQICbFVPuNcQJJ/4mQ=="],
 

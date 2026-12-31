@@ -1,0 +1,13 @@
+{
+  "name": "menu-view-resize",
+  "bundle": "menu-view.tsx",
+  "ready": "menu-view: ready",
+  "frames": 400,
+  "windowFlags": ["--no-decorations", "--inject-window-sequence", "{Drag:1280x720:1280x720:90}{960x600}"],
+  "automation": {
+    "listErrorsMustBeEmpty": true
+  },
+  "steps": ["click 110 32", "await menu-view: open light", "await menu-view: close light", "sleep 200"],
+  "expect": ["menu-view: ready 0,64 640x656", "menu-view: open light", "menu-view: close light"],
+  "reject": ["menu-view: action light"]
+}

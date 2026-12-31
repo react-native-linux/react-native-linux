@@ -27,6 +27,7 @@ const shareTest = "packages/test-harness/e2e/rn-share.json";
 const scanTest = "packages/test-harness/e2e/document-scanner.json";
 const expoDesktopServicesTest = "packages/expo/e2e/expo-desktop-services.json";
 const expoRouterTest = "packages/test-harness/e2e/expo-router.json";
+const menuTest = "packages/test-harness/e2e/menu-view.json";
 const opSQLiteTest = "packages/test-harness/e2e/op-sqlite-reload.json";
 const unistylesTest = "packages/test-harness/e2e/unistyles-dark.json";
 
@@ -153,7 +154,7 @@ const ecosystemMatrix: readonly EcosystemRow[] = [
     packageName: "@t3tools/mobile-terminal-native",
     state: "blocked",
   },
-  { flagshipVersion: "^2.0.0", issue: 646, packageName: "@react-native-menu/menu", state: "in progress" },
+  { flagshipVersion: "^2.0.0", packageName: "@react-native-menu/menu", state: "shimmed", test: menuTest },
   {
     flagshipVersion: "11.4.18",
     packageName: "gt-react-native",

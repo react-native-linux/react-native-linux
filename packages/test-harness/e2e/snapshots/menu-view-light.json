@@ -1,0 +1,308 @@
+[
+  {
+    "children": [
+      {
+        "name": "Light Menu",
+        "role": "text",
+        "tag": 4
+      }
+    ],
+    "name": "Light menu",
+    "role": "button",
+    "tag": 8
+  },
+  {
+    "children": [
+      {
+        "name": "Thread actions",
+        "tag": 192,
+        "role": "text"
+      },
+      {
+        "name": "Pin thread, Keep at top of list",
+        "children": [
+          {
+            "name": "Pin thread",
+            "role": "text",
+            "tag": 196
+          },
+          {
+            "name": "Keep at top of list",
+            "role": "text",
+            "tag": 200
+          }
+        ],
+        "state": {
+          "checked": "checked"
+        },
+        "role": "menuitem",
+        "tag": 204
+      },
+      {
+        "state": {
+          "checked": "mixed"
+        },
+        "children": [
+          {
+            "name": "Notifications",
+            "tag": 208,
+            "role": "text"
+          }
+        ],
+        "name": "Notifications",
+        "role": "menuitem",
+        "tag": 216
+      },
+      {
+        "children": [
+          {
+            "name": "Archive (read-only)",
+            "role": "text",
+            "tag": 220
+          }
+        ],
+        "name": "Archive (read-only)",
+        "state": {
+          "disabled": true
+        },
+        "tag": 224,
+        "role": "menuitem"
+      },
+      {
+        "state": {
+          "expanded": true
+        },
+        "children": [
+          {
+            "name": "Export",
+            "role": "text",
+            "tag": 228
+          }
+        ],
+        "name": "Export",
+        "tag": 236,
+        "role": "menuitem"
+      },
+      {
+        "children": [
+          {
+            "name": "Delete thread",
+            "role": "text",
+            "tag": 242
+          }
+        ],
+        "name": "Delete thread",
+        "tag": 246,
+        "role": "menuitem"
+      }
+    ],
+    "role": "menu",
+    "tag": 252
+  },
+  {
+    "children": [
+      {
+        "children": [
+          {
+            "name": "Markdown (.md)",
+            "role": "text",
+            "tag": 264
+          }
+        ],
+        "name": "Markdown (.md)",
+        "role": "menuitem",
+        "tag": 268
+      },
+      {
+        "name": "JSON (.json)",
+        "children": [
+          {
+            "name": "JSON (.json)",
+            "tag": 272,
+            "role": "text"
+          }
+        ],
+        "tag": 276,
+        "role": "menuitem"
+      }
+    ],
+    "role": "menu",
+    "tag": 282
+  },
+  {
+    "children": [
+      {
+        "name": "Filter Menu",
+        "role": "text",
+        "tag": 12
+      }
+    ],
+    "name": "Filter menu",
+    "tag": 14,
+    "role": "button"
+  },
+  {
+    "name": "Disabled menu",
+    "children": [
+      {
+        "name": "Disabled",
+        "role": "text",
+        "tag": 20
+      }
+    ],
+    "state": {
+      "disabled": true
+    },
+    "role": "button",
+    "tag": 22
+  },
+  {
+    "name": "Thread pill",
+    "role": "text",
+    "tag": 30
+  },
+  {
+    "children": [
+      {
+        "name": "Pill menu",
+        "tag": 34,
+        "role": "text"
+      }
+    ],
+    "name": "Pill menu",
+    "tag": 36,
+    "role": "button"
+  },
+  {
+    "name": "Thread busy",
+    "role": "text",
+    "tag": 46
+  },
+  {
+    "state": {
+      "disabled": true
+    },
+    "children": [
+      {
+        "name": "Busy menu",
+        "role": "text",
+        "tag": 50
+      }
+    ],
+    "tag": 52,
+    "role": "none"
+  },
+  {
+    "name": "Thread hold",
+    "tag": 62,
+    "role": "text"
+  },
+  {
+    "children": [
+      {
+        "name": "Hold menu",
+        "tag": 66,
+        "role": "text"
+      }
+    ],
+    "name": "Hold menu",
+    "tag": 68,
+    "role": "button"
+  },
+  {
+    "name": "Thread 4",
+    "tag": 78,
+    "role": "text"
+  },
+  {
+    "name": "Thread 5",
+    "role": "text",
+    "tag": 84
+  },
+  {
+    "name": "Thread 6",
+    "role": "text",
+    "tag": 90
+  },
+  {
+    "name": "Thread 7",
+    "tag": 96,
+    "role": "text"
+  },
+  {
+    "name": "Thread 8",
+    "tag": 102,
+    "role": "text"
+  },
+  {
+    "name": "Thread 9",
+    "role": "text",
+    "tag": 108
+  },
+  {
+    "name": "Thread 10",
+    "role": "text",
+    "tag": 114
+  },
+  {
+    "name": "Thread 11",
+    "role": "text",
+    "tag": 120
+  },
+  {
+    "name": "Thread 12",
+    "role": "text",
+    "tag": 126
+  },
+  {
+    "name": "Thread 13",
+    "role": "text",
+    "tag": 132
+  },
+  {
+    "name": "Thread 14",
+    "tag": 138,
+    "role": "text"
+  },
+  {
+    "name": "Thread 15",
+    "role": "text",
+    "tag": 144
+  },
+  {
+    "name": "Thread 16 row",
+    "children": [
+      {
+        "name": "Thread 16",
+        "role": "text",
+        "tag": 150
+      }
+    ],
+    "tag": 152,
+    "role": "button"
+  },
+  {
+    "children": [
+      {
+        "name": "Row Actions",
+        "tag": 158,
+        "role": "text"
+      }
+    ],
+    "name": "Row 16 actions",
+    "tag": 162,
+    "role": "button"
+  },
+  {
+    "name": "Dark menu",
+    "children": [
+      {
+        "name": "Dark Menu",
+        "role": "text",
+        "tag": 174
+      }
+    ],
+    "tag": 178,
+    "role": "button"
+  }
+]

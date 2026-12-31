@@ -1,0 +1,38 @@
+{
+  "name": "menu-view-light",
+  "bundle": "menu-view.tsx",
+  "ready": "menu-view: ready",
+  "frames": 600,
+  "windowFlags": ["--no-decorations"],
+  "automation": {
+    "accessibilityTreeSnapshot": "menu-view-light.json",
+    "listErrorsMustBeEmpty": true
+  },
+  "steps": [
+    "click 110 32",
+    "await menu-view: open light",
+    "sleep 450",
+    "click 150 114",
+    "await menu-view: pin state=on",
+    "sleep 200",
+    "move 150 231",
+    "sleep 300"
+  ],
+  "expect": [
+    "menu-view: ready 0,64 640x656",
+    "menu-view: open light",
+    "menu-view: action light pin",
+    "menu-view: pin state=on"
+  ],
+  "reject": ["shifted", "menu-view: close light", "menu-view: action light delete"],
+  "screenshot": {
+    "golden": "menu-view-light.png",
+    "crop": {
+      "left": 0,
+      "top": 0,
+      "width": 560,
+      "height": 420
+    },
+    "maxDifferentPixels": 1
+  }
+}
