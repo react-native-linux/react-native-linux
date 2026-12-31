@@ -931,6 +931,7 @@ TEST(AnimatedImageSceneTest, TheMountingManagerFlagsAnAdvancedFrameAsPendingDama
     for (int frame = 0; frame < kFramesInsideTheFirstFixtureFrame; frame++) {
         EXPECT_FALSE(mountingManager.advanceImageAnimations(kSixtyHertzMilliseconds));
         EXPECT_FALSE(mountingManager.hasPendingDamage());
+        EXPECT_TRUE(mountingManager.hasRunningImageAnimation());
     }
 
     for (int frame = kFramesInsideTheFirstFixtureFrame; frame < kFramesInsideTheSecondFixtureFrame; frame++) {

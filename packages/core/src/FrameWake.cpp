@@ -17,7 +17,7 @@ FrameWake& FrameWake::shared() {
 FrameWake::FrameWake() : descriptor_(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) {
     if (descriptor_ < 0) { // COV_EXCL: eventfd fails only when the process is out of descriptors or memory
         throw std::system_error(errno, std::generic_category(), "FrameWake: eventfd"); // COV_EXCL: see the line above
-    }
+    } // COV_EXCL: see the line above
 }
 
 FrameWake::~FrameWake() { ::close(descriptor_); }

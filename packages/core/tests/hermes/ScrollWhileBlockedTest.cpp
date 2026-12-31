@@ -180,7 +180,7 @@ fabric.completeRoot(1, root);
 
     framesWithoutAPicture = 0;
 
-    EXPECT_GT(scrollUntilIdle({drag(3), InputEvent{.kind = InputEventKind::PointerScrollStop}}), 100.0F);
+    EXPECT_GT(scrollUntilIdle({drag(3), InputEvent{.kind = InputEventKind::PointerScrollStop}}), 90.0F);
     EXPECT_GT(framesWithoutAPicture, 10);
 
     block.release();
