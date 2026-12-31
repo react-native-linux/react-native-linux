@@ -3,6 +3,7 @@
 #include "AsyncStorage.h"
 #include "DimensionsSource.h"
 #include "ExpoAsset.h"
+#include "ExpoDocumentPickerModule.h"
 #include "ExpoFileSystem.h"
 #include "ExpoSQLite.h"
 #include "ExpoSecureStore.h"
@@ -24,7 +25,6 @@
 #endif
 
 #ifdef RNL_ENABLE_FILE_CHOOSER_PORTAL
-#include "ExpoDocumentPickerModule.h"
 #include "FileChooserPortal.h"
 #endif
 
