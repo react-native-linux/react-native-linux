@@ -172,6 +172,28 @@ private:
      */
     std::shared_ptr<const facebook::react::ShadowNode> newestFocusedNode() const;
 
+    struct MountedNode {
+        /** Null when the family is not in `syncedRoot_`. */
+        std::shared_ptr<const facebook::react::ShadowNode> node;
+        bool isHidden;
+    };
+
+    MountedNode mountedNode(const facebook::react::ShadowNodeFamily& family) const;
+
+    /** A node that lost focus by being hidden, waiting to be shown again, and the ring it had. */
+    struct HiddenFocus {
+        facebook::react::ShadowNodeFamily::Shared family;
+        bool isFocusVisible;
+    };
+
+    void rememberHiddenFocus();
+
+    /**
+     * Gives a remembered node that is shown again its focus back, unless something else holds it, and forgets it
+     * either way, so nothing later undoes where focus went since. The newest wins, as a stack of screens pops.
+     */
+    void restoreShownFocus();
+
     /**
      * Rebuilds the focusable list if a commit left it stale. Everything that reads `focusableNodes_`, or asks
      * `focusModel_` to move focus to a tag, calls this first.
@@ -197,6 +219,7 @@ private:
     std::vector<std::shared_ptr<const facebook::react::ShadowNode>> focusableNodes_;
     bool areFocusablesStale_{false};
     std::shared_ptr<const facebook::react::ShadowNode> focusedNode_;
+    std::vector<HiddenFocus> hiddenFocus_;
     std::shared_ptr<const facebook::react::ShadowNode> syncedRoot_;
 
     /**

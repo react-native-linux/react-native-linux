@@ -7426,6 +7426,10 @@ subtree extent, so a modal with a backdrop damages the whole surface and a trans
   does. A dismissal pops every overlay above the new topmost one and returns focus to the lowest popped invoker
   if it is still focusable. `onShow`'s `ref.focus()` and `autoFocus` arrive as commands, which drain after the
   present, so they win.
+- *Hidden screens.* A native stack covers a screen with `display: none`, so its focused node is blurred. The
+  dispatcher remembers it and focuses it again, ring included and without scrolling, once it is shown and nothing
+  else holds focus, as iOS restores a screen's first responder. A `blur()` forgets it, and so does being shown
+  while something else is focused. A `focus()` on a hidden node does nothing.
 - *Escape.* A bare Escape press goes to the focused node as a `keyDown` and then fires the topmost overlay's
   `onRequestClose`. It is not a hardware back press, and a field inside the modal keeps focus, as Android's
   dialog consumes back. During a composition it does neither, and between a dismissal's commit and its mount it
