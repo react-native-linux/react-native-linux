@@ -240,6 +240,48 @@ TEST(ScenePainterTest, SkippingWhatTheViewportHidesChangesNoPixel) {
     }
 }
 
+TEST(ScenePainterTest, LinesThatMixFontSizesAreKeptThoughTheyOutgrowTheirLineHeight) {
+    constexpr int kLines = 40;
+    constexpr float kLineHeight = 90;
+    constexpr Size kViewport{.width = 200, .height = 120};
+    const Rect frame = makeRect(0, 0, 4000, 10);
+    ShadowView text = makeParagraph(3, frame, "");
+    facebook::react::ParagraphState state;
+    RetainedScene scene;
+
+    for (int line = 0; line < kLines; ++line) {
+        for (const auto& [string, fontSize] : {std::pair{"a", 14.0F}, std::pair{"A\n", 100.0F}}) {
+            facebook::react::AttributedString::Fragment fragment;
+
+            fragment.string = string;
+            fragment.textAttributes.fontSize = fontSize;
+            fragment.textAttributes.lineHeight = kLineHeight;
+            fragment.textAttributes.foregroundColor = red();
+            state.attributedString.appendFragment(std::move(fragment));
+        }
+    }
+
+    text.state = std::make_shared<const facebook::react::ConcreteState<facebook::react::ParagraphState>>(
+        std::make_shared<const facebook::react::ParagraphState>(state), facebook::react::ShadowNodeFamily::Weak{});
+
+    registerApplicationFonts("");
+    scene.createSurfaceRoot(kSurfaceTag, kViewport);
+    // Lines of 123 points put the last one here; lines of 90 would end 1200 points above.
+    addChild(scene, kSurfaceTag,
+             makeScrollView(2, Rect{.origin = {}, .size = kViewport}, {.x = 0, .y = 4813}, makeRect(0, 0, 200, 5000)));
+    addChild(scene, 2, text);
+
+    const sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(kViewport.width, kViewport.height));
+    SkPixmap pixels;
+
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    paintScene(*surface->getCanvas(), scene.snapshot(), {});
+    ASSERT_TRUE(redInk(pixels).has_value());
+
+    paintScene(*surface->getCanvas(), scene.snapshot(SceneWalk::Visible), {});
+    EXPECT_TRUE(redInk(pixels).has_value());
+}
+
 TEST(ScenePainterTest, RepaintsDamageUnionAndPreservesPixelsOutsideIt) {
     const sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(64, 40));
     ASSERT_NE(surface, nullptr);

@@ -1328,9 +1328,9 @@ constexpr facebook::react::Float kGlyphReachInFontSizes = 3;
  *
  * Glyphs draw outside the measured frame (see *Vertical metrics (#110)* in docs/cpp-toolchain.md) and only
  * SkParagraph knows by how much, so this counts instead: every byte is at most one font size wide, and greedy
- * wrapping leaves at most half of a line empty. A short frame is overhung by those lines and by nothing else.
- * Combining marks stacked higher than `kGlyphReachInFontSizes` can still exceed it, and so can the lines a short
- * frame has no room for when they mix font sizes under one small `lineHeight`.
+ * wrapping leaves at most half of a line empty. A short frame is overhung by those lines and by nothing else. A line
+ * is up to one font size taller than its `lineHeight`, because each font in it is centered on its own ascent and
+ * descent. Combining marks stacked higher than `kGlyphReachInFontSizes` can still exceed it.
  */
 facebook::react::Rect textExtent(const facebook::react::Rect& frame, const SceneTextContent& text) {
     using facebook::react::Float;
@@ -1350,8 +1350,8 @@ facebook::react::Rect textExtent(const facebook::react::Rect& frame, const Scene
 
         // The NaN React Native spells "unset" with fails every comparison, and `fmax` answers with the other operand.
         fontSize = std::max(fontSize, size);
-        lineHeight =
-            std::max(lineHeight, attributes.lineHeight > 0 ? attributes.lineHeight : size * kGlyphReachInFontSizes);
+        lineHeight = std::max(lineHeight,
+                              attributes.lineHeight > 0 ? attributes.lineHeight : size * (kGlyphReachInFontSizes - 1));
         advance += static_cast<Float>(fragment.string.size()) * (size + std::fmax(attributes.letterSpacing, 0.0F));
         shadowReach = std::max(shadowReach, std::max(std::abs(shadowOffset.width), std::abs(shadowOffset.height)) +
                                                 (std::fmax(attributes.textShadowRadius, 0.0F) * 3));
@@ -1372,9 +1372,10 @@ facebook::react::Rect textExtent(const facebook::react::Rect& frame, const Scene
     const Float reach = (fontSize * kGlyphReachInFontSizes) + shadowReach;
     const Float sideReach = std::max(advance - frame.size.width, 0.0F) + reach;
 
-    return facebook::react::Rect{.origin = {.x = frame.origin.x - sideReach, .y = frame.origin.y - reach},
-                                 .size = {.width = frame.size.width + (2 * sideReach),
-                                          .height = std::max(frame.size.height, lines * lineHeight) + (2 * reach)}};
+    return facebook::react::Rect{
+        .origin = {.x = frame.origin.x - sideReach, .y = frame.origin.y - reach},
+        .size = {.width = frame.size.width + (2 * sideReach),
+                 .height = std::max(frame.size.height, lines * (lineHeight + fontSize)) + (2 * reach)}};
 }
 
 // A matrix whose determinant is below this maps every point onto a line or onto a point, so the rectangle it

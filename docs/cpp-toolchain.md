@@ -3459,8 +3459,8 @@ draws outside its frame (`textExtent`). A node that clips its children contribut
 
 Three walks skip a child whose rectangle misses the clips it inherits, or the point being pressed: the damage walk,
 `findNodeAtPoint`, and the snapshot `takeFrame` hands the window. `snapshotScene` stays complete, for automation, for
-the goldens and as the reference the skipping is tested against: every golden paints both and fails if one pixel
-differs.
+the goldens and as the reference the skipping is tested against: every golden of one settled scene paints both and
+fails if one pixel differs.
 
 `damageSubtree` empties the arrays of a node's ancestors, and every write to the scene goes through it, an animated
 transform without a commit included. The node's own array stays, because a scroll offset moves the content origin the

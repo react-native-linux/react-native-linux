@@ -364,7 +364,7 @@ TEST(SceneCullingTest, ALineHeightBoundsHowFarALongMessageIsTrustedToReach) {
     };
 
     // The viewport shows message 20 alone; the others are above it, kept for the 71 lines each could have.
-    EXPECT_EQ(paintedMessages(20), 5);
+    EXPECT_EQ(paintedMessages(20), 8);
     EXPECT_EQ(paintedMessages(std::numeric_limits<float>::quiet_NaN()), 9);
 }
 
