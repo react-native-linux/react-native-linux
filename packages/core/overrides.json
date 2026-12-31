@@ -82,6 +82,13 @@
     },
     {
       "type": "derived",
+      "file": "src-linux/Libraries/Components/ScrollView/processDecelerationRate.linux.ts",
+      "baseFile": "packages/react-native/Libraries/Components/ScrollView/processDecelerationRate.js",
+      "baseHash": "2a682f9ef61fe0a9f8cafd06ed8d3286fed1fc7e",
+      "issue": 1012
+    },
+    {
+      "type": "derived",
       "file": "src-linux/Libraries/Alert/Alert.linux.ts",
       "baseFile": "packages/react-native/Libraries/Alert/Alert.js",
       "baseHash": "73f3f9cf2f520ededeb47f19d64546535a494ca3",

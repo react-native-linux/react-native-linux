@@ -1,0 +1,20 @@
+{
+  "name": "scroll-deceleration-names",
+  "bundle": "scroll-deceleration-names.tsx",
+  "ready": "scroll-deceleration-names: committed",
+  "frames": 900,
+  "steps": [
+    "sleep 500",
+    "move 200 200",
+    "sleep 100",
+    "wheel down 1",
+    "await scroll-deceleration-names: fast",
+    "move 1000 200",
+    "sleep 100",
+    "wheel down 1",
+    "await scroll-deceleration-names: normal",
+    "sleep 200"
+  ],
+  "expect": ["scroll-deceleration-names: fast short", "scroll-deceleration-names: normal long"],
+  "reject": ["scroll-deceleration-names: fast long", "scroll-deceleration-names: normal short"]
+}

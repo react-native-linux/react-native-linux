@@ -49,6 +49,10 @@ describe("resolveLinuxOverlayForResolvedFile", () => {
       "Components/AccessibilityInfo/NativeAccessibilityManager.js",
       /src-linux[/\\]Libraries[/\\]Components[/\\]AccessibilityInfo[/\\]NativeAccessibilityManager\.linux\.ts$/u,
     ],
+    [
+      "Components/ScrollView/processDecelerationRate.js",
+      /src-linux[/\\]Libraries[/\\]Components[/\\]ScrollView[/\\]processDecelerationRate\.linux\.ts$/u,
+    ],
     ["Alert/Alert.js", /src-linux[/\\]Libraries[/\\]Alert[/\\]Alert\.linux\.ts$/u],
     ["Alert/RCTAlertManager.js", /src-linux[/\\]Libraries[/\\]Alert[/\\]RCTAlertManager\.linux\.ts$/u],
     ["ReactNative/AppContainer.js", /src-linux[/\\]Libraries[/\\]ReactNative[/\\]AppContainer\.linux\.tsx$/u],
