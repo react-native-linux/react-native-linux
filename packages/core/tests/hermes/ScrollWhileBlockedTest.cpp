@@ -125,6 +125,69 @@ TEST_F(ScrollWhileBlockedTest, TheContentTheIndicatorAndANativeDrivenViewUseOneO
     EXPECT_FALSE(reactHost_.hasReportedFatalError());
 }
 
+// #711: nothing commits and nothing signals here, so only `hasPendingWork` keeps the frame loop from falling asleep,
+// also in the tail of a glide, where the content stands on one device pixel for many frames.
+TEST_F(ScrollWhileBlockedTest, AScrollKeepsTheFrameLoopAwakeUntilItEnds) {
+    constexpr facebook::react::Tag kContentTag = 2;
+    constexpr int kFrameLimit = 1000;
+
+    load(std::make_unique<facebook::react::JSBigStdString>(R"JAVASCRIPT(
+const fabric = globalThis.nativeFabricUIManager;
+globalThis.handles = [
+  ['View', { height: 3000, backgroundColor: 0xff3366cc | 0 }],
+  ['ScrollView', { width: 300, height: 200 }],
+].map(([componentName, props], index) => {
+  const handle = { stateNode: {} };
+  handle.stateNode.node = fabric.createNode(2 + index, componentName, 1, props, handle);
+  return handle;
+});
+const [content, scrollView] = globalThis.handles.map(({ stateNode }) => stateNode.node);
+fabric.appendChild(scrollView, content);
+const root = fabric.createChildSet();
+fabric.appendChildToSet(root, scrollView);
+fabric.completeRoot(1, root);
+)JAVASCRIPT"));
+
+    BlockedJavaScript block(reactHost_);
+    int framesWithoutAPicture = 0;
+    const auto scrollUntilIdle = [&](const std::vector<InputEvent>& events) {
+        const float start = painted(kContentTag).frame.origin.y;
+
+        frame(events);
+
+        for (int count = 0; count < kFrameLimit; count++) {
+            fabricHost_->takeFrame();
+
+            if (!fabricHost_->hasPendingWork()) {
+                break;
+            }
+
+            const float before = painted(kContentTag).frame.origin.y;
+
+            frame();
+            framesWithoutAPicture += painted(kContentTag).frame.origin.y == before ? 1 : 0;
+        }
+
+        EXPECT_FALSE(fabricHost_->hasPendingWork());
+
+        return start - painted(kContentTag).frame.origin.y;
+    };
+
+    InputEvent notch = drag(1);
+    notch.kind = InputEventKind::PointerScrollDiscrete;
+
+    EXPECT_FLOAT_EQ(scrollUntilIdle({notch}), 40.0F);
+
+    framesWithoutAPicture = 0;
+
+    EXPECT_GT(scrollUntilIdle({drag(3), InputEvent{.kind = InputEventKind::PointerScrollStop}}), 100.0F);
+    EXPECT_GT(framesWithoutAPicture, 10);
+
+    block.release();
+    settle();
+    EXPECT_FALSE(reactHost_.hasReportedFatalError());
+}
+
 #ifdef RNL_ENABLE_IMAGES
 class CursorRectangleSink final : public TextInputFocusSink {
 public:
