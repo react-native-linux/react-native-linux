@@ -6736,6 +6736,9 @@ text of an earlier key cannot bring it back, and a value or a style from React i
 shows the old text for this one frame. The state update itself stays asynchronous. Committing it on the frame
 thread was measured and rejected, because it competes with JavaScript's commits.
 
+While an edit is unanswered, the published text has the field's own style, so nested `<Text>` spans lose their colour
+until React answers; #694 fixes it.
+
 The rule, and both halves of it are load-bearing:
 
 **A value from React is adopted only when `reactTreeAttributedString` changed *and* the `mostRecentEventCount` it
@@ -6791,7 +6794,7 @@ implementation to keep in sync.
 The editor keeps the unmasked buffer. `EditorModel::displayText` replaces each grapheme cluster with U+2022.
 `displayOffsetForByte` and `byteForDisplayOffset` translate offsets. The controller publishes the masked string
 in `TextInputState`. Before that asynchronous update arrives, retained-scene masking protects drawn text and both
-automation tree dumps. When a mounted field turns secure, the retained node still holds the plain text it was
+automation tree dumps. When a mounted field turns secure, the scene's editor state still holds the plain text it was
 published with until the next frame's `publish`; it is masked wherever it is read. Upstream Yoga measurement during
 that interval is tracked separately in #877.
 

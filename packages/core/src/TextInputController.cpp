@@ -674,9 +674,10 @@ void TextInputController::publish(TextInputField& field) {
 }
 
 /**
- * Publishes the platform's buffer into the shadow tree, which is what makes Yoga remeasure the field and the
- * scene repaint it. The transforming form of `updateState` is used for the reason `ScrollController` uses it: a
- * commit may land between reading the state and applying this update, and only two of its fields are ours.
+ * Publishes the platform's buffer into the shadow tree, which is what makes Yoga remeasure the field. The scene
+ * draws this state only until the first `publish`. The transforming form of `updateState` is used for the reason
+ * `ScrollController` uses it: a commit may land between reading the state and applying this update, and only two
+ * of its fields are ours.
  *
  * `reactTreeAttributedString` is deliberately not one of them. It is React's description of the value, and
  * upstream's `updateStateIfNeeded` compares against it to decide whether the tree changed — overwriting it here
