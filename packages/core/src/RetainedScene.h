@@ -158,13 +158,20 @@ struct SceneEditorState {
     float scrollOffsetX{0.0F};
     float scrollOffsetY{0.0F};
     bool isCaretVisible{false};
+
+    /**
+     * The string those indices point into: what the field displays, already masked for a `secureTextEntry` one. It
+     * travels with them so that one update carries one revision of the `EditorModel`, and it replaces the text of
+     * `TextInputState`, whose commit reaches the scene later (#1006). Null until the field was published once.
+     */
+    std::shared_ptr<const facebook::react::AttributedString> text;
 };
 
 /**
  * Everything a `<TextInput>` draws that its text does not: the caret, the selection highlight, the composing
  * run's underline, and whether the string in `SceneTextContent` is the value or the placeholder.
  *
- * The value itself is not here. It travels as ordinary text, in `SceneTextContent`, because a field's text is
+ * The value is drawn from elsewhere. It travels as ordinary text, in `SceneTextContent`, because a field's text is
  * laid out and painted by exactly the same code a `<Text>` is — and because it is the **masked** string when
  * `secureTextEntry` is set, so the buffer never reaches a paragraph at all. See *TextInput* in
  * docs/cpp-toolchain.md.
@@ -175,6 +182,9 @@ struct SceneEditorContent {
     uint32_t selectionColorArgb{};
     bool isPlaceholder{false};
     bool isMultiline{false};
+    bool isSecure{false};
+    /** What an empty value draws instead. Only the retained node has it. */
+    std::shared_ptr<const facebook::react::AttributedString> placeholder;
 };
 
 /**
@@ -811,8 +821,8 @@ public:
                   std::vector<facebook::react::Tag> focusedTextTags = {});
 
     /**
-     * Publishes where a `<TextInput>`'s caret, selection and composing run are, and damages that field when any
-     * of it moved. An unchanged state damages nothing, which is what keeps a caret that is not blinking and a
+     * Replaces the text, caret, selection and composing run of a `<TextInput>`, and damages the field when any
+     * of them changed. An unchanged state damages nothing, which is what keeps a caret that is not blinking and a
      * field nobody is typing in from repainting every frame. Returns whether it damaged the field.
      */
     bool setEditorState(facebook::react::Tag tag, const SceneEditorState& editorState);

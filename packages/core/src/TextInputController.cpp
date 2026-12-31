@@ -576,8 +576,9 @@ void TextInputController::publish(TextInputField& field) {
     const std::string displayed = field.editor.displayText();
     const facebook::react::TextInputState& stateData = field.shadowNode->getStateData();
     const int eventCount = field.editor.mostRecentEventCount();
-    const bool isStateCurrent = stateData.attributedStringBox.getValue().getString() == displayed &&
-                                stateData.mostRecentEventCount == eventCount;
+    const facebook::react::AttributedString& stateText = stateData.attributedStringBox.getValue();
+    const bool isStateTextCurrent = stateText.getString() == displayed;
+    const bool isStateCurrent = isStateTextCurrent && stateData.mostRecentEventCount == eventCount;
 
     if (!isStateCurrent && (field.writtenEventCount != eventCount || field.writtenSecure != props.secureTextEntry)) {
         writeState(field);
@@ -601,7 +602,9 @@ void TextInputController::publish(TextInputField& field) {
             utf16LengthOfUtf8(displayed, field.editor.displayOffsetForByte(field.editor.compositionEndByte())),
         .scrollOffsetX = field.scrollOffsetX,
         .scrollOffsetY = field.scrollOffsetY,
-        .isCaretVisible = isFocused && isCaretVisible_};
+        .isCaretVisible = isFocused && isCaretVisible_,
+        .text = std::make_shared<const facebook::react::AttributedString>(
+            isStateTextCurrent ? stateText : makeAttributedString(props, displayed))};
 
 #ifdef RNL_ENABLE_TEXT_GEOMETRY
     const facebook::react::Rect box = contentBox(*field.shadowNode);
@@ -611,8 +614,8 @@ void TextInputController::publish(TextInputField& field) {
                                         .compositionBeginUtf16 = editorState.compositionBeginUtf16,
                                         .compositionEndUtf16 = editorState.compositionEndUtf16,
                                         .isMultiline = props.multiline};
-    const EditorGeometry geometry = measureEditorGeometry(
-        makeAttributedString(props, displayed), props.paragraphAttributes, static_cast<float>(box.size.width), request);
+    const EditorGeometry geometry = measureEditorGeometry(*editorState.text, props.paragraphAttributes,
+                                                          static_cast<float>(box.size.width), request);
 
     field.layoutWidth = geometry.layoutWidth;
     field.contentSize = facebook::react::Size{.width = geometry.contentWidth, .height = geometry.contentHeight};

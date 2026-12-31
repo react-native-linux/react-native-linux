@@ -6703,7 +6703,7 @@ wl_keyboard / zwp_text_input_v3 ─▶ InputQueue ─┐                        
                                   │                    └─▶ TextSegments   ICU graphemes and words
                                   ├──▶ ConcreteState<TextInputState>::updateState   → Yoga → the scene
                                   ├──▶ TextInputEventEmitter    onChange, onSelectionChange, onKeyPress, onSubmitEditing
-                                  ├──▶ LinuxMountingManager::setEditorState        caret, selection, composing run
+                                  ├──▶ LinuxMountingManager::setEditorState        text, caret, selection, composing run
                                   └──▶ TextInputFocusSink       enable, surrounding text, cursor rectangle
                                                        │
                           RetainedScene ◀──────────────┘
@@ -6725,8 +6725,16 @@ string exist and the direction of travel between them:
 | Where | What it is | Who writes it |
 | --- | --- | --- |
 | `EditorModel` | the buffer the user is editing, plus the event count of the last edit | the platform |
-| `TextInputState.attributedStringBox` | what is displayed and measured — the **masked** string for a secure field | the platform, after every edit |
+| `TextInputState.attributedStringBox` | what Yoga measures, and what is displayed until the field was published once — the **masked** string for a secure field | the platform, after every edit |
 | `TextInputState.reactTreeAttributedString` | what React believes the value is, built from `props.text` | upstream's `BaseTextInputShadowNode::updateStateIfNeeded` |
+
+The scene does not wait for the second copy. `publish` hands it the text together with the caret, the selection and
+the composing run, all from one revision of the `EditorModel`, so the frame that answers a key press shows the letter
+even while JavaScript is busy (#1006). From then on the scene draws only what was published: a commit that carries the
+text of an earlier key cannot bring it back, and a value or a style from React is drawn once the next frame's
+`publish` has taken it over, focused or not. A commit that mounts between that `publish` and the paint therefore
+shows the old text for this one frame. The state update itself stays asynchronous. Committing it on the frame
+thread was measured and rejected, because it competes with JavaScript's commits.
 
 The rule, and both halves of it are load-bearing:
 
@@ -6783,7 +6791,9 @@ implementation to keep in sync.
 The editor keeps the unmasked buffer. `EditorModel::displayText` replaces each grapheme cluster with U+2022.
 `displayOffsetForByte` and `byteForDisplayOffset` translate offsets. The controller publishes the masked string
 in `TextInputState`. Before that asynchronous update arrives, retained-scene masking protects drawn text and both
-automation tree dumps. Upstream Yoga measurement during that interval is tracked separately in #877.
+automation tree dumps. When a mounted field turns secure, the retained node still holds the plain text it was
+published with until the next frame's `publish`; it is masked wherever it is read. Upstream Yoga measurement during
+that interval is tracked separately in #877.
 
 Every mounted field gets a buffer. On each commit `InputDispatcher` compares the tree with the last one it processed,
 skips the subtrees they share, and hands every new or changed `TextInput` node to the controller, so a field that is
@@ -6941,8 +6951,8 @@ Two consequences fall out of building it this way rather than being asserted sep
   first glyph, under `textAlign: 'left'`, `'center'` and `'right'` alike, which is what fixes react/core#41105 and
   #38528 (caret misplaced against an empty value, and wrong under `textAlign="center"`) as a consequence of the
   representation rather than as a special case for either bug.
-- **The placeholder is a hint, not a name.** `isPlaceholder` is `value.isEmpty()`, recomputed on every commit from
-  the current `TextInputState`, so the placeholder disappears the instant the buffer holds one grapheme and
+- **The placeholder is a hint, not a name.** `isPlaceholder` is `value.isEmpty()`, recomputed whenever the
+  field is published, so the placeholder disappears the instant the buffer holds one grapheme and
   returns the instant the last one is deleted — nothing remembers having shown it before. `RetainedSceneTextInputTest`
   in `SceneTest.cpp` — inside the 100% gate `RetainedScene.cpp` is scoped to — proves the font/weight/letter-spacing/
   alignment match, the caret-indexes-the-first-glyph claim, the appear/disappear transition, and that a multiline
