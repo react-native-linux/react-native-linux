@@ -160,8 +160,8 @@ deepestScrollView(const facebook::react::ShadowNode& hitNode, const facebook::re
 
 /**
  * Re-aims a glide at the snap point it is going to settle on, by replacing its velocity with the one whose curve
- * covers exactly the distance to that point — the inversion a wheel notch already uses, so snapping introduces no
- * second motion model and keeps the ordinary momentum bracket.
+ * covers exactly the distance to that point, so snapping introduces no second motion model and keeps the ordinary
+ * momentum bracket.
  *
  * It runs every frame rather than once at the release because that is a fixed point rather than a repetition: the
  * analytic landing point of a decelerating velocity does not change as the curve is walked, so every later frame
@@ -185,12 +185,31 @@ ScrollAxisState aimAtSnapPoint(const ScrollAxisState& axis, bool isSettlingFromR
 }
 
 /**
+ * One frame of the wheel. A notch moves the target of the ease that is running, or starts one from where the axis is
+ * and at the speed it has, a fling's included. Snapping waits for the ease to end, so notches add up past the middle
+ * of a page, and starts in that same frame, so both are one momentum bracket.
+ */
+void advanceWheelEase(ScrollTargetAxis& axis, double frameMilliseconds, double decelerationRate,
+                      const ScrollAxisBounds& bounds, const ScrollSnapConfiguration& snapping) {
+    if (axis.pendingNotches != 0.0) {
+        const double from = axis.wheelEase.has_value() ? axis.wheelEase->target : axis.state.offset;
+
+        axis.wheelEase = WheelEase{.target = from + axis.pendingNotches * kWheelNotchDistance};
+    }
+
+    axis.state = easeAxis(axis.state, axis.wheelEase.value(), frameMilliseconds, bounds);
+
+    if (axis.wheelEase->remainingMilliseconds == 0.0) {
+        axis.wheelEase.reset();
+        axis.state = aimAtSnapPoint(axis.state, true, decelerationRate, bounds, snapping);
+    }
+}
+
+/**
  * Advances one axis by one frame and clears what it consumed.
  *
  * A finger on a touchpad moves the content one-to-one and leaves the velocity that delta implies behind it, which
- * is what a fling starts from. Everything else decelerates, with any wheel notches folded in first as the velocity
- * whose curve covers exactly their distance — so turning the wheel again mid-glide accelerates, for the same
- * reason two flicks in a row do.
+ * is what a fling starts from. The wheel eases to its target, and everything else decelerates.
  */
 void advanceAxis(ScrollTargetAxis& axis, bool isFingerDown, bool isSettlingFromRelease, double frameMilliseconds,
                  double decelerationRate, const ScrollAxisBounds& bounds, const ScrollSnapConfiguration& snapping) {
@@ -205,15 +224,13 @@ void advanceAxis(ScrollTargetAxis& axis, bool isFingerDown, bool isSettlingFromR
     }
 
     if (isFingerDown) {
+        axis.wheelEase.reset();
         axis.state = dragAxis(axis.state, axis.pendingDrag, frameMilliseconds, bounds);
+    } else if (axis.wheelEase.has_value() || axis.pendingNotches != 0.0) {
+        advanceWheelEase(axis, frameMilliseconds, decelerationRate, bounds, snapping);
     } else {
-        const ScrollAxisState impulsed{
-            .offset = axis.state.offset,
-            .velocity =
-                axis.state.velocity + velocityForTravel(axis.pendingNotches * kWheelNotchDistance, decelerationRate)};
-
         const ScrollAxisState aimed =
-            aimAtSnapPoint(impulsed, isSettlingFromRelease, decelerationRate, bounds, snapping);
+            aimAtSnapPoint(axis.state, isSettlingFromRelease, decelerationRate, bounds, snapping);
 
         axis.state = decelerateAxis(aimed, frameMilliseconds, decelerationRate, bounds);
     }
@@ -231,7 +248,17 @@ void advanceAxis(ScrollTargetAxis& axis, bool isFingerDown, bool isSettlingFromR
  * previous one. What changed with #292 is only who decided the number — the mount did, and the scene it produced
  * already carries it, so there is no frame between the two that could paint a displaced one.
  */
-void adoptMaintainedOffset(ScrollTargetAxis& axis) { axis.state.offset += std::exchange(axis.pendingCorrection, 0.0); }
+void adoptMaintainedOffset(ScrollTargetAxis& axis) {
+    const double correction = std::exchange(axis.pendingCorrection, 0.0);
+
+    axis.state.offset += correction;
+
+    if (axis.wheelEase.has_value()) {
+        axis.wheelEase->target += correction;
+    }
+}
+
+bool isAxisMoving(const ScrollTargetAxis& axis) { return axis.state.velocity != 0.0 || axis.wheelEase.has_value(); }
 
 double finiteOrZero(double value) { return std::isfinite(value) ? value : 0.0; }
 
@@ -264,6 +291,11 @@ void applyDestination(ScrollTargetAxis& axis, const ScrollDestination& destinati
     // Of two commands in one frame the last one wins, also when the content is already where it asks for.
     axis.pendingOffset.reset();
     axis.pendingVelocity.reset();
+
+    if (axis.wheelEase.has_value()) {
+        axis.wheelEase.reset();
+        axis.state.velocity = 0.0;
+    }
 
     if (!destination.hasWork) {
         return;
@@ -557,7 +589,7 @@ bool ScrollController::advanceTarget(ScrollTarget& target, const facebook::react
     }
 
     target.isMomentumRunning =
-        !target.isFingerDown && (target.horizontal.state.velocity != 0.0 || target.vertical.state.velocity != 0.0);
+        !target.isFingerDown && (isAxisMoving(target.horizontal) || isAxisMoving(target.vertical));
 
     const facebook::react::Point contentOffset = toPoint(target.horizontal.state.offset, target.vertical.state.offset);
     const bool hasMoved = contentOffset != previousOffset;

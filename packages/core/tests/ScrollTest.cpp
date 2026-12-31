@@ -6,9 +6,12 @@
 #include "TextInputComponent.h"
 
 #include <LinuxMountingManager.h>
+#include <algorithm>
 #include <cstddef>
 #include <gtest/gtest.h>
 #include <limits>
+#include <numeric>
+#include <utility>
 #include <vector>
 
 #include <react/renderer/components/scrollview/ScrollViewComponentDescriptor.h>
@@ -2018,32 +2021,259 @@ TEST(ScrollQueueTest, FractionalNotchesFromValue120SumLikeWholeOnes) {
 
 #pragma mark - the wheel-versus-touchpad contract (#48)
 
-/**
- * #48: a wheel notch arriving mid-kinetic-gesture accelerates the glide instead of fighting it. The observable
- * is the glide length in 100 ms frames against a control running the identical gesture without the notch - a
- * dropped notch quantizes to the same frame count, so the difference is the assertion.
- */
-TEST_F(ScrollControllerTest, AWheelNotchMidKineticGestureAcceleratesTheGlide) {
-    const auto framesToSettle = [this](bool withNotch) {
-        ScrollController controller = makeControllerOnTallList();
+/** #1031: a wheel notch eases 40 points to its own target in 200 ms, whatever the fling's deceleration rate is. */
+class ScrollWheelTest : public ScrollControllerTest {
+protected:
+    static constexpr int kEaseFrames = 24;
 
-        controller.dispatch({drag(3)});
-        controller.dispatch({scrollStop()});
+    double offset() const { return mountingManager_->scrollOffset(20).value().y; }
 
-        controller.advance(kFrameMilliseconds60Hz);
+    /** The offset after each of `frames` frames at 120 Hz. */
+    std::vector<double> advanceFrames(ScrollController& controller, int frames) {
+        std::vector<double> offsets;
 
-        EXPECT_TRUE(controller.isScrollActive());
-
-        // The notch while gliding: same one-frame cadence, and the glide keeps running rather than stopping.
-        if (withNotch) {
-            controller.dispatch({wheel(3)});
-            controller.advance(kFrameMilliseconds60Hz);
+        for (int frame = 0; frame < frames; frame++) {
+            controller.advance(kFrameMilliseconds120Hz);
+            offsets.push_back(offset());
         }
 
-        return settleByDriving(controller);
+        return offsets;
+    }
+
+    void turnAndAdvance(ScrollController& controller, double notches, int frames) {
+        controller.dispatch({wheel(notches)});
+        advanceFrames(controller, frames);
+    }
+
+    /** The slowest and the fastest frame, in points. */
+    static std::pair<double, double> stepRange(const std::vector<double>& offsets) {
+        std::vector<double> steps(offsets.size());
+
+        std::adjacent_difference(offsets.begin(), offsets.end(), steps.begin());
+
+        const auto [slowest, fastest] = std::minmax_element(steps.begin() + 1, steps.end());
+
+        return {*slowest, *fastest};
+    }
+};
+
+TEST_F(ScrollWheelTest, ANotchTravelsFortyPointsInTwoHundredMillisecondsAtAnyDecelerationRate) {
+    for (const double rate : {kDecelerationRateNormal, kDecelerationRateFast}) {
+        commitScrollView(folly::dynamic::object("decelerationRate", rate), 20000);
+        ScrollController controller = makeController();
+
+        controller.dispatch({wheel(1)});
+
+        const std::vector<double> offsets = advanceFrames(controller, kEaseFrames - 1);
+
+        EXPECT_NEAR(offsets[11], kWheelNotchDistance / 2, 0.01);
+        EXPECT_GE(stepRange(offsets).first, 0);
+        EXPECT_LT(offsets.back(), kWheelNotchDistance);
+        EXPECT_TRUE(controller.isScrollActive());
+
+        advanceFrames(controller, 1);
+
+        EXPECT_FLOAT_EQ(offset(), kWheelNotchDistance);
+        EXPECT_FALSE(controller.isScrollActive());
+    }
+}
+
+TEST_F(ScrollWheelTest, NotchesInQuickSuccessionAddUpWithoutSlowingDown) {
+    ScrollController controller = makeControllerOnTallList();
+    std::vector<double> offsets;
+
+    for (int notch = 0; notch < 10; notch++) {
+        controller.dispatch({wheel(1)});
+
+        const std::vector<double> frames = advanceFrames(controller, 6);
+
+        offsets.insert(offsets.end(), frames.begin(), frames.end());
+    }
+
+    // 40 points every 6 frames, once the wheel is up to speed.
+    const auto [slowest, fastest] = stepRange(std::vector<double>(offsets.begin() + kEaseFrames, offsets.end()));
+
+    EXPECT_GT(slowest, 40.0 / 6 * 0.85);
+    EXPECT_LT(fastest, 40.0 / 6 * 1.15);
+    EXPECT_GE(stepRange(advanceFrames(controller, kEaseFrames - 6)).first, 0);
+    EXPECT_FLOAT_EQ(offset(), 10 * kWheelNotchDistance);
+    EXPECT_FALSE(controller.isScrollActive());
+}
+
+TEST_F(ScrollWheelTest, EighthsOfANotchAddUpToANotchWithoutStalling) {
+    ScrollController controller = makeControllerOnTallList();
+    std::vector<double> offsets;
+
+    for (int part = 0; part < 8; part++) {
+        controller.dispatch({wheel(0.125)});
+        offsets.push_back(advanceFrames(controller, 1).front());
+    }
+
+    const std::vector<double> rest = advanceFrames(controller, kEaseFrames - 2);
+
+    offsets.insert(offsets.end(), rest.begin(), rest.end());
+
+    EXPECT_GT(stepRange(offsets).first, 0);
+
+    advanceFrames(controller, 1);
+
+    EXPECT_FLOAT_EQ(offset(), kWheelNotchDistance);
+    EXPECT_FALSE(controller.isScrollActive());
+}
+
+TEST_F(ScrollWheelTest, ANotchBackEndsWhereTheFirstOneBegan) {
+    ScrollController controller = makeControllerOnTallList();
+
+    turnAndAdvance(controller, 3, 60);
+    turnAndAdvance(controller, 1, 12);
+    turnAndAdvance(controller, -1, 1);
+
+    EXPECT_GT(offset(), 3 * kWheelNotchDistance + 20);
+
+    advanceFrames(controller, kEaseFrames);
+
+    EXPECT_FLOAT_EQ(offset(), 3 * kWheelNotchDistance);
+    EXPECT_FALSE(controller.isScrollActive());
+}
+
+TEST_F(ScrollWheelTest, AFingerTakesOverFromTheEase) {
+    ScrollController controller = makeControllerOnTallList();
+
+    turnAndAdvance(controller, 3, 12);
+
+    const double before = offset();
+
+    controller.dispatch({drag(5)});
+    advanceFrames(controller, 1);
+
+    EXPECT_FLOAT_EQ(offset(), before + 5);
+
+    // The finger rests before it lifts, so nothing glides on.
+    advanceFrames(controller, 1);
+    controller.dispatch({scrollStop()});
+    advanceFrames(controller, kEaseFrames);
+
+    EXPECT_FLOAT_EQ(offset(), before + 5);
+}
+
+TEST_F(ScrollWheelTest, AScrollToReplacesTheEase) {
+    ScrollController controller = makeControllerOnTallList();
+    const auto scrollTo = [&controller](double target, bool isAnimated) {
+        controller.dispatchCommands(
+            {{.tag = 20, .name = "scrollTo", .args = folly::dynamic::array(0, target, isAnimated)}});
     };
 
-    EXPECT_GT(framesToSettle(true), framesToSettle(false));
+    turnAndAdvance(controller, 3, 12);
+    scrollTo(500, false);
+    advanceFrames(controller, kEaseFrames);
+
+    EXPECT_FLOAT_EQ(offset(), 500);
+
+    turnAndAdvance(controller, 3, 12);
+    scrollTo(100, true);
+    settleByDriving(controller);
+
+    EXPECT_NEAR(offset(), 100, 0.01);
+
+    // Also when the content is just passing the place it asks for.
+    turnAndAdvance(controller, 3, 12);
+
+    const double passing = offset();
+
+    scrollTo(passing, false);
+    advanceFrames(controller, kEaseFrames);
+
+    EXPECT_FLOAT_EQ(offset(), passing);
+}
+
+TEST_F(ScrollWheelTest, ANotchDuringAFlingEndsItFortyPointsOn) {
+    ScrollController controller = makeControllerOnTallList();
+
+    controller.dispatch({drag(50), scrollStop()});
+    advanceFrames(controller, 2);
+
+    const double before = offset();
+
+    controller.dispatch({wheel(1)});
+
+    EXPECT_GE(stepRange(advanceFrames(controller, kEaseFrames)).first, 0);
+    EXPECT_FLOAT_EQ(offset(), before + kWheelNotchDistance);
+    EXPECT_FALSE(controller.isScrollActive());
+}
+
+TEST_F(ScrollWheelTest, ANotchAgainstAFlingAtTheStartStaysInsideTheContent) {
+    ScrollController controller = makeControllerOnTallList();
+
+    turnAndAdvance(controller, 2, kEaseFrames);
+    controller.dispatch({drag(-70), scrollStop()});
+    advanceFrames(controller, 1);
+    controller.dispatch({wheel(1)});
+
+    const std::vector<double> offsets = advanceFrames(controller, kEaseFrames);
+
+    EXPECT_EQ(*std::min_element(offsets.begin(), offsets.end()), 0);
+    EXPECT_FLOAT_EQ(offset(), 10 + kWheelNotchDistance);
+}
+
+TEST_F(ScrollWheelTest, NotchesPastTheEndDoNotDelayTheWayBack) {
+    ScrollController controller = makeControllerAtTheEndOfTenRows();
+
+    turnAndAdvance(controller, 5, 1);
+
+    EXPECT_EQ(offset(), 900);
+    EXPECT_FALSE(controller.isScrollActive());
+
+    turnAndAdvance(controller, -1, kEaseFrames);
+
+    EXPECT_FLOAT_EQ(offset(), 900 - kWheelNotchDistance);
+}
+
+TEST_F(ScrollWheelTest, RowsThatMountDuringTheEaseMoveItsTargetOnce) {
+    const auto offsetAfterAMountDuringTheEase = [this](int removed, int prepended, int appended, double notches) {
+        ScrollController controller = makeControllerAtTheEndOfTenRows();
+
+        turnAndAdvance(controller, notches, 6);
+        commitTenRowsChanged(removed, prepended, appended);
+        advanceFrames(controller, 1);
+        react_native_linux::mountCommitted(*shadowTree_, *mountingManager_);
+
+        // A notch in the frame of the mount reaches as far as the mounted content does.
+        controller.dispatch({wheel(1)});
+        advanceFrames(controller, kEaseFrames);
+
+        return offset();
+    };
+
+    EXPECT_FLOAT_EQ(offsetAfterAMountDuringTheEase(0, 2, 0, -3), 900 + 200 - 80);
+    EXPECT_FLOAT_EQ(offsetAfterAMountDuringTheEase(2, 0, 0, -3), 900 - 200 - 80);
+    EXPECT_FLOAT_EQ(offsetAfterAMountDuringTheEase(0, 0, 2, -0.5), 900 - 20 + 40);
+}
+
+TEST_F(ScrollWheelTest, NotchesAddUpPastTheMiddleOfAPageAndThenSnapInOneMovement) {
+    commitScrollView(folly::dynamic::object("pagingEnabled", true), 1000);
+    ScrollController controller = makeController();
+
+    turnAndAdvance(controller, 1, 12);
+    controller.dispatch({wheel(1)});
+
+    int frames = 0;
+
+    while (controller.advance(kFrameMilliseconds120Hz) && frames < 1000) {
+        frames++;
+    }
+
+    EXPECT_GT(frames, kEaseFrames);
+    EXPECT_FLOAT_EQ(offset(), 100);
+
+    // One notch does not reach the middle of the next page.
+    controller.dispatch({wheel(1)});
+    advanceFrames(controller, kEaseFrames - 1);
+
+    EXPECT_GT(offset(), 139);
+
+    settleByDriving(controller);
+
+    EXPECT_FLOAT_EQ(offset(), 100);
 }
 
 /**

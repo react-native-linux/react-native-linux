@@ -5009,6 +5009,7 @@ it inside the coverage gate. Everything that can be numerically wrong lives ther
 | `kDecelerationRateNormal` | `0.998` | `UIScrollViewDecelerationRateNormal`. `processDecelerationRate.linux.ts` resolves `"normal"` to it, and `"fast"` to `0.99`, because upstream names no rate for Linux (#1012); `BaseScrollViewProps::decelerationRate` carries it unchanged, so the prop is read rather than remapped. |
 | `kDecelerationRateFast` | `0.99` | `UIScrollViewDecelerationRateFast`, the same way. |
 | `kWheelNotchDistance` | `40.0` points | Ours. A notch has no distance on iOS because iOS has no wheel. |
+| `kWheelEaseMilliseconds` | `200.0` ms | Chromium's `kInverseDelta` duration, which its wheel uses, for up to 120 pixels. |
 | `kMinimumMomentumTravel` | `0.5` points | Ours. When less than half a point of travel is left, the glide ends. |
 
 **The rate is per millisecond, not per frame.** Momentum at `v` points per millisecond is at `v * rate^t` after `t`
@@ -5022,10 +5023,8 @@ than a rectangle of it. Two things follow, and both are asserted in `ScrollTest.
 
 Three consequences of that shape are worth stating because they are why it is this short:
 
-- **A wheel notch is a velocity, not a jump.** `velocityForTravel(distance, rate)` is the inverse of the momentum
-  integral, so a notch injects the velocity whose curve covers exactly 40 points. A wheel and a touchpad fling
-  therefore share one curve, turning the wheel again mid-glide accelerates for the same reason a second flick
-  does, and *n* notches travel exactly *n* × 40 points because the curve is linear in the velocity.
+- **`velocityForTravel(distance, rate)` is the inverse of the momentum integral.** It aims a glide at a snap point
+  or at the destination of an animated `scrollTo`.
 - **The stop threshold costs frames, not distance.** When under half a point of travel remains, the remainder is
   applied in that same step and the velocity is zeroed, so a fling always covers the full analytic distance of its
   velocity. That is what makes a scrolled golden reproducible: the settled offset is `notches × 40` and not
@@ -5034,7 +5033,23 @@ Three consequences of that shape are worth stating because they are why it is th
   ("stop the moment the finger lifts") and `1` ("never stop"), and both divide by `ln(rate)`. They resolve to
   `0.5` and `0.9999` per millisecond, which are the two ends of the range where the integral is finite.
 
-A touchpad is the other input and does not go through that curve while the fingers are down: `wl_pointer.axis`
+**A wheel notch does not go through that curve** (#1031): at `0.998` its 40 points took 2.2 seconds. It eases to a
+target instead, in 200 ms whatever `decelerationRate` says, on the cubic from the current offset and velocity to the
+target at rest. That is Chromium's behaviour; GTK 4 jumps.
+
+- Another notch moves the target by 40 points, keeps the velocity and takes 200 ms again, so *n* notches travel
+  *n* × 40 points and one down and one up end where they began. The ease is shorter when the content already moves
+  too fast to stop at the target without overshooting it.
+- A finger takes over at once, a `scrollTo` replaces the ease, and a notch ends a fling 40 points further on. A
+  `maintainVisibleContentPosition` correction moves the target with the content, and every frame clamps it to the
+  content that is mounted.
+- Snapping waits for the ease to end, so notches add up past the middle of a page. It starts in that same frame, so
+  the ease and the snap are one momentum bracket.
+
+`packages/core/e2e/scroll-wheel-notch.json` is the proof: one notch, three in quick succession and one back on a list
+at the `normal` rate each rest where they should and in under a second.
+
+A touchpad does not go through the momentum curve either while the fingers are down: `wl_pointer.axis`
 deltas move the content one-to-one, and the velocity they imply over their frame is tracked so that the
 `axis_stop` that follows starts the fling from it. A frame in which the fingers were still therefore flings
 nothing, which is correct, and it relies on libinput sending `axis_stop` in the same display frame as the last
@@ -5084,8 +5099,8 @@ the coverage gate:
   [core#41034](https://github.com/facebook/react-native/issues/41034) is a fast scroll to the top reporting
   negative offsets to JavaScript. A target that clamps onto the current offset is therefore also no work.
 - **An animated scroll reuses the deceleration curve** rather than introducing a second motion model: the velocity
-  whose curve travels exactly the remaining distance is what `velocityForTravel` already answers for a wheel
-  notch, so an animated `scrollTo` is a flick aimed at a known destination and its bracket is the ordinary
+  whose curve travels exactly the remaining distance is what `velocityForTravel` already answers for a snap
+  point, so an animated `scrollTo` is a flick aimed at a known destination and its bracket is the ordinary
   momentum bracket.
 - **A command takes the gesture's place.** Accepting one clears the finger and the release recorded for that
   ScrollView along with the settle frame the release would arm, because a `scrollTo` states where the content
@@ -5161,8 +5176,7 @@ two rows for it: a 149.5-point viewport, and a 411-physical-pixel viewport at sc
 is not a value any rounding of the viewport reproduces.
 
 `ScrollController` wires it in at one place. A glide is **re-aimed** at its settle target by replacing its velocity
-with `velocityForTravel(target − offset)` — the inversion a wheel notch already uses, so snapping introduces no
-second motion model, keeps the ordinary momentum bracket, and ends exactly on the snap point because
+with `velocityForTravel(target − offset)`, so snapping introduces no second motion model, keeps the ordinary momentum bracket, and ends exactly on the snap point because
 `kMinimumMomentumTravel` folds the last half point into the step that stops. It happens on **every** frame of the
 glide rather than once at the release, and that is a fixed point rather than a repetition: the analytic landing
 point of a decelerating velocity does not change as the curve is walked, so the second frame re-chooses the point
@@ -6956,7 +6970,7 @@ Two smaller decisions fall out of the field being a few lines tall rather than a
 
 - **A notch moves it whole, on the next frame, with no deceleration.** `kWheelNotchDistance` is shared with
   `ScrollView`, so one turn of the wheel covers the same distance over a field and over the page it sits on; what
-  is not shared is the curve, because a fling across five lines overshoots every time.
+  is not shared is the ease: a few lines are too short a way to need one.
 - **Only the vertical axis.** A multiline field wraps rather than scrolling horizontally, so a shift-wheel or a
   touchpad's second axis has nothing to move here and is left to the ancestor.
 

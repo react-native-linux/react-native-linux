@@ -31,6 +31,9 @@ struct ScrollTargetAxis {
     double pendingDrag{0.0};
     double pendingNotches{0.0};
 
+    /** Set while the wheel moves this axis. It replaces the glide: the velocity is then the ease's own. */
+    std::optional<WheelEase> wheelEase;
+
     /**
      * What a `scrollTo` command left for the next frame: an offset to jump to, a velocity to glide with, or
      * neither. It is pending rather than applied because `advanceTarget` reads the offset it is going to compare

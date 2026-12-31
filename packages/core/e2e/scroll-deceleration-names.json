@@ -7,11 +7,11 @@
     "sleep 500",
     "move 200 200",
     "sleep 100",
-    "wheel down 1",
+    "pan 0 30",
     "await scroll-deceleration-names: fast",
     "move 1000 200",
     "sleep 100",
-    "wheel down 1",
+    "pan 0 30",
     "await scroll-deceleration-names: normal",
     "sleep 200"
   ],
