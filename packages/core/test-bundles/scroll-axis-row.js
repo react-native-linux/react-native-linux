@@ -4,16 +4,16 @@
 //
 // Two notches are 80 points of travel, so the row starts at y=40 instead of 120, still at its first cell.
 
-const surfaceId = 1;
 const fabric = globalThis.nativeFabricUIManager;
-const instanceHandles = [];
+const handles = [{}, {}];
 
 const createNode = (componentName, props, children = []) => {
-  const instanceHandle = {};
-  const tag = instanceHandles.push(instanceHandle) + 1;
-  const node = fabric.createNode(tag, componentName, surfaceId, props, instanceHandle);
+  handles.push({});
+  const node = fabric.createNode(handles.length - 1, componentName, 1, props, handles.at(-1));
 
-  children.forEach((child) => fabric.appendChild(node, child));
+  for (const child of children) {
+    fabric.appendChild(node, child);
+  }
 
   return node;
 };
@@ -38,4 +38,4 @@ const page = createNode('ScrollView', { backgroundColor: 0xff1e2430 | 0, flex: 1
 const rootChildren = fabric.createChildSet();
 
 fabric.appendChildToSet(rootChildren, page);
-fabric.completeRoot(surfaceId, rootChildren);
+fabric.completeRoot(1, rootChildren);
