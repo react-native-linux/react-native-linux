@@ -8,6 +8,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";
 
 const REPLY = "first fixture turn complete";
+const FENCE_TITLE = "Code fence";
+const HALF = 0.5;
 /** Long enough for the threads started last to finish their replayed turns. */
 const TIMEOUT_MS = 60_000;
 /** Longer than a layout or a wheel scroll takes to come to rest. */
@@ -58,4 +60,29 @@ const exerciseThreads = async (session: Session): Promise<void> => {
   await openThread(session, "up", [first, firstY]);
 };
 
-export { exerciseThreads };
+/** Starts a thread whose replayed answer holds a `ts` fence, opens it from the head of the list and captures it. */
+const exerciseCodeFence = async (
+  session: Session,
+  baseDirectory: string,
+  runT3: (cliArguments: readonly string[]) => Promise<void>,
+): Promise<void> => {
+  const project = path.join(baseDirectory, "projects", "Alpha");
+  const thread = ["thread", "start", project, "Continue", "--title", FENCE_TITLE, "--base-dir", baseDirectory];
+  await runT3([...thread, "--provider", "devReplay", "--model", "showcase", "--wait"]);
+  session.input.send(["move 150 300", "wheel up 100", `sleep ${String(SETTLE_MS)}`]);
+  const height = await checkWindow(session, "code-fence-row", (elements) => {
+    const row = elements.find(({ label }) => label === `${FENCE_TITLE}, Done`);
+    assert.ok(row, `"${FENCE_TITLE}" is not listed`);
+
+    return Math.round((row.top + row.bottom) * HALF);
+  });
+  session.input.send([`click 150 ${String(height)}`]);
+  await checkWindow(session, "code-fence", (elements) => {
+    assert.ok(
+      elements.some(({ label }) => label === "Copy code"),
+      "The fence is not in T3 Code's block",
+    );
+  });
+};
+
+export { exerciseCodeFence, exerciseThreads };
