@@ -48,6 +48,7 @@ constexpr Tag kInvokerTag = 21;
 constexpr Tag kPageScrollViewTag = 30;
 constexpr Tag kModalTag = 40;
 constexpr Tag kFirstButtonTag = 41;
+constexpr Tag kContainerTag = 60;
 constexpr Tag kSecondButtonTag = 42;
 constexpr Tag kModalFieldTag = 43;
 constexpr Tag kModalScrollViewTag = 44;
@@ -134,6 +135,10 @@ protected:
         return react_native_linux::makeConfiguredShadowNode(descriptor, tag, kSurfaceId, contextContainer_,
                                                             std::move(props),
                                                             std::make_shared<const ChildList>(std::move(children)));
+    }
+
+    std::shared_ptr<const ShadowNode> view(Tag tag, folly::dynamic props, ChildList children = {}) {
+        return node(viewDescriptor_, tag, std::move(props), std::move(children));
     }
 
     std::shared_ptr<const ShadowNode> button(Tag tag) {
@@ -528,6 +533,84 @@ TEST_F(ModalFocusTest, AModalDismissedBeforeAnyFrameIsSubmittedIsNeverShown) {
     present({});
 
     EXPECT_TRUE(mountingManager_->takeShownOverlays().empty());
+}
+
+// #790: `keyDownEvents` claims a key from the platform's own answer to it.
+
+InputEvent claimable(const std::string& key, react_native_linux::InputModifiers modifiers = {}) {
+    return InputEvent{.kind = InputEventKind::KeyPress, .key = key, .code = key, .modifiers = modifiers};
+}
+
+folly::dynamic claiming(const std::string& code, int handledEventPhase = 3) {
+    return folly::dynamic::object("accessible", true)("width", 200)("height", 40)(
+        "keyDownEvents",
+        folly::dynamic::array(folly::dynamic::object("code", code)("handledEventPhase", handledEventPhase)));
+}
+
+TEST_F(ModalFocusTest, AClaimedTabStaysAndAnUnclaimedModifierStillTraverses) {
+    present({view(kFirstButtonTag, claiming("Tab")), button(kSecondButtonTag)});
+    focus(kFirstButtonTag);
+    takeEvents();
+
+    dispatcher_->dispatch({claimable("Tab")});
+
+    EXPECT_EQ(takeEvents(), (std::vector<std::string>{"41:topKeyDown"}));
+
+    dispatcher_->dispatch({claimable("Tab", {.control = true})});
+
+    EXPECT_EQ(takeFocusedTags(), (std::vector<Tag>{kSecondButtonTag}));
+}
+
+TEST_F(ModalFocusTest, ARemovedClaimGivesTheKeyBackToThePlatform) {
+    present({view(kFirstButtonTag, claiming("Escape"))});
+    focus(kFirstButtonTag);
+    dispatcher_->dispatch({claimable("Escape")});
+
+    EXPECT_EQ(hardwareBackPresses_, 0);
+
+    present({button(kFirstButtonTag)});
+    dispatcher_->dispatch({claimable("Escape")});
+
+    EXPECT_EQ(hardwareBackPresses_, 1);
+}
+
+TEST_F(ModalFocusTest, AnAncestorsClaimKeepsAChildsEscapeFromGoingBack) {
+    present({view(kContainerTag, claiming("Escape"), {button(kFirstButtonTag)})});
+    focus(kFirstButtonTag);
+
+    dispatcher_->dispatch({claimable("Escape")});
+
+    EXPECT_EQ(hardwareBackPresses_, 0);
+}
+
+TEST_F(ModalFocusTest, AClaimedEscapeInsideAModalDoesNotCloseIt) {
+    present({modal(kModalTag, {view(kFirstButtonTag, claiming("Escape"))})});
+    dispatcher_->dispatch({});
+    takeEvents();
+
+    dispatcher_->dispatch({claimable("Escape")});
+
+    EXPECT_EQ(takeEvents(), (std::vector<std::string>{"41:topKeyDown"}));
+}
+
+TEST_F(ModalFocusTest, AFieldEditsBeforeAnAncestorsBubblingClaimAndNotAfterItsCapturingOne) {
+    present({view(kContainerTag, claiming("Escape"), {field(kFieldTag)})});
+    focus(kFieldTag);
+    takeEvents();
+
+    dispatcher_->dispatch({claimable("Escape")});
+
+    const std::vector<std::string> events = takeEvents();
+
+    EXPECT_NE(std::ranges::find(events, "20:topBlur"), events.end());
+    EXPECT_EQ(hardwareBackPresses_, 0);
+
+    present({view(kContainerTag, claiming("Escape", 1), {field(kFieldTag)})});
+    focus(kFieldTag);
+    takeEvents();
+    dispatcher_->dispatch({claimable("Escape")});
+
+    EXPECT_EQ(takeEvents(), (std::vector<std::string>{"20:topKeyDown"}));
 }
 
 } // namespace

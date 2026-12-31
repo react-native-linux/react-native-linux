@@ -501,6 +501,10 @@ if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
         "-FindShadowNodeByTagTest.ConcurrentFindAndCommitStress:TaskDispatchThreadTest.MultipleDelayedTasksOrder")
 endif()
 
+add_test(NAME view_props_header
+    COMMAND ${CMAKE_COMMAND} -DRNL_BUILD=${CMAKE_BINARY_DIR} -DRNL_NINJA=${CMAKE_MAKE_PROGRAM}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/view-props-header.cmake)
+
 if(RNL_CORE_TESTS_FILTER STREQUAL "")
     gtest_discover_tests(rnl_core_tests)
 else()

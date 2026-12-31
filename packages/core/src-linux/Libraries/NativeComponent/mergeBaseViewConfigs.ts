@@ -15,7 +15,7 @@ interface PartialViewConfig {
  * The press and release handlers neither half carries for this platform: Android's never lists them, and iOS's
  * wraps its event props in `ConditionallyIgnoredEventHandlers`, which drops them everywhere but iOS. Without them
  * React never sets the `events` bits upstream's `PointerEventsProcessor` filters `topPointerDown` and `topPointerUp`
- * by, so no React view would see a press (#168).
+ * by, so no React view would see a press (#168). `keyDownEvents` is in neither: it is this platform's (#790).
  */
 const pointerButtonAttributes = {
   onPointerDown: true,
@@ -27,7 +27,12 @@ const pointerButtonAttributes = {
 const mergeBaseViewConfigs = (android: PartialViewConfig, ios: PartialViewConfig): PartialViewConfig => ({
   bubblingEventTypes: { ...ios.bubblingEventTypes, ...android.bubblingEventTypes },
   directEventTypes: { ...ios.directEventTypes, ...android.directEventTypes },
-  validAttributes: { ...ios.validAttributes, ...android.validAttributes, ...pointerButtonAttributes },
+  validAttributes: {
+    ...ios.validAttributes,
+    ...android.validAttributes,
+    ...pointerButtonAttributes,
+    keyDownEvents: true,
+  },
 });
 
 export { mergeBaseViewConfigs };

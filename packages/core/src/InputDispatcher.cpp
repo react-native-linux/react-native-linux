@@ -122,6 +122,42 @@ folly::dynamic makeKeyPayload(const InputEvent& event, bool isComposing) {
     return payload;
 }
 
+/** Where a `keyDownEvents` claim stops the platform's own answer to a key: nowhere, before the focused field's
+ * editor, or after it. */
+enum class KeyClaim { None, AfterEditor, BeforeEditor };
+
+bool claimsKey(const facebook::react::HandledKeyEvent& claim, const InputEvent& event) {
+    return claim.code == event.code && claim.altKey == event.modifiers.alt &&
+           claim.ctrlKey == event.modifiers.control && claim.metaKey == event.modifiers.meta &&
+           claim.shiftKey == event.modifiers.shift;
+}
+
+/** The focused node's claim and an ancestor's capturing one precede the editor, as react-native-windows' routing
+ * does; an ancestor's bubbling claim lets a field edit first. */
+KeyClaim keyClaim(const facebook::react::ShadowNode& focused, const facebook::react::ShadowNode& root,
+                  const InputEvent& event) {
+    constexpr int kCapturingPhase = 1;
+    KeyClaim result = KeyClaim::None;
+    const auto read = [&](const facebook::react::ShadowNode& node, bool isFocused) {
+        const auto viewProps = std::dynamic_pointer_cast<const facebook::react::ViewProps>(node.getProps());
+        if (event.kind != InputEventKind::KeyPress || viewProps == nullptr) {
+            return;
+        }
+        for (const facebook::react::HandledKeyEvent& claim : viewProps->keyDownEvents) {
+            if (claimsKey(claim, event)) {
+                const bool precedes = isFocused || claim.handledEventPhase == kCapturingPhase;
+                result = std::max(result, precedes ? KeyClaim::BeforeEditor : KeyClaim::AfterEditor);
+            }
+        }
+    };
+    read(focused, true);
+    for (const auto& [ancestor, childIndex] : focused.getFamily().getAncestors(root)) {
+        read(ancestor.get(), false);
+    }
+
+    return result;
+}
+
 bool isKeyEvent(const InputEvent& event) {
     return event.kind == InputEventKind::KeyPress || event.kind == InputEventKind::KeyRelease;
 }
@@ -681,7 +717,12 @@ void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
         return;
     }
 
-    if (isBareEscapePress(event) && overlayNode_ != nullptr) {
+    const KeyClaim claim = focusedNode_ == nullptr ? KeyClaim::None : keyClaim(*focusedNode_, *syncedRoot_, event);
+    if (claim == KeyClaim::BeforeEditor) {
+        return;
+    }
+
+    if (claim == KeyClaim::None && isBareEscapePress(event) && overlayNode_ != nullptr) {
         overlayNode_->getConcreteEventEmitter().onRequestClose({});
 
         return;
@@ -699,7 +740,7 @@ void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
         return;
     }
 
-    if (event.kind != InputEventKind::KeyPress) {
+    if (event.kind != InputEventKind::KeyPress || claim == KeyClaim::AfterEditor) {
         return;
     }
 
