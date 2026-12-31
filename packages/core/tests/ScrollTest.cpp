@@ -514,6 +514,13 @@ TEST(ScrollPhysicsTest, ADragThatHitsTheEndReportsOnlyTheDistanceItCovered) {
     EXPECT_DOUBLE_EQ(dragged.velocity, 1.0);
 }
 
+TEST(ScrollPhysicsTest, ADragInAFrameShorterThanATouchpadReportImpliesTheVelocityOverTheReport) {
+    const ScrollAxisState dragged = dragAxis(ScrollAxisState{}, 14.0, 1.0, kBounds);
+
+    EXPECT_DOUBLE_EQ(dragged.offset, 14.0);
+    EXPECT_DOUBLE_EQ(dragged.velocity, 2.0);
+}
+
 TEST(ScrollPhysicsTest, ADragInsideAZeroLengthFrameImpliesNoVelocity) {
     const ScrollAxisState dragged = dragAxis(ScrollAxisState{}, 25.0, 0.0, kBounds);
 

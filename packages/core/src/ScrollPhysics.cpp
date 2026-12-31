@@ -23,6 +23,10 @@ namespace {
 constexpr double kFastestDecelerationRate = 0.5;
 constexpr double kSlowestDecelerationRate = 0.9999;
 
+// Touchpads report about 140 times a second at most, so a delta never took less than this. The first frame after an
+// idle one can be far shorter, and dividing by that would turn a small flick into a jump.
+constexpr double kMinimumTouchpadReportMilliseconds = 7.0;
+
 constexpr char kSpaceKey[] = " ";
 
 /**
@@ -183,8 +187,9 @@ ScrollAxisState dragAxis(const ScrollAxisState& axis, double delta, double frame
                          const ScrollAxisBounds& bounds) {
     const double moved = clampScrollOffset(axis.offset + delta, bounds);
     const bool hasElapsed = frameMilliseconds > 0.0;
+    const double dragMilliseconds = std::max(frameMilliseconds, kMinimumTouchpadReportMilliseconds);
 
-    return ScrollAxisState{.offset = moved, .velocity = hasElapsed ? (moved - axis.offset) / frameMilliseconds : 0.0};
+    return ScrollAxisState{.offset = moved, .velocity = hasElapsed ? (moved - axis.offset) / dragMilliseconds : 0.0};
 }
 
 ScrollDestination scrollToDestination(double currentOffset, double targetOffset, bool isAnimated,
