@@ -16,5 +16,9 @@
   "ExpoBlur": {
     "state": "not-interactive",
     "reason": "The native view only paints the backdrop. Expo passes input handlers to the wrapping View."
+  },
+  "ScreenChrome": {
+    "state": "not-interactive",
+    "reason": "The native view only paints the backdrop of a band that takes no pointer events."
   }
 }

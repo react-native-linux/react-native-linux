@@ -46,10 +46,13 @@ Fabric registers the [native view](../core/src/ExpoBlur.h) for [expo-blur 58.0.5
 in every Linux app. Unknown tints warn and use `default`.
 
 The backdrop includes earlier paint in the same window, including other blurs. The view clips the result
-to its rounded bounds and paints its children on top. Inside an opacity group below 1, the blur sees only
-paint in that group. This also applies to opacity on `BlurView` itself, where web retains the outside backdrop.
+to its rounded bounds and paints its children on top. Opacity below 1 on `BlurView` or an ancestor fades the
+blur with the group, over the same backdrop.
 Rotated or skewed blurs near a client-drawn title bar can sample the bar. Other blurs clamp at the content edge.
 Use React updates for `intensity`. The synchronous animation path (`applyAnimatedProps`) rejects it.
+
+`react-native-screen-chrome`'s native blur view takes a `position` prop, which shares its key with the `position`
+style: when both are set on that view, the prop wins and the style is lost.
 
 Intensity defaults to 50 and clamps to 0–100. Zero leaves the backdrop unchanged. Positive values follow
 `expo-blur` 58.0.5 on web with 180% saturation and a Gaussian sigma of 0.2 × intensity in logical pixels.

@@ -4,6 +4,7 @@
 #include "RecordingEventDispatcher.h"
 #include "RetainedScene.h"
 #include "SceneTestSupport.h"
+#include "ScreenChrome.h"
 #include "TextInputComponent.h"
 
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include <vector>
 #include <yoga/enums/Edge.h>
 #include <yoga/enums/Overflow.h>
+#include <yoga/enums/PositionType.h>
 #include <yoga/style/StyleLength.h>
 
 #include <react/renderer/attributedstring/AttributedString.h>
@@ -834,6 +836,58 @@ TEST(RetainedSceneDamageTest, ExpoBlurClampsIntensityAndFallsBackToDefaultTint) 
     const facebook::react::ExpoBlurProps fallback(propsContext, {}, invalid);
     EXPECT_EQ(fallback.backdropSigma, 0);
     EXPECT_EQ(fallback.backgroundColor, facebook::react::colorFromRGBA(255, 255, 255, 0));
+}
+
+TEST(RetainedSceneDamageTest, ScreenChromeReadsItsRampAndClampsWhatItCannotDraw) {
+    using react_native_linux::BackdropRamp;
+    const auto context = std::make_shared<const facebook::react::ContextContainer>();
+    const facebook::react::PropsParserContext propsContext{kSurfaceTag, *context};
+    const facebook::react::ScreenChromeComponentDescriptor descriptor{
+        {.eventDispatcher = {}, .contextContainer = context, .flavor = nullptr}};
+    const auto read = [&](const facebook::react::Props::Shared& source, folly::dynamic values) {
+        return std::static_pointer_cast<const facebook::react::ScreenChromeProps>(
+            descriptor.cloneProps(propsContext, source, facebook::react::RawProps{std::move(values)}));
+    };
+    testing::internal::CaptureStderr();
+
+    const auto defaults = read(nullptr, folly::dynamic::object("plateau", 0));
+    EXPECT_EQ(defaults->backdropSigma, 18);
+    EXPECT_EQ(defaults->backdropRamp, BackdropRamp{});
+
+    const auto bottom = read(nullptr, folly::dynamic::object("position", "bottom")("radius", 500)("plateau", 2));
+    EXPECT_EQ(bottom->backdropSigma, 200);
+    EXPECT_EQ(bottom->backdropRamp, (BackdropRamp{.isBottom = true, .plateau = 1}));
+
+    const auto kept = read(bottom, folly::dynamic::object("radius", std::numeric_limits<double>::quiet_NaN())(
+                                       "plateau", std::numeric_limits<double>::quiet_NaN()));
+    EXPECT_EQ(kept->backdropSigma, 0);
+    EXPECT_EQ(kept->backdropRamp, (BackdropRamp{.isBottom = true}));
+
+    const auto styled = read(nullptr, folly::dynamic::object("position", "absolute"));
+    EXPECT_EQ(styled->yogaStyle.positionType(), facebook::yoga::PositionType::Absolute);
+    EXPECT_EQ(styled->backdropRamp, BackdropRamp{});
+
+    EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
+}
+
+TEST(RetainedSceneDamageTest, OnlyOpacityLayersThatHoldABackdropAreCounted) {
+    RetainedScene scene;
+    const Rect frame = makeRect(0, 0, 80, 40);
+    const auto translucent = std::make_shared<ViewProps>();
+    translucent->opacity = 0.5;
+    translucent->backgroundColor = blue();
+    auto blur = std::make_shared<react_native_linux::BackdropProps>();
+    blur->backdropSigma = 8;
+    blur->backdropRamp = react_native_linux::BackdropRamp{.isBottom = true};
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 200, .height = 200});
+    addChild(scene, kSurfaceTag, makeStyledView(2, frame, translucent));
+    addChild(scene, 2, makeStyledView(4, frame, blur));
+    addChild(scene, 2, makeStyledView(3, frame, translucent));
+    const auto snapshot = scene.snapshot();
+    ASSERT_EQ(snapshot.size(), 3U);
+    EXPECT_EQ(snapshot[0].backdropLayers, 1U);
+    EXPECT_EQ(snapshot[1].backdropLayers, 0U);
+    EXPECT_EQ(snapshot[2].backdropRamp, blur->backdropRamp);
 }
 
 TEST(RetainedSceneDamageTest, BackdropAlonePaintsAndDamagesItsFrameUntilRemoved) {

@@ -20,6 +20,13 @@ describe("the linux globalThis.expo", () => {
     });
   });
 
+  it("forwards the ramp to the built-in screen chrome blur view", () => {
+    expect(globalThis.expo.getViewConfig("ScreenChrome")).toEqual({
+      directEventTypes: {},
+      validAttributes: { plateau: true, position: true, radius: true },
+    });
+  });
+
   it("reports unavailable image imports without opening a device", async () => {
     const { ExpoImageManipulator, ExponentImagePicker: picker } = desktopServices;
     expect(() => ExpoImageManipulator.manipulate()).toThrow("ImageManipulator.manipulate is not available on Linux");

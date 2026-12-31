@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cxxreact/JSBigString.h>
+#include <folly/dynamic.h>
 #include <future>
 #include <gtest/gtest.h>
 #include <jsi/instrumentation.h>
@@ -118,6 +119,27 @@ constexpr char kUnmountRemovable[] = R"JAVASCRIPT(
 globalThis.__reanimatedModuleProxy.markNodeAsRemovable(globalThis.removable);
 globalThis.removable = undefined;
 globalThis.commitChildren([globalThis.animatedNode]);
+)JAVASCRIPT";
+
+// The stub unpackers install nothing, so this gives the UI runtime the one an event worklet needs to run.
+constexpr char kUnpackEventWorklets[] = R"JAVASCRIPT(
+globalThis.workletRuns = 0;
+globalThis.__valueUnpacker = (worklet) => eval('(' + worklet.__initData.code + ')');
+)JAVASCRIPT";
+
+// An event worklet as `useAnimatedScrollHandler` registers one, for the animated view's `onScroll`.
+constexpr char kRegisterScrollWorklet[] = R"JAVASCRIPT(
+globalThis.deliveries = 0;
+globalThis.nativeFabricUIManager.registerEventHandler((instanceHandle, type) => {
+  globalThis.deliveries += type === 'topScroll' ? 1 : 0;
+});
+const serializer = globalThis.__workletsModuleProxy;
+const code = serializer.createSerializableString('() => { globalThis.workletRuns += 1; }');
+const worklet = serializer.createSerializableWorklet({
+  __workletHash: serializer.createSerializableNumber(1),
+  __initData: serializer.createSerializableObject({ code }, false, undefined),
+}, false);
+globalThis.__reanimatedModuleProxy.registerEventHandler(worklet, 'onScroll', 2);
 )JAVASCRIPT";
 
 class CommitCounter final : public facebook::react::UIManagerCommitHook {
@@ -391,6 +413,32 @@ TEST_F(ReanimatedModuleTest, AnUnmountedViewLeavesNothingInTheRegistries) {
 double uiGlobal(worklets::WorkletRuntime& uiRuntime, const char* name) {
     return uiRuntime.runSync(
         [name](facebook::jsi::Runtime& runtime) { return runtime.global().getProperty(runtime, name).asNumber(); });
+}
+
+/**
+ * #923: an event worklet runs for an event dispatched on the frame thread, where the UI runtime may be entered inline,
+ * and not for one dispatched elsewhere. JavaScript receives both. Run under TSan as well.
+ */
+TEST_F(ReanimatedModuleTest, AnEventWorkletRunsOnlyForAnEventFromTheFrameThread) {
+    evaluateOnTheUIRuntime(*uiRuntime_, kUnpackEventWorklets);
+    evaluate(reactHost_, kRegisterScrollWorklet, "events.js");
+    tick();
+    const auto emitter = shadowNodeOf(reactHost_, "animatedNode")->getEventEmitter();
+
+    emitter->dispatchEvent("scroll", folly::dynamic::object());
+    onJavaScriptThread<bool>(reactHost_, [&emitter](facebook::jsi::Runtime& /*runtime*/) -> bool {
+        emitter->dispatchEvent("scroll", folly::dynamic::object());
+        return true;
+    });
+    fabricHost_->induceEventBeat();
+    reactHost_.drainJavaScriptThread();
+
+    EXPECT_EQ(uiGlobal(*uiRuntime_, "workletRuns"), 1);
+    EXPECT_EQ(onJavaScriptThread<double>(reactHost_,
+                                         [](facebook::jsi::Runtime& runtime) {
+                                             return runtime.global().getProperty(runtime, "deliveries").asNumber();
+                                         }),
+              2);
 }
 
 /**

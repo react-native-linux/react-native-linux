@@ -399,6 +399,70 @@ TEST(ScenePainterTest, ABackdropAtTheContentEdgeNeverSamplesTheTitleBar) {
     }
 }
 
+TEST(ScenePainterTest, ABackdropInAnOpacityLayerFiltersPaintOutsideItAndTheLayerCompositesOnce) {
+    const auto info = SkImageInfo::MakeN32Premul(64, 40);
+    auto surface = SkSurfaces::Raster(info);
+    SkPixmap pixels;
+    ASSERT_TRUE(surface->peekPixels(&pixels));
+    for (const bool isTransparent : {false, true}) {
+        const SceneSnapshot behind{{.frame = {{0, 0}, {64, 40}}, .backgroundColorArgb = 0x80000000},
+                                   {.frame = {{0, 0}, {32, 40}}, .backgroundColorArgb = 0x80FFFFFF}};
+        SceneSnapshot grouped = behind;
+        grouped.push_back({.frame = {{12, 4}, {40, 32}}, .backdropSigma = 6});
+        grouped.push_back({.frame = {{36, 8}, {10, 20}}, .backgroundColorArgb = SK_ColorRED});
+        grouped.push_back({.frame = {{42, 8}, {10, 20}}, .backgroundColorArgb = SK_ColorGREEN, .closesLayers = 1});
+        const auto render = [&](const SceneSnapshot& scene) {
+            paintScene(*surface->getCanvas(), scene, {}, isTransparent);
+            const auto* bytes = static_cast<const uint8_t*>(pixels.addr());
+            return std::vector<uint8_t>(bytes, bytes + pixels.computeByteSize());
+        };
+        const std::vector<uint8_t> absent = render(behind);
+        grouped[2].backdropLayers = 1;
+        grouped[2].opensLayers = {1.0F};
+        const std::vector<uint8_t> opaque = render(grouped);
+        grouped[2].opensLayers = {0.5F};
+        const std::vector<uint8_t> half = render(grouped);
+        const size_t edge = (20 * 64 + 31) * 4 + 1;
+        ASSERT_NE(opaque[edge], absent[edge]);
+        for (size_t index = 0; index < half.size(); ++index) {
+            ASSERT_NEAR(half[index], (absent[index] + opaque[index]) / 2.0, 2) << index;
+        }
+        paintScene(*surface->getCanvas(), grouped, {{{40, 20}, {1, 1}}}, isTransparent);
+        EXPECT_EQ(render(grouped), half);
+    }
+}
+
+TEST(ScenePainterTest, AProgressiveBackdropFadesFromOneEdgeToSharpAtTheOther) {
+    for (const int scale : {1, 2}) {
+        for (const bool isBottom : {false, true}) {
+            SCOPED_TRACE(testing::Message() << scale << "x bottom " << isBottom);
+            auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(80 * scale, 64 * scale));
+            surface->getCanvas()->scale(static_cast<float>(scale), static_cast<float>(scale));
+            SceneSnapshot scene{
+                {.frame = {{0, 0}, {80, 64}}, .backgroundColorArgb = SK_ColorBLACK},
+                {.frame = {{0, 0}, {40, 64}}, .backgroundColorArgb = SK_ColorWHITE},
+                {.frame = {{0, 8}, {80, 48}}, .backdropSigma = 8, .backdropRamp = BackdropRamp{.isBottom = isBottom}}};
+            paintScene(*surface->getCanvas(), scene, {});
+            SkPixmap pixels;
+            ASSERT_TRUE(surface->peekPixels(&pixels));
+            const int strong = (isBottom ? 54 : 9) * scale;
+            const int sharp = (isBottom ? 8 : 55) * scale;
+            const auto red = [&](int x, int y) { return SkColorGetR(pixels.getColor(x, y)); };
+            EXPECT_LT(red(38 * scale, strong), 220U);
+            EXPECT_GT(red(42 * scale, strong), 30U);
+            EXPECT_EQ(red(0, strong), 255U);
+            EXPECT_NEAR(red(40 * scale - 1, sharp), 255, 1);
+            EXPECT_NEAR(red(40 * scale, sharp), 0, 1);
+            EXPECT_EQ(red(40 * scale, 2 * scale), 0U);
+
+            const std::vector<SkColor> full{pixels.getColor(38 * scale, strong), pixels.getColor(42 * scale, strong)};
+            paintScene(*surface->getCanvas(), scene, {{{42, static_cast<float>(strong / scale)}, {1, 1}}});
+            EXPECT_EQ(full,
+                      (std::vector<SkColor>{pixels.getColor(38 * scale, strong), pixels.getColor(42 * scale, strong)}));
+        }
+    }
+}
+
 TEST(ScenePainterTest, RoundedBackdropAndTintShareOneCoverageMask) {
     auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(48, 48));
     const SceneSnapshot scene{{.frame = {{0, 0}, {48, 48}}, .backgroundColorArgb = SK_ColorBLACK},
