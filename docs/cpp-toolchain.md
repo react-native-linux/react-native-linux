@@ -3700,7 +3700,7 @@ the CSS logical properties are different only because Yoga and `AccessibilityPro
 C++ this platform links directly.
 
 The ledger (`docs/prop-coverage.json`) gains no new rows for this issue: its enumeration
-(`scripts/prop-coverage/enumerate-props.ts`) reads only `BaseViewProps.h`, the `cxx` `HostPlatformViewProps.h` and
+(`scripts/prop-coverage/enumerate-props.ts`) reads only `BaseViewProps.h`, Linux's `HostPlatformViewProps.h` and
 `ViewProps.h` for `View`, and the alias fields above live in `AccessibilityProps.h` and `YogaStylableProps.h` —
 base classes in different headers the enumerator does not scan. Adding entries for them without also teaching the
 enumerator about those headers would be flagged as stale by `prop-coverage:check`; that enumerator lives in

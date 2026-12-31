@@ -105,7 +105,7 @@ assertion and not an implementation.
 | `collapsable` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/view/BaseViewProps.h:109` | not-implemented | #69 |
 | `collapsableChildren` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/view/BaseViewProps.h:110` | not-implemented | #69 |
 | `removeClippedSubviews` | `third_party/react-native/packages/react-native/ReactCommon/react/renderer/components/view/BaseViewProps.h:112` | not-implemented | #69 |
-| `keyDownEvents` | `packages/core/src/platform/react/renderer/components/view/HostPlatformViewProps.h:60` | implemented | `ModalFocusTest, AClaimedTabStaysAndAnUnclaimedModifierStillTraverses` |
+| `keyDownEvents` | `packages/core/src/platform/react/renderer/components/view/HostPlatformViewProps.h:63` | implemented | `ModalFocusTest, AClaimedTabStaysAndAnUnclaimedModifierStillTraverses` |
 
 ## Text
 

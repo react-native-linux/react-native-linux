@@ -26,6 +26,9 @@ struct HandledKeyEvent {
 };
 
 inline void fromRawValue(const PropsParserContext& context, const RawValue& value, HandledKeyEvent& result) {
+    if (!value.hasType<std::unordered_map<std::string, RawValue>>()) {
+        return;
+    }
     const auto entries = static_cast<std::unordered_map<std::string, RawValue>>(value);
     const auto read = [&](const char* name, auto& field) {
         const auto entry = entries.find(name);

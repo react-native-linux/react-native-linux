@@ -568,7 +568,9 @@ TEST_F(ModalFocusTest, AClaimedTabStaysAndAnUnclaimedModifierStillTraverses) {
 }
 
 TEST_F(ModalFocusTest, ARemovedClaimGivesTheKeyBackToThePlatform) {
-    present({view(kFirstButtonTag, claiming("Escape"))});
+    folly::dynamic props = claiming("Escape");
+    props["keyDownEvents"].push_back(false);
+    present({view(kFirstButtonTag, std::move(props))});
     focus(kFirstButtonTag);
     dispatcher_->dispatch({claimable("Escape")});
 
@@ -590,7 +592,9 @@ TEST_F(ModalFocusTest, AnAncestorsClaimKeepsAChildsEscapeFromGoingBack) {
 }
 
 TEST_F(ModalFocusTest, AClaimedEscapeInsideAModalDoesNotCloseIt) {
-    presentSettled(modal(kModalTag, {view(kFirstButtonTag, claiming("Escape"))}));
+    presentSettled(modal(kModalTag, {view(kContainerTag, claiming("Escape"), {button(kFirstButtonTag)})}));
+    focus(kFirstButtonTag);
+    takeEvents();
 
     dispatcher_->dispatch({claimable("Escape")});
 
