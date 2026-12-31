@@ -2600,8 +2600,9 @@ The mechanism, read from the frame that runs it: `NativeAnimatedNodesManager::on
 nodes whose drivers reported `getIsComplete()` into `finishedAnimationValueNodes` and hands them to `updateNodes`,
 whose BFS marks everything downstream of a finished value as `connectedToFinishedAnimation` and calls
 `PropsAnimatedNode::update(forceFabricCommit = true)` on the props node it reaches. Every other frame calls
-`update()` with that flag false. So the count is exactly **zero commits per frame while an animation is in flight,
-and one when it finishes**, whatever the animation's length.
+`update()` with that flag false. So for the props the scene can paint the count is exactly **zero commits per frame
+while an animation is in flight, and one when it finishes**, whatever the animation's length. A frame that carries any
+other prop commits (*Sync props fast path*).
 
 What that one commit does differs by configuration, and the window runs the second:
 
@@ -2656,8 +2657,9 @@ The scene held the current value on every frame either way.
 
 The manager in that test is built with the direct-manipulation constructor rather than the shared-backend one the
 window uses. The shared-backend path needs an `AnimationBackend`, a `UIManager` and a live `ShadowNodeFamily` per
-animated node — `insertMutations` drops a mutation whose weak family does not lock — and none of those exist in a
-Hermes-free unit binary. The payload is identical either way: `TransformAnimatedNode::collectViewUpdates` produces
+animated node — `insertMutations` drops a mutation whose weak family does not lock — which this test does not set up;
+`packages/core/tests/AnimationCommitTest.cpp` drives that path in the same Hermes-free binary. The payload is
+identical either way: `TransformAnimatedNode::collectViewUpdates` produces
 the same raw operation array that `animationbackend::packAnimatedProps` serializes, which is what the fast path
 parses.
 
