@@ -145,8 +145,15 @@ protected:
         return node(viewDescriptor_, tag, folly::dynamic::object("accessible", true)("width", 100)("height", 40));
     }
 
-    std::shared_ptr<const ShadowNode> field(Tag tag) {
-        return node(fieldDescriptor_, tag, folly::dynamic::object("accessible", true)("width", 200)("height", 40));
+    std::shared_ptr<const ShadowNode>
+    field(Tag tag, folly::dynamic props = folly::dynamic::object("accessible", true)("width", 200)("height", 40)) {
+        return node(fieldDescriptor_, tag, std::move(props));
+    }
+
+    void presentSettled(std::shared_ptr<const ShadowNode> root) {
+        present({std::move(root)});
+        dispatcher_->dispatch({});
+        takeEvents();
     }
 
     std::shared_ptr<const ShadowNode> modal(Tag tag, ChildList children) {
@@ -541,10 +548,9 @@ InputEvent claimable(const std::string& key, react_native_linux::InputModifiers 
     return InputEvent{.kind = InputEventKind::KeyPress, .key = key, .code = key, .modifiers = modifiers};
 }
 
-folly::dynamic claiming(const std::string& code, int handledEventPhase = 3) {
+folly::dynamic claiming(const std::string& code) {
     return folly::dynamic::object("accessible", true)("width", 200)("height", 40)(
-        "keyDownEvents",
-        folly::dynamic::array(folly::dynamic::object("code", code)("handledEventPhase", handledEventPhase)));
+        "keyDownEvents", folly::dynamic::array(folly::dynamic::object("code", code)));
 }
 
 TEST_F(ModalFocusTest, AClaimedTabStaysAndAnUnclaimedModifierStillTraverses) {
@@ -584,16 +590,22 @@ TEST_F(ModalFocusTest, AnAncestorsClaimKeepsAChildsEscapeFromGoingBack) {
 }
 
 TEST_F(ModalFocusTest, AClaimedEscapeInsideAModalDoesNotCloseIt) {
-    present({modal(kModalTag, {view(kFirstButtonTag, claiming("Escape"))})});
-    dispatcher_->dispatch({});
-    takeEvents();
+    presentSettled(modal(kModalTag, {view(kFirstButtonTag, claiming("Escape"))}));
 
     dispatcher_->dispatch({claimable("Escape")});
 
     EXPECT_EQ(takeEvents(), (std::vector<std::string>{"41:topKeyDown"}));
 }
 
-TEST_F(ModalFocusTest, AFieldEditsBeforeAnAncestorsBubblingClaimAndNotAfterItsCapturingOne) {
+TEST_F(ModalFocusTest, AClaimAroundAModalDoesNotReachInsideIt) {
+    presentSettled(view(kContainerTag, claiming("Escape"), {modal(kModalTag, {button(kFirstButtonTag)})}));
+
+    dispatcher_->dispatch({claimable("Escape")});
+
+    EXPECT_EQ(takeEvents(), (std::vector<std::string>{"41:topKeyDown", "40:topRequestClose"}));
+}
+
+TEST_F(ModalFocusTest, AFieldEditsBeforeAnAncestorsClaimAndNotBeforeItsOwn) {
     present({view(kContainerTag, claiming("Escape"), {field(kFieldTag)})});
     focus(kFieldTag);
     takeEvents();
@@ -605,7 +617,7 @@ TEST_F(ModalFocusTest, AFieldEditsBeforeAnAncestorsBubblingClaimAndNotAfterItsCa
     EXPECT_NE(std::ranges::find(events, "20:topBlur"), events.end());
     EXPECT_EQ(hardwareBackPresses_, 0);
 
-    present({view(kContainerTag, claiming("Escape", 1), {field(kFieldTag)})});
+    present({field(kFieldTag, claiming("Escape"))});
     focus(kFieldTag);
     takeEvents();
     dispatcher_->dispatch({claimable("Escape")});

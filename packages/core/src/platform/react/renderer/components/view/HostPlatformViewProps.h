@@ -23,7 +23,6 @@ struct HandledKeyEvent {
     bool ctrlKey{};
     bool metaKey{};
     bool shiftKey{};
-    int handledEventPhase{};
 };
 
 inline void fromRawValue(const PropsParserContext& context, const RawValue& value, HandledKeyEvent& result) {
@@ -39,7 +38,6 @@ inline void fromRawValue(const PropsParserContext& context, const RawValue& valu
     read("ctrlKey", result.ctrlKey);
     read("metaKey", result.metaKey);
     read("shiftKey", result.shiftKey);
-    read("handledEventPhase", result.handledEventPhase);
 }
 
 struct HostPlatformViewProps : BaseViewProps {

@@ -124,7 +124,7 @@ folly::dynamic makeKeyPayload(const InputEvent& event, bool isComposing) {
 
 /** Where a `keyDownEvents` claim stops the platform's own answer to a key: nowhere, before the focused field's
  * editor, or after it. */
-enum class KeyClaim { None, AfterEditor, BeforeEditor };
+enum class KeyClaim : uint8_t { None, AfterEditor, BeforeEditor };
 
 bool claimsKey(const facebook::react::HandledKeyEvent& claim, const InputEvent& event) {
     return claim.code == event.code && claim.altKey == event.modifiers.alt &&
@@ -132,30 +132,27 @@ bool claimsKey(const facebook::react::HandledKeyEvent& claim, const InputEvent& 
            claim.shiftKey == event.modifiers.shift;
 }
 
-/** The focused node's claim and an ancestor's capturing one precede the editor, as react-native-windows' routing
- * does; an ancestor's bubbling claim lets a field edit first. */
+/** Linux's own rule, not react-native-windows' routing: the focused node's claim comes before a field's editor, an
+ * ancestor's after it. */
 KeyClaim keyClaim(const facebook::react::ShadowNode& focused, const facebook::react::ShadowNode& root,
                   const InputEvent& event) {
-    constexpr int kCapturingPhase = 1;
-    KeyClaim result = KeyClaim::None;
-    const auto read = [&](const facebook::react::ShadowNode& node, bool isFocused) {
+    const auto claims = [&event](const facebook::react::ShadowNode& node) {
         const auto viewProps = std::dynamic_pointer_cast<const facebook::react::ViewProps>(node.getProps());
-        if (event.kind != InputEventKind::KeyPress || viewProps == nullptr) {
-            return;
-        }
-        for (const facebook::react::HandledKeyEvent& claim : viewProps->keyDownEvents) {
-            if (claimsKey(claim, event)) {
-                const bool precedes = isFocused || claim.handledEventPhase == kCapturingPhase;
-                result = std::max(result, precedes ? KeyClaim::BeforeEditor : KeyClaim::AfterEditor);
-            }
-        }
+        return viewProps != nullptr && std::ranges::any_of(viewProps->keyDownEvents, [&event](const auto& claim) {
+                   return claimsKey(claim, event);
+               });
     };
-    read(focused, true);
-    for (const auto& [ancestor, childIndex] : focused.getFamily().getAncestors(root)) {
-        read(ancestor.get(), false);
+    if (event.kind != InputEventKind::KeyPress) {
+        return KeyClaim::None;
     }
+    if (claims(focused)) {
+        return KeyClaim::BeforeEditor;
+    }
+    const auto ancestors = focused.getFamily().getAncestors(root);
 
-    return result;
+    return std::ranges::any_of(ancestors, [&claims](const auto& ancestor) { return claims(ancestor.first.get()); })
+               ? KeyClaim::AfterEditor
+               : KeyClaim::None;
 }
 
 bool isKeyEvent(const InputEvent& event) {
@@ -717,7 +714,10 @@ void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
         return;
     }
 
-    const KeyClaim claim = focusedNode_ == nullptr ? KeyClaim::None : keyClaim(*focusedNode_, *syncedRoot_, event);
+    // A claim around a `<Modal>` stops at it, as the focus trap does.
+    const KeyClaim claim = focusedNode_ == nullptr
+                               ? KeyClaim::None
+                               : keyClaim(*focusedNode_, overlayNode_ == nullptr ? *syncedRoot_ : *overlayNode_, event);
     if (claim == KeyClaim::BeforeEditor) {
         return;
     }

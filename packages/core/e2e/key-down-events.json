@@ -8,7 +8,11 @@
     "key Tab press",
     "key Tab release",
     "sleep 100",
-    "await key-down-events: focus claimer",
+    "await key-down-events: focus after 1",
+    "key Tab press",
+    "key Tab release",
+    "sleep 100",
+    "await key-down-events: focus claimer 1",
     "key Tab press",
     "key Tab release",
     "sleep 100",
@@ -30,13 +34,13 @@
     "key Tab release",
     "sleep 100",
     "key Control_L release",
-    "await key-down-events: focus after",
+    "await key-down-events: focus after 2",
     "key Shift_L press",
     "key Tab press",
     "key Tab release",
     "sleep 100",
     "key Shift_L release",
-    "sleep 100",
+    "await key-down-events: focus claimer 2",
     "key c press",
     "key c release",
     "sleep 100",
@@ -44,16 +48,17 @@
     "key Escape press",
     "key Escape release",
     "sleep 100",
-    "await key-down-events: back",
+    "await key-down-events: back claiming false",
     "key Down press",
     "key Down release",
     "sleep 100",
     "await key-down-events: scrolled claiming false",
-    "key Tab press",
-    "key Tab release",
-    "sleep 100",
-    "sleep 300"
+    "sleep 400"
   ],
-  "expect": ["key-down-events: focus after", "key-down-events: back", "key-down-events: scrolled claiming false"],
-  "reject": ["key-down-events: scrolled claiming true"]
+  "expect": [
+    "key-down-events: focus claimer 2",
+    "key-down-events: back claiming false",
+    "key-down-events: scrolled claiming false"
+  ],
+  "reject": ["key-down-events: back claiming true", "key-down-events: scrolled claiming true"]
 }

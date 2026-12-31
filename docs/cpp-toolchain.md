@@ -6164,11 +6164,14 @@ so a handler cannot cancel what follows; a view declares the keys it handles ins
 ### Keys a view claims (`keyDownEvents`)
 
 `keyDownEvents={[{ code: "Tab" }, { code: "Escape" }]}` on a `View`, a `Pressable` or a `TextInput` takes react-native-windows'
-shape: the DOM `code`, `altKey`, `ctrlKey`, `metaKey`, `shiftKey` and `handledEventPhase`. An absent modifier must
-not be held. A claimed key press is still delivered to `onKeyDown`, and then does not traverse, activate, scroll,
-close a `<Modal>` or go back. The claim of the focused node, and of any ancestor, counts, also on a view Fabric
-flattens. A focused field's editor still handles a key that only an ancestor claims, unless that claim is in the
-capturing phase (`handledEventPhase: 1`). A composing key belongs to the input method before any claim.
+shape: the DOM `code`, `altKey`, `ctrlKey`, `metaKey` and `shiftKey`. An absent modifier must not be held. A claimed
+key press is still delivered to `onKeyDown`, and then does not traverse, activate, scroll, close a `<Modal>` or go
+back. The claim of the focused node, and of any ancestor up to its `<Modal>`, counts, also on a view Fabric flattens.
+A focused field's editor still handles a key that only an ancestor claims. A composing key belongs to the input method
+before any claim.
+
+A claim does not stop JavaScript propagation, which react-native-windows' `View` does, and there is no TypeScript
+declaration yet: it ships with the first typed consumer.
 
 **Leaving such a view.** A claim of `Tab` alone leaves `Shift`+`Tab` and `Ctrl`+`Tab` moving the focus, and a
 click elsewhere always does. A view that claims all three must give the user another way out, such as a claimed
