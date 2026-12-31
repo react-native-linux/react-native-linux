@@ -704,7 +704,8 @@ void InputDispatcher::dispatchContact(InputEvent event, const PointerTarget& dow
     if (found == contacts_.end()) {
         return;
     }
-    auto& [touch, emitter, transform, primary, downTag, focusTag] = found->second;
+    auto& [touch, emitter, transform, primary, downTag, focusTag, hasMoved] = found->second;
+    hasMoved = hasMoved || move;
     if (!mouse && !down && !move) {
         event.surfacePoint = touch.pagePoint;
     } else {
@@ -729,6 +730,11 @@ void InputDispatcher::dispatchContact(InputEvent event, const PointerTarget& dow
     facebook::react::Touches active;
     for (const auto& [id, contact] : contacts_) {
         active.insert(contact.touch);
+    }
+    // A gesture that activated by a timer has no move to take React's responder with, and React negotiates it on no
+    // event between that and the release (#946).
+    if (event.kind == InputEventKind::TouchUp && !hasMoved) {
+        emitter->onTouchMove(makeTouchEvent(touch, active, true));
     }
     auto payload = makeTouchEvent(touch, std::move(active), down || move);
     if (down) {

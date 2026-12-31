@@ -71,10 +71,10 @@ index 0000000..f40f65f
 +  );
 +}
 diff --git a/packages/react-native-gesture-handler/src/web/tools/GestureHandlerLinuxDelegate.ts b/packages/react-native-gesture-handler/src/web/tools/GestureHandlerLinuxDelegate.ts
-index eb9f9b8..7989f9d 100644
+index a5e763b..11d9619 100644
 --- a/packages/react-native-gesture-handler/src/web/tools/GestureHandlerLinuxDelegate.ts
 +++ b/packages/react-native-gesture-handler/src/web/tools/GestureHandlerLinuxDelegate.ts
-@@ -30,7 +30,11 @@ export class GestureHandlerLinuxDelegate
+@@ -32,7 +32,11 @@ export class GestureHandlerLinuxDelegate
      }
  
      this.gestureHandler = handler;
@@ -88,7 +88,7 @@ index eb9f9b8..7989f9d 100644
        new LinuxPointerEventManager(this.view as unknown as HTMLElement, false),
      ];
 diff --git a/packages/react-native-gesture-handler/src/web/tools/LinuxPointerRouter.ts b/packages/react-native-gesture-handler/src/web/tools/LinuxPointerRouter.ts
-index 92565a8..3841c57 100644
+index cbbc5d7..f19c806 100644
 --- a/packages/react-native-gesture-handler/src/web/tools/LinuxPointerRouter.ts
 +++ b/packages/react-native-gesture-handler/src/web/tools/LinuxPointerRouter.ts
 @@ -5,14 +5,17 @@
@@ -167,4 +167,4 @@ index 92565a8..3841c57 100644
 +
  const views = new Set<LinuxView>();
  const activeGestures = new Set<unknown>();
- 
+ let isContactOpen = false;

@@ -1,37 +1,82 @@
 diff --git a/packages/react-native-gesture-handler/src/components/GestureHandlerRootView.linux.tsx b/packages/react-native-gesture-handler/src/components/GestureHandlerRootView.linux.tsx
-index 50c6247..d284df4 100644
+index 50c6247..cb32634 100644
 --- a/packages/react-native-gesture-handler/src/components/GestureHandlerRootView.linux.tsx
 +++ b/packages/react-native-gesture-handler/src/components/GestureHandlerRootView.linux.tsx
-@@ -3,6 +3,7 @@ import { PropsWithChildren } from 'react';
+@@ -3,13 +3,33 @@ import { PropsWithChildren } from 'react';
  import { View, ViewProps, StyleSheet } from 'react-native';
  import GestureHandlerRootViewContext from '../GestureHandlerRootViewContext';
  import {
-+  isAnyLinuxGestureActive,
++  isLinuxContactClaimed,
++  isLinuxResponderClaimed,
++  releaseLinuxContacts,
    RootPointerEvent,
    routeLinuxPointerEvent,
  } from '../web/tools/LinuxPointerRouter';
-@@ -32,6 +33,8 @@ export default function GestureHandlerRootView({
+ 
++interface SwitchChangeEvent {
++  nativeEvent: { value?: unknown };
++  stopPropagation(): void;
++}
++
+ export interface GestureHandlerRootViewProps
+   extends PropsWithChildren<ViewProps> {}
+ 
++// View declares no onChange, which a Switch below the root bubbles.
++const changeCapture: object = {
++  onChangeCapture: (event: SwitchChangeEvent) => {
++    if (
++      isLinuxContactClaimed() &&
++      typeof event.nativeEvent.value === 'boolean'
++    ) {
++      event.stopPropagation();
++    }
++  },
++};
++
+ // The capture phase sees every pointer event under the root before any child handles it, which is where the web
+ // engine's views would have received theirs.
+ export default function GestureHandlerRootView({
+@@ -32,6 +52,21 @@ export default function GestureHandlerRootView({
          onPointerCancelCapture={(event: RootPointerEvent) =>
            routeLinuxPointerEvent('pointercancel', event)
          }
-+        onMoveShouldSetResponderCapture={isAnyLinuxGestureActive}
++        onMoveShouldSetResponderCapture={isLinuxResponderClaimed}
++        onClickCapture={(event) => {
++          // A click from the keyboard carries no pointerType and belongs to no contact.
++          if (isLinuxContactClaimed() && 'pointerType' in event.nativeEvent) {
++            event.stopPropagation();
++          }
++        }}
++        {...changeCapture}
++        onTouchEndCapture={(event) =>
++          releaseLinuxContacts(event.nativeEvent.touches.length)
++        }
++        onTouchCancelCapture={(event) =>
++          releaseLinuxContacts(event.nativeEvent.touches.length)
++        }
 +        onResponderTerminationRequest={() => false}
          {...rest}
        />
      </GestureHandlerRootViewContext.Provider>
 diff --git a/packages/react-native-gesture-handler/src/web/tools/GestureHandlerLinuxDelegate.ts b/packages/react-native-gesture-handler/src/web/tools/GestureHandlerLinuxDelegate.ts
-index 48d6cd3..eb9f9b8 100644
+index 48d6cd3..a5e763b 100644
 --- a/packages/react-native-gesture-handler/src/web/tools/GestureHandlerLinuxDelegate.ts
 +++ b/packages/react-native-gesture-handler/src/web/tools/GestureHandlerLinuxDelegate.ts
-@@ -10,6 +10,7 @@ import {
+@@ -1,3 +1,4 @@
++import { SingleGestureName } from '../../v3/types';
+ import type IGestureHandler from '../handlers/IGestureHandler';
+ import type EventManager from './EventManager';
+ import GestureHandlerOrchestrator from './GestureHandlerOrchestrator';
+@@ -10,6 +11,8 @@ import {
    forgetLinuxView,
    type LinuxElement,
    LinuxView,
++  claimLinuxContact,
 +  setLinuxGestureActive,
  } from './LinuxPointerRouter';
  
  // The web delegate's job on a React Native element: the bounds come from the element's own
-@@ -86,10 +87,22 @@ export class GestureHandlerLinuxDelegate
+@@ -86,10 +89,26 @@ export class GestureHandlerLinuxDelegate
    }
  
    onBegin(): void {}
@@ -42,6 +87,10 @@ index 48d6cd3..eb9f9b8 100644
 +
 +  onActivate(): void {
 +    setLinuxGestureActive(this, true);
++    // A Native gesture wraps the control it must let work.
++    if (this.gestureHandler.name !== SingleGestureName.Native) {
++      claimLinuxContact();
++    }
 +  }
 +
 +  onEnd(): void {
@@ -58,7 +107,7 @@ index 48d6cd3..eb9f9b8 100644
  
    destroy(): void {
      this.eventManagers.forEach((manager) => manager.unregisterListeners());
-@@ -97,6 +110,7 @@ export class GestureHandlerLinuxDelegate
+@@ -97,6 +116,7 @@ export class GestureHandlerLinuxDelegate
    }
  
    private forgetView(): void {
@@ -67,18 +116,19 @@ index 48d6cd3..eb9f9b8 100644
        forgetLinuxView(this.view);
        this.view = null;
 diff --git a/packages/react-native-gesture-handler/src/web/tools/LinuxPointerRouter.ts b/packages/react-native-gesture-handler/src/web/tools/LinuxPointerRouter.ts
-index d92a2b1..92565a8 100644
+index d92a2b1..cbbc5d7 100644
 --- a/packages/react-native-gesture-handler/src/web/tools/LinuxPointerRouter.ts
 +++ b/packages/react-native-gesture-handler/src/web/tools/LinuxPointerRouter.ts
-@@ -65,6 +65,22 @@ export class LinuxView {
+@@ -65,6 +65,41 @@ export class LinuxView {
  }
  
  const views = new Set<LinuxView>();
 +const activeGestures = new Set<unknown>();
++let isContactOpen = false;
++let isContactClaimed = false;
 +
-+// A gesture that activates takes the pointer from React's responder: GestureHandlerRootView.linux claims the
-+// responder while any gesture is active, so a Pressable under it ends with pressOut and no press, as RNGH cancels
-+// the JavaScript responder on Android and iOS.
++// A gesture that activates takes the pointer from React: GestureHandlerRootView.linux claims the responder, so a
++// Pressable under it ends with pressOut and no press, as RNGH cancels the JavaScript responder on Android and iOS.
 +export function setLinuxGestureActive(gesture: unknown, isActive: boolean): void {
 +  if (isActive) {
 +    activeGestures.add(gesture);
@@ -87,9 +137,36 @@ index d92a2b1..92565a8 100644
 +  }
 +}
 +
-+export function isAnyLinuxGestureActive(): boolean {
-+  return activeGestures.size > 0;
++// Every gesture but a Native one also claims the contacts, which stops their click and Switch change. The claim
++// outlives the gesture, which ends before the release reaches React. A gesture activated by hand after the last
++// contact lifted claims nothing: no release would follow to clear it.
++export function claimLinuxContact(): void {
++  isContactClaimed = isContactOpen;
++}
++
++export function releaseLinuxContacts(remaining: number): void {
++  if (remaining === 0) {
++    isContactOpen = false;
++    isContactClaimed = false;
++  }
++}
++
++export function isLinuxContactClaimed(): boolean {
++  return isContactClaimed;
++}
++
++export function isLinuxResponderClaimed(): boolean {
++  return isContactClaimed || activeGestures.size > 0;
 +}
  const captures = new Map<number, LinuxView[]>();
  const capturedTarget = {
    tagName: 'VIEW',
+@@ -111,6 +146,8 @@ export function routeLinuxPointerEvent(
+   };
+ 
+   if (type === 'pointerdown') {
++    // Only the primary button and a finger are touches, so only they are released by releaseLinuxContacts.
++    isContactOpen ||= event.button === 0;
+     const target = rootEvent.target as LinuxElement;
+     const receivers = [...views].filter((view) =>
+       view.element.contains(target)

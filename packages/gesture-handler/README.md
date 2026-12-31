@@ -23,11 +23,15 @@ that Linux runs that engine, so no fourth implementation exists. Linux supplies 
 - `attachHandlers` passes Linux the same callback ref as web, so a `runOnJS(true)` gesture's callbacks run straight
   from the engine.
 
-- A gesture that activates takes the pointer from React's responder: while any gesture is active, the root view
-  claims the responder in the capture phase, so a `Pressable` under it ends with `pressOut` and no `press`, as
-  RNGH cancels the JavaScript responder on Android and iOS. The platform sends each pointer event before the touch
-  event of the same step, so the move that activates a gesture is the move that takes the pointer
-  (`gesture-pan-over-pressable`).
+- A gesture that activates takes the pointer from React: the root view claims the responder, so a `Pressable` under
+  it ends with `pressOut` and no `press`. Every gesture but a Native one holds that claim until the contacts lift and
+  also stops the click and the `Switch` change of the release, as RNGH cancels the views below on Android and iOS. Clicks and toggles from the
+  keyboard are unaffected. A `Tap` around a `Pressable` or `Switch` therefore takes its press too. The platform sends
+  each pointer event before the touch event of the same step, so the move that activates a gesture is the move that
+  takes the pointer (`gesture-pan-over-pressable`). A contact that never moved gets one `touchMove` in place before its
+  `touchEnd`, which lets a `LongPress` that activated by its timer take it (`gesture-claimed-click`). A `PanResponder`
+  whose `onMoveShouldSetPanResponder` always answers `true` claims on that move as well, and takes a mouse tap from
+  the control inside it, as a finger's jitter already does.
 
 Recognition therefore runs on the JavaScript thread, the trade-off the decision accepted. The builder API's worklet
 callbacks (`REANIMATED_WORKLET`) are #95's; the hook API's run as described below.
@@ -53,7 +57,8 @@ Native runtime, where the Linux module lives.
 
 The [E2E scenarios](e2e) cover [hook gestures](e2e/hook-gestures.json),
 [swipeable rows](e2e/reanimated-swipeable.json), [pointer ownership](e2e/pan-over-pressable.json),
-[long presses](e2e/long-press.json), [native controls](e2e/native-view.json) and
+[long presses](e2e/long-press.json), [native controls](e2e/native-view.json),
+[claimed clicks](e2e/claimed-click.json) and
 [gesture composition](e2e/compositions.json). They use virtual Wayland input.
 
 The [touchscreen scenario](e2e/touchscreen.json) checks cancellation, ID reuse, a single Pressable tap and
@@ -64,8 +69,6 @@ the Wayland connection separately over a socket pair.
 Dragging a finger does not scroll a `ScrollView` yet. Lifting inside a row can accidentally fire its
 `onPress` ([#942](https://github.com/react-native-linux/react-native-linux/issues/942)).
 React Native has one responder, so cancelling a touch can also end a held mouse press.
-A pan ending on its starting control can still trigger a native click or toggle a Switch with either
-input device ([#946](https://github.com/react-native-linux/react-native-linux/issues/946)).
 Touchscreen pinch and rotation remain deferred. Physical touchpad and touchscreen verification, other controls,
 `shouldActivateOnStart` and the flagship board remain tracked in
 [#168](https://github.com/react-native-linux/react-native-linux/issues/168).
@@ -75,7 +78,7 @@ Touchscreen pinch and rotation remain deferred. Physical touchpad and touchscree
 | Patch | What it changes | Deletion trigger |
 | --- | --- | --- |
 | `0001-linux-platform` | Adds the Linux gesture module, delegate and pointer routing, takes the web branch of `attachHandlers` on Linux, and asks `hasDisplayContents` for a computed style only where a DOM exists | Upstream accepting a `linux` platform: the files are already in the shape of that contribution |
-| `0002-linux-pointer-ownership` | Tracks which gestures are active, and makes the Linux root view claim the responder while any is | The same as `0001` |
+| `0002-linux-pointer-ownership` | Keeps an activated gesture's claim on the contacts: the Linux root view takes the responder and stops their click and `Switch` change | The same as `0001` |
 | `0003-linux-native-view` | Skips the `rnghtext` attribute and the DOM lifecycle events for a Native recognizer on a Linux view | The same as `0001` |
 | `0004-linux-shared-value-config` | Adds `NativeProxy.linux.ts`: the web proxy, with SharedValue config updates scheduled back onto the React Native runtime | The same as `0001` |
 | `0005-linux-hook-detectors` | Adds `HostGestureDetector.linux.tsx` and `ReanimatedNativeDetector.linux.tsx` for the hook API, and bounds a detector's own `display: contents` view by its children | The same as `0001` |

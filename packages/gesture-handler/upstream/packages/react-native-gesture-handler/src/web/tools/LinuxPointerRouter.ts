@@ -97,10 +97,11 @@ function contentsBoundingRect(element: LinuxElement): LinuxRect {
 
 const views = new Set<LinuxView>();
 const activeGestures = new Set<unknown>();
+let isContactOpen = false;
+let isContactClaimed = false;
 
-// A gesture that activates takes the pointer from React's responder: GestureHandlerRootView.linux claims the
-// responder while any gesture is active, so a Pressable under it ends with pressOut and no press, as RNGH cancels
-// the JavaScript responder on Android and iOS.
+// A gesture that activates takes the pointer from React: GestureHandlerRootView.linux claims the responder, so a
+// Pressable under it ends with pressOut and no press, as RNGH cancels the JavaScript responder on Android and iOS.
 export function setLinuxGestureActive(gesture: unknown, isActive: boolean): void {
   if (isActive) {
     activeGestures.add(gesture);
@@ -109,8 +110,26 @@ export function setLinuxGestureActive(gesture: unknown, isActive: boolean): void
   }
 }
 
-export function isAnyLinuxGestureActive(): boolean {
-  return activeGestures.size > 0;
+// Every gesture but a Native one also claims the contacts, which stops their click and Switch change. The claim
+// outlives the gesture, which ends before the release reaches React. A gesture activated by hand after the last
+// contact lifted claims nothing: no release would follow to clear it.
+export function claimLinuxContact(): void {
+  isContactClaimed = isContactOpen;
+}
+
+export function releaseLinuxContacts(remaining: number): void {
+  if (remaining === 0) {
+    isContactOpen = false;
+    isContactClaimed = false;
+  }
+}
+
+export function isLinuxContactClaimed(): boolean {
+  return isContactClaimed;
+}
+
+export function isLinuxResponderClaimed(): boolean {
+  return isContactClaimed || activeGestures.size > 0;
 }
 const captures = new Map<number, LinuxView[]>();
 const capturedTarget = {
@@ -163,6 +182,8 @@ export function routeLinuxPointerEvent(
   GestureHandlerOrchestrator.instance.cleanupFinishedHandlers();
 
   if (type === 'pointerdown') {
+    // Only the primary button and a finger are touches, so only they are released by releaseLinuxContacts.
+    isContactOpen ||= event.button === 0;
     const target = rootEvent.target as LinuxElement;
     const receivers = [...views].filter((view) =>
       view.element.contains(target)
