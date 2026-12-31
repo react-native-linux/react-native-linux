@@ -2478,6 +2478,22 @@ TEST(RetainedSceneTextInputTest, DeletingAFieldForgetsItsEditorState) {
     EXPECT_FALSE(snapshot[0].editor.value().state.isCaretVisible);
 }
 
+/** The controller can still hold a field the mount thread deletes, and React can mount another one under its tag. */
+TEST(RetainedSceneTextInputTest, TextPublishedForADeletedFieldIsNotTheNextFieldsText) {
+    RetainedScene scene;
+    const ShadowView deleted = makeTextInput(2, textInputFrame(), "old", textInputProps());
+
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, deleted);
+    scene.removeChild(kSurfaceTag, deleted);
+    scene.deleteNode(2);
+
+    EXPECT_FALSE(scene.setEditorState(2, publishedState("old")));
+
+    addChild(scene, kSurfaceTag, makeTextInput(2, textInputFrame(), "new", textInputProps()));
+    EXPECT_EQ(paintedText(scene), "new");
+}
+
 #pragma mark - transformed rows under scroll (#47)
 
 // The fixture both scroll tests build: a ScrollView clipping its rows, plus two transformed rows inside it.

@@ -172,6 +172,14 @@ globalThis.render = (props) => {
   commit();
 };
 globalThis.unmount = () => commit(false);
+globalThis.showMention = () => {
+  const value = node(4, 'TextInput', { accessible: true, width: 240, height: 48, text: 'see ' });
+  const mention = node(6, 'RCTVirtualText', { color: 0xff0000ff | 0 });
+  fabric.appendChild(mention, node(8, 'RawText', { text: '@you' }));
+  fabric.appendChild(value, mention);
+  rows.push(value);
+  commit(false);
+};
 globalThis.mountAgain = (text) => {
   eventCount = 0;
   field = node(2, 'TextInput', { accessible: true, width: 240, text, ...globalThis.fieldProps });
@@ -185,6 +193,8 @@ fabric.registerEventHandler((handle, type, payload) => {
     if (text !== payload.text) {
       fabric.dispatchCommand(field, 'setTextAndSelection', [eventCount, text, -1, -1]);
     }
+  } else if (type === 'topContentSizeChange') {
+    globalThis.contentHeight = payload.contentSize.height;
   }
 });
 commit();
@@ -373,6 +383,53 @@ TEST_F(TypingTest, AStyleOnlyCommitIsInTheNextFrameFocusedOrNot) {
         settle();
     }
 }
+
+// The state write of the letter carries the colour the field had when the key was pressed.
+TEST_F(TypingTest, AStyleCommitOvertakenByTheLettersStateKeepsItsStyle) {
+    mount(kAccept, "{ height: 48, color: 0xffff0000 | 0 }");
+    run("const commitStyle = globalThis.render; globalThis.render = () => {};"
+        "globalThis.recolour = () => commitStyle({ color: 0xff0000ff | 0 });");
+    std::promise<void> release = blockJavaScript();
+
+    reactHost_.reactInstance().getUnbufferedRuntimeExecutor()([](facebook::jsi::Runtime& runtime) {
+        runtime.global().getPropertyAsFunction(runtime, "recolour").call(runtime);
+    });
+    press("d", "d");
+    release.set_value();
+    settle();
+
+    const auto text = paintedPrimitive().text.value().attributedString;
+
+    ASSERT_EQ(text->getString(), "abcd");
+    EXPECT_EQ(text->getFragments().front().textAttributes.foregroundColor,
+              facebook::react::colorFromRGBA(0, 0, 255, 255));
+}
+
+TEST_F(TypingTest, ANestedTextOfTheValueKeepsItsStyle) {
+    mount(kAccept);
+    run("showMention();");
+    frame({});
+
+    const auto fragments = paintedPrimitive().text.value().attributedString->getFragments();
+
+    ASSERT_EQ(fragments.size(), 2U);
+    EXPECT_EQ(fragments.front().string, "see ");
+    EXPECT_EQ(fragments.back().string, "@you");
+    EXPECT_EQ(fragments.back().textAttributes.foregroundColor, facebook::react::colorFromRGBA(0, 0, 255, 255));
+}
+
+// The sanitizer presets build without Skia, and there a text has no size.
+#ifdef RNL_ENABLE_IMAGES
+TEST_F(TypingTest, AnUntouchedEmptyFieldIsMeasuredInItsOwnFontSize) {
+    mount(kAccept, "{ multiline: true, minHeight: 48, fontSize: 30, text: '' }");
+
+    EXPECT_GE(onJavaScriptThread<double>(reactHost_,
+                                         [](facebook::jsi::Runtime& runtime) {
+                                             return runtime.global().getProperty(runtime, "contentHeight").asNumber();
+                                         }),
+              30.0);
+}
+#endif
 
 TEST_F(TypingTest, AComposingRunIsPaintedWithItsUnderlineWhileJavaScriptIsBlocked) {
     mount(kAccept);

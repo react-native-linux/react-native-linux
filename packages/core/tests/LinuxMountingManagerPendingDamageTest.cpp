@@ -27,6 +27,13 @@ ShadowView taggedView() {
     return shadowView;
 }
 
+void mountTaggedView(LinuxMountingManager& mountingManager) {
+    ShadowViewMutation::List mutations;
+
+    mutations.push_back(ShadowViewMutation::CreateMutation(taggedView()));
+    mountingManager.executeMount(kSurfaceId, transactionOf(std::move(mutations)));
+}
+
 TEST(LinuxMountingManagerPendingDamageTest, StartsWithNoPendingDamage) {
     LinuxMountingManager mountingManager;
 
@@ -43,10 +50,8 @@ TEST(LinuxMountingManagerPendingDamageTest, AnEmptyTransactionLeavesItUnset) {
 
 TEST(LinuxMountingManagerPendingDamageTest, ANonEmptyTransactionSetsItUntilTheFrameIsTaken) {
     LinuxMountingManager mountingManager;
-    ShadowViewMutation::List mutations;
 
-    mutations.push_back(ShadowViewMutation::CreateMutation(taggedView()));
-    mountingManager.executeMount(kSurfaceId, transactionOf(std::move(mutations)));
+    mountTaggedView(mountingManager);
 
     EXPECT_TRUE(mountingManager.hasPendingDamage());
 
@@ -85,6 +90,8 @@ TEST(LinuxMountingManagerPendingDamageTest, AnUnchangedFocusLeavesItClear) {
 TEST(LinuxMountingManagerPendingDamageTest, AnEditorStateThatMovedSetsIt) {
     LinuxMountingManager mountingManager;
 
+    mountTaggedView(mountingManager);
+    mountingManager.takeFrame();
     mountingManager.setEditorState(kTag, SceneEditorState{.caretUtf16 = 1, .isCaretVisible = true});
 
     EXPECT_TRUE(mountingManager.hasPendingDamage());
@@ -93,6 +100,8 @@ TEST(LinuxMountingManagerPendingDamageTest, AnEditorStateThatMovedSetsIt) {
 TEST(LinuxMountingManagerPendingDamageTest, AnUnchangedEditorStateLeavesItClear) {
     LinuxMountingManager mountingManager;
 
+    mountTaggedView(mountingManager);
+    mountingManager.takeFrame();
     mountingManager.setEditorState(kTag, SceneEditorState{});
 
     EXPECT_FALSE(mountingManager.hasPendingDamage());

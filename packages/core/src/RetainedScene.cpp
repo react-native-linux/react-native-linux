@@ -1845,6 +1845,14 @@ bool RetainedScene::setFocus(facebook::react::Tag tag, bool isFocusVisible,
 }
 
 bool RetainedScene::setEditorState(facebook::react::Tag tag, const SceneEditorState& editorState) {
+    const auto node = nodes_.find(tag);
+
+    // The field was unmounted after the controller looked at it. A state kept for it would paint the next field that
+    // gets its tag.
+    if (node == nodes_.end()) {
+        return false;
+    }
+
     SceneEditorState& current = editorStates_[tag];
 
     if (std::tie(current.caretUtf16, current.selectionBeginUtf16, current.selectionEndUtf16,
@@ -1859,8 +1867,7 @@ bool RetainedScene::setEditorState(facebook::react::Tag tag, const SceneEditorSt
 
     current = editorState;
 
-    if (const auto node = nodes_.find(tag);
-        node != nodes_.end() && node->second.editor.has_value() && editorState.text != nullptr) {
+    if (node->second.editor.has_value() && editorState.text != nullptr) {
         writeEditorText(node->second, *editorState.text);
     }
 

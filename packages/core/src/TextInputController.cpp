@@ -576,9 +576,10 @@ void TextInputController::publish(TextInputField& field) {
     const std::string displayed = field.editor.displayText();
     const facebook::react::TextInputState& stateData = field.shadowNode->getStateData();
     const int eventCount = field.editor.mostRecentEventCount();
-    const facebook::react::AttributedString& stateText = stateData.attributedStringBox.getValue();
-    const bool isStateTextCurrent = stateText.getString() == displayed;
-    const bool isStateCurrent = isStateTextCurrent && stateData.mostRecentEventCount == eventCount;
+    const bool isStateCurrent = stateData.attributedStringBox.getValue().getString() == displayed &&
+                                stateData.mostRecentEventCount == eventCount;
+    // React's own value keeps the styles of its nested texts. An empty one has no attributes to measure with.
+    const bool isReactTreeText = !displayed.empty() && stateData.reactTreeAttributedString.getString() == displayed;
 
     if (!isStateCurrent && (field.writtenEventCount != eventCount || field.writtenSecure != props.secureTextEntry)) {
         writeState(field);
@@ -604,7 +605,7 @@ void TextInputController::publish(TextInputField& field) {
         .scrollOffsetY = field.scrollOffsetY,
         .isCaretVisible = isFocused && isCaretVisible_,
         .text = std::make_shared<const facebook::react::AttributedString>(
-            isStateTextCurrent ? stateText : makeAttributedString(props, displayed))};
+            isReactTreeText ? stateData.reactTreeAttributedString : makeAttributedString(props, displayed))};
 
 #ifdef RNL_ENABLE_TEXT_GEOMETRY
     const facebook::react::Rect box = contentBox(*field.shadowNode);
