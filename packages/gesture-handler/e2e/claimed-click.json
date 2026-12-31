@@ -36,6 +36,11 @@
     "button left release",
     "sleep 500",
     "click 200 260",
+    "sleep 500",
+    "click 200 380",
+    "await claimed: single tap",
+    "sleep 300",
+    "click 120 120",
     "sleep 500"
   ],
   "expect": [
@@ -46,7 +51,9 @@
     "claimed: click 1",
     "claimed: long press end success=true",
     "claimed: press out",
-    "claimed: press 1"
+    "claimed: press 1",
+    "claimed: single tap",
+    "claimed: toggle 3 value=true"
   ],
-  "reject": ["claimed: toggle 3", "claimed: click 2", "claimed: press 2"]
+  "reject": ["claimed: toggle 4", "claimed: click 2", "claimed: press 2"]
 }

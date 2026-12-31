@@ -12,7 +12,7 @@ index 58e0d6f..a1192b5 100644
  
      for (let i = this.gestureHandlers.length - 1; i >= 0; --i) {
 diff --git a/packages/react-native-gesture-handler/src/web/tools/LinuxPointerRouter.ts b/packages/react-native-gesture-handler/src/web/tools/LinuxPointerRouter.ts
-index 3841c57..c40127d 100644
+index f19c806..49edf1b 100644
 --- a/packages/react-native-gesture-handler/src/web/tools/LinuxPointerRouter.ts
 +++ b/packages/react-native-gesture-handler/src/web/tools/LinuxPointerRouter.ts
 @@ -3,6 +3,8 @@
@@ -24,7 +24,7 @@ index 3841c57..c40127d 100644
  type PointerListener = (event: LinuxPointerEvent) => void;
  
  interface LinuxRect {
-@@ -155,6 +157,11 @@ export function routeLinuxPointerEvent(
+@@ -174,6 +176,11 @@ export function routeLinuxPointerEvent(
      target: capturedTarget,
    };
  
@@ -34,5 +34,5 @@ index 3841c57..c40127d 100644
 +  GestureHandlerOrchestrator.instance.cleanupFinishedHandlers();
 +
    if (type === 'pointerdown') {
-     const target = rootEvent.target as LinuxElement;
-     const receivers = [...views].filter((view) =>
+     // Only the primary button and a finger are touches, so only they are released by releaseLinuxContacts.
+     isContactOpen ||= event.button === 0;

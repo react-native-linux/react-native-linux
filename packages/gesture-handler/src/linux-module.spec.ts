@@ -394,6 +394,14 @@ const claimAfterReleases = (router: unknown): unknown[] =>
     return methodOf(router, "isLinuxContactClaimed")();
   });
 
+it("does not claim for a gesture that activates after the last contact lifted", async () => {
+  const router: unknown = await import(routerPath);
+  claimAfterReleases(router);
+  methodOf(router, "claimLinuxContact")();
+
+  expect(methodOf(router, "isLinuxContactClaimed")()).toBe(false);
+});
+
 it("claims the contacts for an activated pan, not for a Native recognizer, until the last one lifts", async () => {
   const router: unknown = await import(routerPath);
   claimAfterReleases(router);

@@ -97,6 +97,7 @@ function contentsBoundingRect(element: LinuxElement): LinuxRect {
 
 const views = new Set<LinuxView>();
 const activeGestures = new Set<unknown>();
+let isContactOpen = false;
 let isContactClaimed = false;
 
 // A gesture that activates takes the pointer from React: GestureHandlerRootView.linux claims the responder, so a
@@ -110,13 +111,15 @@ export function setLinuxGestureActive(gesture: unknown, isActive: boolean): void
 }
 
 // Every gesture but a Native one also claims the contacts, which stops their click and Switch change. The claim
-// outlives the gesture, which ends before the release reaches React.
+// outlives the gesture, which ends before the release reaches React. A gesture activated by hand after the last
+// contact lifted claims nothing: no release would follow to clear it.
 export function claimLinuxContact(): void {
-  isContactClaimed = true;
+  isContactClaimed = isContactOpen;
 }
 
 export function releaseLinuxContacts(remaining: number): void {
   if (remaining === 0) {
+    isContactOpen = false;
     isContactClaimed = false;
   }
 }
@@ -179,6 +182,8 @@ export function routeLinuxPointerEvent(
   GestureHandlerOrchestrator.instance.cleanupFinishedHandlers();
 
   if (type === 'pointerdown') {
+    // Only the primary button and a finger are touches, so only they are released by releaseLinuxContacts.
+    isContactOpen ||= event.button === 0;
     const target = rootEvent.target as LinuxElement;
     const receivers = [...views].filter((view) =>
       view.element.contains(target)

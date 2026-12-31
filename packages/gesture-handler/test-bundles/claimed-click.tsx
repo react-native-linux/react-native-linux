@@ -12,6 +12,7 @@ const styles = StyleSheet.create({
   row: { backgroundColor: "#3b82f6", height: 80, left: 100, position: "absolute", top: 220, width: 300 },
   rowButton: { height: 80, width: 300 },
   root: { flex: 1 },
+  taps: { backgroundColor: "#f97316", height: 80, left: 100, position: "absolute", top: 340, width: 300 },
   switch: { height: 40, left: 100, position: "absolute", top: 40, width: 80 },
   tile: { backgroundColor: "#22c55e", height: 80, left: 260, position: "absolute", top: 20, width: 160 },
 });
@@ -28,6 +29,17 @@ const longPress = Gesture.LongPress()
   .onEnd((_event, success) => {
     console.log(`claimed: long press end success=${String(success)}`);
   });
+
+const tapTwice = Gesture.Tap().numberOfTaps(2).runOnJS(true);
+
+// Exclusive holds the single tap back until the double tap fails; its claim must not outlive its own contact.
+const tapOnce = Gesture.Tap()
+  .runOnJS(true)
+  .onStart(() => {
+    console.log("claimed: single tap");
+  });
+
+const taps = Gesture.Exclusive(tapTwice, tapOnce);
 
 const onValueChange = (value: boolean): void => {
   toggles += 1;
@@ -73,6 +85,9 @@ const ClaimedClickApp = (): React.JSX.Element => {
         <View style={styles.row}>
           <Pressable onPress={onPress} onPressOut={onPressOut} style={styles.rowButton} />
         </View>
+      </GestureDetector>
+      <GestureDetector gesture={taps}>
+        <View style={styles.taps} />
       </GestureDetector>
     </GestureHandlerRootView>
   );
