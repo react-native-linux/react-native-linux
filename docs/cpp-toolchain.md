@@ -657,7 +657,8 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   publishes work from another thread calls `FrameWake::signal` after it, and the loop drains the eventfd before it
   reads any state, so a change lands either in that read or in the next wait. A Debug build reports `[rnl-window] an
   idle wait expired with work pending` when the second passes and there is work nobody signalled, which fails every
-  e2e scenario. `idle-wake` also counts the sleeps (`maxIdleWaits`).
+  e2e scenario. `idle-wake` also counts the sleeps (`maxIdleWaits`), and
+  `idle-wake-caret` does with a focused field.
 
   A native delay on the frame thread is not a producer, so a new one needs a deadline in that wait. The caret blink is
   the only one today. These keep the display's rate instead: an animated image on screen, an `onScroll` its throttle
