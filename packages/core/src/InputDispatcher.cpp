@@ -477,6 +477,9 @@ void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands
 
     for (const SceneCommand& command : commands) {
         if (command.name == "blur") {
+            std::erase_if(hiddenFocus_,
+                          [&command](const HiddenFocus& hidden) { return hidden.family->getTag() == command.tag; });
+
             if (focusModel_.focusedTag() == command.tag) {
                 applyFocusTransition(focusModel_.focusTag(0, FocusOrigin::Keyboard), true);
             }
@@ -490,6 +493,12 @@ void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands
         }
 
         refreshFocusables();
+
+        // A hidden view refuses focus, so a `focus()` from its own `onBlur` must not take it from the screen over it.
+        if (const auto target = syncedRoot_ == nullptr ? nullptr : shadowNodeWithTag(syncedRoot_, command.tag);
+            target != nullptr && mountedNode(target->getFamily()).isHidden) {
+            continue;
+        }
 
         const std::optional<bool> focusVisible = readFocusVisible(command.args);
         const FocusTransition transition = focusVisible.has_value()
@@ -984,22 +993,48 @@ void InputDispatcher::syncFocusables() {
     focusableNodes_.clear();
     areFocusablesStale_ = true;
 
-    if (isSameOverlay) {
-        if (focusModel_.focusedTag() == kNoTag) {
-            return;
-        }
+    rememberHiddenFocus();
 
-        // The focused node survived the commit as a new clone. Holding the old one would measure the activation
-        // click against a frame that is no longer mounted.
-        if (std::shared_ptr<const facebook::react::ShadowNode> focused = newestFocusedNode(); focused != nullptr) {
-            focusedNode_ = std::move(focused);
-            markFocus();
+    const bool hasFocus = focusModel_.focusedTag() != kNoTag;
+    std::shared_ptr<const facebook::react::ShadowNode> focused =
+        isSameOverlay && hasFocus ? newestFocusedNode() : nullptr;
 
-            return;
-        }
+    // The focused node survived the commit as a new clone. Holding the old one would measure the activation
+    // click against a frame that is no longer mounted.
+    if (focused != nullptr) {
+        focusedNode_ = std::move(focused);
+        markFocus();
+    } else if (!isSameOverlay || hasFocus) {
+        refreshFocusables();
     }
 
-    refreshFocusables();
+    restoreShownFocus();
+}
+
+void InputDispatcher::rememberHiddenFocus() {
+    if (focusModel_.focusedTag() != kNoTag && mountedNode(focusedNode_->getFamily()).isHidden) {
+        hiddenFocus_.push_back(
+            {.family = focusedNode_->getFamilyShared(), .isFocusVisible = focusModel_.isFocusVisible()});
+    }
+}
+
+void InputDispatcher::restoreShownFocus() {
+    for (size_t index = hiddenFocus_.size(); index > 0; index--) {
+        const HiddenFocus hidden = hiddenFocus_[index - 1];
+        const MountedNode mounted = mountedNode(*hidden.family);
+
+        if (mounted.isHidden) {
+            continue;
+        }
+
+        hiddenFocus_.erase(hiddenFocus_.begin() + static_cast<std::ptrdiff_t>(index - 1));
+
+        if (mounted.node != nullptr && focusModel_.focusedTag() == kNoTag) {
+            refreshFocusables();
+            applyFocusTransition(focusModel_.focusTagWithVisibility(hidden.family->getTag(), hidden.isFocusVisible),
+                                 true);
+        }
+    }
 }
 
 void InputDispatcher::adoptChangedFields(const facebook::react::ShadowNode& shadowNode,
@@ -1031,22 +1066,25 @@ void InputDispatcher::adoptChangedFields(const facebook::react::ShadowNode& shad
     }
 }
 
-std::shared_ptr<const facebook::react::ShadowNode> InputDispatcher::newestFocusedNode() const {
+InputDispatcher::MountedNode InputDispatcher::mountedNode(const facebook::react::ShadowNodeFamily& family) const {
+    MountedNode mounted{.node = nullptr, .isHidden = false};
+
     if (syncedRoot_ == nullptr) {
-        return nullptr;
+        return mounted;
     }
 
-    std::shared_ptr<const facebook::react::ShadowNode> node;
-
-    for (const auto& [parent, index] : focusedNode_->getFamily().getAncestors(*syncedRoot_)) {
-        node = parent.get().getChildren()[static_cast<size_t>(index)];
-
-        if (isDisplayNone(*node)) {
-            return nullptr;
-        }
+    for (const auto& [parent, index] : family.getAncestors(*syncedRoot_)) {
+        mounted.node = parent.get().getChildren()[static_cast<size_t>(index)];
+        mounted.isHidden = mounted.isHidden || isDisplayNone(*mounted.node);
     }
 
-    return node != nullptr && isFocusableNode(*node) ? node : nullptr;
+    return mounted;
+}
+
+std::shared_ptr<const facebook::react::ShadowNode> InputDispatcher::newestFocusedNode() const {
+    const MountedNode mounted = mountedNode(focusedNode_->getFamily());
+
+    return mounted.node != nullptr && !mounted.isHidden && isFocusableNode(*mounted.node) ? mounted.node : nullptr;
 }
 
 void InputDispatcher::refreshFocusables() {

@@ -365,6 +365,160 @@ TEST_F(FocusAcrossCommitsTest, ACommitReleasesTheListOfTheTreeBeforeIt) {
     EXPECT_TRUE(dropped.expired());
 }
 
+/** A native stack hides the screen below with `display: none` and shows the same views again on a pop (#1025). */
+class FocusAcrossScreensTest : public FocusAcrossCommitsTest {
+protected:
+    static constexpr Tag kFirstScreenTag = 70;
+    static constexpr Tag kSecondScreenTag = 71;
+    static constexpr Tag kThirdScreenTag = 72;
+
+    std::shared_ptr<const ShadowNode> screen(Tag tag, ChildList children) {
+        return view(tag, folly::dynamic::object(), std::move(children));
+    }
+
+    std::shared_ptr<const ShadowNode> covered(const std::shared_ptr<const ShadowNode>& shadowNode) {
+        return cloneWithProps(*shadowNode, folly::dynamic::object("display", "none"));
+    }
+
+    std::shared_ptr<const ShadowNode> shown(const std::shared_ptr<const ShadowNode>& shadowNode) {
+        return cloneWithProps(*shadowNode, folly::dynamic::object("display", "flex"));
+    }
+
+    std::vector<Tag> commitAndTakeFocusedTags(ChildList children) {
+        present(std::move(children));
+        dispatcher_->dispatch({});
+
+        return takeFocusedTags();
+    }
+
+    bool drawsFocusRing(Tag tag) {
+        const react_native_linux::SceneSnapshot scene = mountingManager_->snapshotScene();
+
+        return std::ranges::any_of(
+            scene, [tag](const auto& primitive) { return primitive.tag == tag && primitive.focusRing; });
+    }
+
+    const std::shared_ptr<const ShadowNode> first_{screen(kFirstScreenTag, {field(kFieldTag)})};
+    const std::shared_ptr<const ShadowNode> second_{screen(kSecondScreenTag, {field(kModalFieldTag)})};
+};
+
+TEST_F(FocusAcrossScreensTest, EachScreenGetsItsFocusBackAsTheStackPops) {
+    const auto third = screen(kThirdScreenTag, {button(kSecondButtonTag)});
+
+    present({first_});
+    focus(kFieldTag);
+    present({covered(first_), second_});
+    focus(kModalFieldTag);
+    present({covered(first_), covered(second_), third});
+    dispatcher_->dispatch({});
+    takeEvents();
+
+    EXPECT_EQ(commitAndTakeFocusedTags({covered(first_), shown(second_)}), (std::vector<Tag>{kModalFieldTag}));
+    EXPECT_EQ(commitAndTakeFocusedTags({shown(first_)}), (std::vector<Tag>{kFieldTag}));
+    EXPECT_EQ(commitAndTakeFocusedTags({shown(first_)}), (std::vector<Tag>{}));
+}
+
+TEST_F(FocusAcrossScreensTest, TheHolderLeavingInTheSameCommitDoesNotKeepFocusFromTheScreenBelow) {
+    const auto above = screen(kSecondScreenTag, {button(kSecondButtonTag)});
+
+    present({first_});
+    focus(kFieldTag);
+    present({covered(first_), above});
+    focus(kSecondButtonTag);
+    takeEvents();
+    present({shown(first_)});
+    dispatcher_->dispatch({keyPress("a")});
+
+    const std::vector<std::string> events = takeEvents();
+
+    EXPECT_EQ(std::count(events.begin(), events.end(), "20:topFocus"), 1);
+    EXPECT_EQ(std::count(events.begin(), events.end(), "20:topKeyPress"), 1);
+}
+
+TEST_F(FocusAcrossScreensTest, ANodeShownWhileSomethingElseHoldsFocusIsNotFocusedLater) {
+    const auto bar = button(kInvokerTag);
+
+    present({first_, bar});
+    focus(kFieldTag);
+    present({covered(first_), bar});
+    focus(kInvokerTag);
+    takeEvents();
+
+    EXPECT_EQ(commitAndTakeFocusedTags({shown(first_), bar}), (std::vector<Tag>{}));
+
+    dispatcher_->dispatchCommands({{.tag = kInvokerTag, .name = "blur", .args = folly::dynamic::array()}});
+
+    EXPECT_EQ(commitAndTakeFocusedTags({shown(first_), bar}), (std::vector<Tag>{}));
+}
+
+TEST_F(FocusAcrossScreensTest, ABlurFromTheApplicationForgetsAHiddenNode) {
+    present({first_});
+    focus(kFieldTag);
+    present({covered(first_)});
+    dispatcher_->dispatchCommands({{.tag = kFieldTag, .name = "blur", .args = folly::dynamic::array()}});
+    takeEvents();
+
+    EXPECT_EQ(commitAndTakeFocusedTags({shown(first_)}), (std::vector<Tag>{}));
+}
+
+TEST_F(FocusAcrossScreensTest, AnUnmountedNodeIsForgotten) {
+    present({first_, second_});
+    focus(kFieldTag);
+    present({covered(first_), second_});
+    dispatcher_->dispatch({});
+    present({second_});
+    dispatcher_->dispatch({});
+    takeEvents();
+
+    EXPECT_EQ(commitAndTakeFocusedTags({shown(first_), second_}), (std::vector<Tag>{}));
+}
+
+TEST_F(FocusAcrossScreensTest, AFocusCommandForAHiddenNodeLeavesTheHolderAlone) {
+    present({first_});
+    focus(kFieldTag);
+    present({covered(first_), second_});
+    focus(kModalFieldTag);
+    takeEvents();
+    focus(kFieldTag);
+
+    EXPECT_EQ(takeEvents(), (std::vector<std::string>{}));
+}
+
+TEST_F(FocusAcrossScreensTest, TheRingComesBackAsItWas) {
+    present({first_});
+    dispatcher_->dispatch({keyPress("Tab")});
+    present({covered(first_)});
+    dispatcher_->dispatch({});
+    present({shown(first_)});
+    dispatcher_->dispatch({});
+
+    EXPECT_TRUE(drawsFocusRing(kFieldTag));
+
+    dispatcher_->dispatch({press(10, 10)});
+    present({covered(first_)});
+    dispatcher_->dispatch({});
+    present({shown(first_)});
+    dispatcher_->dispatch({});
+
+    EXPECT_FALSE(drawsFocusRing(kFieldTag));
+}
+
+TEST_F(FocusAcrossScreensTest, RestoringDoesNotScrollTheNodeIntoView) {
+    const auto below = view(kContainerTag, folly::dynamic::object("width", 100)("height", 500));
+    const auto page = screen(kFirstScreenTag, {scrollView(kPageScrollViewTag, {below, button(kInvokerTag)})});
+
+    present({page});
+    dispatcher_->dispatchCommands(
+        {{.tag = kInvokerTag, .name = "focus", .args = folly::dynamic::object("preventScroll", true)}});
+    present({covered(page)});
+    dispatcher_->dispatch({});
+    mountingManager_->takeCommands();
+    takeEvents();
+
+    EXPECT_EQ(commitAndTakeFocusedTags({shown(page)}), (std::vector<Tag>{kInvokerTag}));
+    EXPECT_TRUE(mountingManager_->takeCommands().empty());
+}
+
 /** `onShow`'s `ref.focus()` and `autoFocus` arrive as commands, which drain after the present and so win. */
 TEST_F(ModalFocusTest, AnApplicationFocusAfterThePresentWins) {
     present({button(kInvokerTag), modal(kModalTag, {button(kFirstButtonTag), button(kSecondButtonTag)})});

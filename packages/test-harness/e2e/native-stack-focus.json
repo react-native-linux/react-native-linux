@@ -1,0 +1,43 @@
+{
+  "name": "native-stack-focus",
+  "bundle": "native-stack-focus.tsx",
+  "harnessAutolinking": true,
+  "windowFlags": ["--no-decorations"],
+  "ready": "stack: board focus",
+  "frames": 600,
+  "steps": [
+    "key a press",
+    "key a release",
+    "await stack: board key a",
+    "key Return press",
+    "key Return release",
+    "await stack: settings focus",
+    "key b press",
+    "key b release",
+    "await stack: settings key b",
+    "key Return press",
+    "key Return release",
+    "await stack: more laid out",
+    "click 24 32",
+    "await stack: settings focus",
+    "key c press",
+    "key c release",
+    "await stack: settings key c",
+    "click 24 32",
+    "await stack: board focus",
+    "key d press",
+    "key d release",
+    "await stack: board key d"
+  ],
+  "expect": [
+    "stack: board focus",
+    "stack: board key a",
+    "stack: settings focus",
+    "stack: settings key b",
+    "stack: more laid out",
+    "stack: settings focus",
+    "stack: settings key c",
+    "stack: board focus",
+    "stack: board key d"
+  ]
+}
