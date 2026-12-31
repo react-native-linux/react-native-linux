@@ -101,7 +101,7 @@ public:
     /**
      * The loop is about to sleep because it has nothing to do (#711). Whatever counts frame time in the next
      * `deliverInput` starts there, so it advances by one frame of `framePeriod` and not by the whole sleep; only the
-     * caret blink counted the sleep itself.
+     * caret blink and `scrollEventThrottle` count the sleep itself.
      */
     void recordIdleWait(std::chrono::nanoseconds framePeriod);
 
@@ -120,7 +120,8 @@ public:
 
     /**
      * Feeds the window's `xdg_toplevel` state to `AppState` (#765), once per frame; `AppStateModel` emits only when
-     * the activation or the suspension actually changed.
+     * the activation or the suspension actually changed. The caret follows the activation, once there has been one: a
+     * compositor that never activates a window leaves its caret blinking.
      */
     void deliverToplevelState(const ToplevelState& state);
 
@@ -200,6 +201,7 @@ private:
     std::unique_ptr<FabricHost> fabricHost_;
     std::chrono::steady_clock::time_point lastFrameTime_{std::chrono::steady_clock::now()};
     std::optional<double> idleFrameMilliseconds_;
+    bool hasBeenActivated_{false};
     FrameClock frameClock_;
     FrameJournal frameJournal_;
     EventTimeMapper eventTimeMapper_;

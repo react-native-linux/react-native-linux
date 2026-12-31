@@ -1,0 +1,19 @@
+{
+  "name": "idle-wake-caret-inactive",
+  "bundle": "text-input-session.js",
+  "ready": "text-input-session: committed surface 1",
+  "frames": 120,
+  "minIdleGapMs": 2500,
+  "maxIdleWaits": 25,
+  "windowFlags": ["--no-decorations", "--inject-window-sequence", "{Activated}{Deactivated}"],
+  "steps": [
+    "sleep 500",
+    "key Tab press",
+    "key Tab release",
+    "sleep 3000",
+    "key Tab press",
+    "key Tab release",
+    "sleep 500"
+  ],
+  "expect": ["text-input-session: topFocus on address", "text-input-session: topFocus on button"]
+}

@@ -125,6 +125,9 @@ public:
 
     void dispatchCommand(const SceneCommand& command);
 
+    /** An inactive window hides its caret and does not blink it; an active one starts over with a visible caret. */
+    void setWindowActive(bool isActive);
+
     /**
      * Advances the caret blink by one frame, and reports whether the caret changed phase.
      *
@@ -218,6 +221,7 @@ private:
     facebook::react::Tag focusedTag_{0};
     double blinkMilliseconds_{0.0};
     bool isCaretVisible_{true};
+    bool isWindowActive_{true};
     bool isSelectingByPointer_{false};
     ScrollAxisLock axisLock_;
 };

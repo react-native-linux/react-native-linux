@@ -145,6 +145,9 @@ public:
      */
     bool advanceScroll(double frameMilliseconds, std::optional<double> elapsedMilliseconds = std::nullopt);
 
+    /** Whether the focused `<TextInput>` shows its caret and blinks it. An inactive window does neither (#711). */
+    void setWindowActive(bool isActive);
+
     /**
      * Advances the focused `<TextInput>`'s caret blink by one frame, and reports whether it changed phase. The
      * blink lives on the frame clock rather than on a timer because there is no timer in the frame path; a

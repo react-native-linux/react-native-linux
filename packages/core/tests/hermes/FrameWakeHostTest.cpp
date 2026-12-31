@@ -4,6 +4,7 @@
 #include "OnJavaScriptThread.h"
 #include "ReactHost.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cxxreact/JSBigString.h>
 #include <gtest/gtest.h>
@@ -85,6 +86,19 @@ TEST(FrameWakeHostTest, OnlyACaretInAFocusedFieldBoundsTheSleep) {
         EXPECT_TRUE(fabricHost->advanceCaretBlink(1));
         frame({});
         EXPECT_TRUE(fabricHost->hasPendingWork());
+    }
+
+    const auto isCaretVisible = [&fabricHost] {
+        return std::ranges::any_of(fabricHost->snapshotScene(), [](const ScenePrimitive& primitive) {
+            return primitive.editor.has_value() && primitive.editor->state.isCaretVisible;
+        });
+    };
+
+    for (const bool isActive : {false, true}) {
+        fabricHost->setWindowActive(isActive);
+        frame({});
+        EXPECT_EQ(isCaretVisible(), isActive);
+        EXPECT_EQ(fabricHost->millisecondsUntilCaretBlink().has_value(), isActive);
     }
 
     frame({tab});

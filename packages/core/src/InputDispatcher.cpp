@@ -538,6 +538,8 @@ void InputDispatcher::setTextInputFocusSink(TextInputFocusSink* textInputFocusSi
 
 bool InputDispatcher::canFieldScroll(facebook::react::Tag tag) const { return textInputController_.canScroll(tag); }
 
+void InputDispatcher::setWindowActive(bool isActive) { textInputController_.setWindowActive(isActive); }
+
 bool InputDispatcher::advanceCaretBlink(double frameMilliseconds) {
     return textInputController_.advanceCaretBlink(frameMilliseconds);
 }

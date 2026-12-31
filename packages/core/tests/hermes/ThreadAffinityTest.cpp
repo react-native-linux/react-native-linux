@@ -69,6 +69,7 @@ const std::vector<ForeignThreadCall> kForeignThreadCalls{
     {"FabricHost::dispatchInput", [](Hosts& hosts) { hosts.fabricHost->dispatchInput({}); }},
     {"FabricHost::injectFocusCommand", [](Hosts& hosts) { hosts.fabricHost->injectFocusCommand(1); }},
     {"FabricHost::advanceScroll", [](Hosts& hosts) { hosts.fabricHost->advanceScroll(kFrameMilliseconds); }},
+    {"FabricHost::setWindowActive", [](Hosts& hosts) { hosts.fabricHost->setWindowActive(true); }},
     {"FabricHost::advanceCaretBlink", [](Hosts& hosts) { hosts.fabricHost->advanceCaretBlink(kFrameMilliseconds); }},
     {"FabricHost::advanceImageAnimations",
      [](Hosts& hosts) { hosts.fabricHost->advanceImageAnimations(kFrameMilliseconds); }},

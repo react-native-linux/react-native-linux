@@ -237,6 +237,8 @@ void WindowSession::deliverActivationUrl(const std::string& url) {
 
 void WindowSession::deliverToplevelState(const ToplevelState& state) {
     reactHost_.appState().onToplevelStateChanged(state);
+    hasBeenActivated_ = hasBeenActivated_ || state.activated;
+    fabricHost_->setWindowActive(state.activated || !hasBeenActivated_);
 }
 
 void WindowSession::seedColorScheme() {

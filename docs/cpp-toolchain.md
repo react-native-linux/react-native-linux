@@ -7089,6 +7089,10 @@ Frame-driven, not timer-driven: `FabricHost::advanceCaretBlink` is called once p
 flips the phase every 600 ms, and every flip goes through `RetainedScene::setEditorState`, which damages that one
 field's frame and nothing else. There is no timer in the frame path and ADR-0001 says there will not be one.
 
+A window that loses activation hides the caret and stops the blink, as Chromium does, so it can sleep (#711). When it
+is active again, the caret starts visible with a full interval. A compositor that never activates the window leaves the
+caret blinking.
+
 A headless run **never advances it**, so the caret in a golden is always in its visible phase and a checked-in
 picture is reproducible. Any edit or caret move also resets the phase to visible, which is what makes a caret
 stay solid while a key is held down.
