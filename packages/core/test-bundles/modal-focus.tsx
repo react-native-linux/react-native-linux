@@ -3,9 +3,12 @@
 //
 // `modal-focus-keyboard` opens it with the keyboard: Tab and Shift+Tab cycle inside it only, Escape is its
 // `onRequestClose` and no back press, focus returns to the invoker, and the draft beneath keeps its text.
+// `modal-focus-held-key` holds the key that opens it: the repeats and the release press nothing inside it.
 // `modal-focus-wheel` turns the wheel over the modal's list, which must scroll and leave the page beneath still.
 import { useEffect, useState } from "react";
 import { AppRegistry, BackHandler, Modal, Pressable, ScrollView, TextInput, View } from "react-native";
+
+let firstPresses = 0;
 
 const log = (line: string): void => {
   console.log(`modal-focus: ${line}`);
@@ -61,8 +64,21 @@ const App = (): React.JSX.Element => {
           transparent
           visible={isOpen}
         >
-          <View style={{ backgroundColor: "rgba(0, 0, 0, 0.5)", flex: 1, padding: 80 }}>
-            <Control name="first" />
+          <View
+            onKeyDown={({ nativeEvent: { key, repeat } }) => {
+              if (repeat) {
+                log(`repeat ${key === " " ? "Space" : key}`);
+              }
+            }}
+            style={{ backgroundColor: "rgba(0, 0, 0, 0.5)", flex: 1, padding: 80 }}
+          >
+            <Control
+              name="first"
+              onPress={() => {
+                firstPresses += 1;
+                log(`press first ${String(firstPresses)}`);
+              }}
+            />
             <Control name="second" />
             <ScrollView onScroll={() => log("list scroll")} style={{ backgroundColor: "#f5f5f5", height: 200 }}>
               {rows()}

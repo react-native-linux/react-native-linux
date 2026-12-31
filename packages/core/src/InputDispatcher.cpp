@@ -65,6 +65,7 @@ constexpr char kFocusCommandName[] = "focus";
 constexpr char kScrollToCommandName[] = "scrollTo";
 constexpr char kPreventScrollArgument[] = "preventScroll";
 constexpr char kFocusVisibleArgument[] = "focusVisible";
+constexpr char kEnterKey[] = "Enter";
 constexpr char kEscapeKey[] = "Escape";
 constexpr facebook::react::Tag kNoTag = 0;
 
@@ -684,6 +685,10 @@ void InputDispatcher::finishTouch(const InputEvent& event, const Contact& contac
 void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
     const bool isComposing = textInputController_.isComposing();
 
+    if (event.kind == InputEventKind::KeyPress && !event.repeat && isActivationKey({}, event.key)) {
+        activationKeyDownTag_ = focusModel_.focusedTag();
+    }
+
     // The key reaches React before anything else, so a Tab is visible to the node that had focus rather than
     // swallowed by the platform, and a composing key is visible with `isComposing` set — react-native-windows
     // #5821 needs a handler to tell a real Enter from the one that commits an IME candidate. There is no return
@@ -739,7 +744,10 @@ void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
     }
 
     if (focusedNode_ != nullptr && isActivationKey(accessibilityRoleOf(*focusedNode_), event.key)) {
-        emitActivation(event);
+        // As in browsers, a held Enter clicks its control again and a held Space does not.
+        if (!event.repeat || (event.key == kEnterKey && focusModel_.focusedTag() == activationKeyDownTag_)) {
+            emitActivation(event);
+        }
 
         return;
     }

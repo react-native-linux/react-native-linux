@@ -6074,6 +6074,9 @@ a node Tab or `focus()` reaches inside a `<ScrollView>` is revealed rather than 
   so `role="link"` alone reached this check as the empty string until #320 closed the gap, and the two spellings
   now activate identically. A disabled control never reaches this check at all, because `isFocusableNode` already
   removed it from the focusable set.
+- **A held key stays with its control (#861).** A repeated Enter clicks again only while the control that had focus when
+  it went down still has it, so the key that opens a dialog does not press the dialog's first button. A repeated Space
+  never clicks. Both are what browsers do, except that Space clicks on the press here and on the release there.
 - **`focus()` is no longer a deferral.** A `focus` command — the shape `<View>`'s ref exposes,
   `{ preventScroll, focusVisible }` as its one argument — reaches `InputDispatcher::dispatchCommands` through the
   same `SceneCommand` queue `ScrollController::dispatchCommands` already drains; `FabricHost::advanceScroll` hands
@@ -7398,6 +7401,8 @@ The accessibility projection of an open modal is #804's.
   the gap between a dismissal's commit and its mount, and `onShow` once per modal after a submitted frame.
 - `modal-focus-keyboard` — a real `<Modal>` opened with Space: Tab and Shift+Tab cycle inside it, Escape fires
   `onRequestClose` and no back press, focus returns to the invoker, and the draft beneath keeps its text.
+- `modal-focus-held-key` — Enter and Space, held after they opened that modal, press nothing inside it; the next Space
+  presses its first control once.
 - `modal-focus-wheel` — the wheel over the modal's list scrolls it and never the page it is declared in.
 
 ## Golden images

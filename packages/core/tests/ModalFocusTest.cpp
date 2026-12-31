@@ -58,6 +58,10 @@ InputEvent keyPress(const std::string& key, bool isShiftDown = false) {
     return InputEvent{.kind = InputEventKind::KeyPress, .key = key, .modifiers = {.shift = isShiftDown}};
 }
 
+InputEvent keyRepeat(const std::string& key) {
+    return InputEvent{.kind = InputEventKind::KeyPress, .key = key, .repeat = true};
+}
+
 class ModalFocusTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -313,6 +317,39 @@ TEST_F(ModalFocusTest, PresentingCancelsAPressBeneath) {
     presentModalOverInvoker();
 
     EXPECT_EQ(takeEvents(), (std::vector<std::string>{"21:topTouchCancel", "21:topBlur"}));
+}
+
+/** Enter clicks its control again while it is held, as in browsers; Space clicks once. */
+TEST_F(ModalFocusTest, AHeldKeyRepeatsItsClickForEnterOnly) {
+    present({button(kInvokerTag)});
+    focus(kInvokerTag);
+    takeEvents();
+
+    dispatcher_->dispatch({keyPress("Enter"), keyRepeat("Enter")});
+    EXPECT_EQ(takeEvents(), (std::vector<std::string>{"21:topKeyDown", "21:topClick", "21:topKeyDown", "21:topClick"}));
+
+    dispatcher_->dispatch({keyPress(" "), keyRepeat(" ")});
+    EXPECT_EQ(takeEvents(), (std::vector<std::string>{"21:topKeyDown", "21:topClick", "21:topKeyDown"}));
+}
+
+/** The key that opened a modal, or unmounted its button, stays down over a control that took focus since (#861). */
+TEST_F(ModalFocusTest, AHeldKeyActivatesNothingThatTookFocusSinceItWentDown) {
+    for (const std::string key : {"Enter", " "}) {
+        present({button(kInvokerTag)});
+        focus(kInvokerTag);
+        takeEvents();
+        dispatcher_->dispatch({keyPress(key)});
+        EXPECT_EQ(takeEvents(), (std::vector<std::string>{"21:topKeyDown", "21:topClick"}));
+
+        present({modal(kModalTag, {toggle(kFirstButtonTag)})});
+        dispatcher_->dispatch({keyRepeat(key), keyPress("Shift"), keyRepeat(key),
+                               InputEvent{.kind = InputEventKind::KeyRelease, .key = key}});
+        EXPECT_EQ(takeEvents(), (std::vector<std::string>{"21:topBlur", "41:topFocus", "41:topKeyDown", "41:topKeyDown",
+                                                          "41:topKeyDown", "41:topKeyUp"}));
+
+        dispatcher_->dispatch({keyPress(key)});
+        EXPECT_EQ(takeEvents(), (std::vector<std::string>{"41:topKeyDown", "41:topClick", "41:topChange"}));
+    }
 }
 
 /** A button held through a modal's present and dismissal clicks nothing when it is released over its control. */
