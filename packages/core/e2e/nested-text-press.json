@@ -86,7 +86,7 @@
   ],
   "expect": [
     "nested-text-press: committed",
-    "nested-text-press: press docs",
+    "nested-text-press: press docs 1",
     "nested-text-press: press wrapped",
     "nested-text-press: press wrapped",
     "nested-text-press: press outer",
@@ -98,6 +98,7 @@
     "nested-text-press: press selectable 1"
   ],
   "reject": [
+    "nested-text-press: press docs 2",
     "nested-text-press: press disabled",
     "nested-text-press: press ignored",
     "nested-text-press: press selectable 2"

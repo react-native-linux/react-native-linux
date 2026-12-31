@@ -142,6 +142,25 @@ TEST(NestedTextHitTest, ATruncatedParagraphIsHitAsDrawn) {
     EXPECT_FALSE(tags.contains(3));
 }
 
+// In a box shorter than its text, `clip` cuts the line that would run over the bottom padding.
+TEST(NestedTextHitTest, AClippedLinkIsNotHitWhereItIsNotDrawn) {
+    facebook::react::ParagraphAttributes paragraphAttributes;
+
+    paragraphAttributes.maximumNumberOfLines = 1;
+    paragraphAttributes.ellipsizeMode = facebook::react::EllipsizeMode::Clip;
+
+    SceneTextContent text = textOf({{kLinkTag, "documentation"}}, 300, {}, paragraphAttributes);
+
+    text.frame.size.height = 8;
+
+    EXPECT_EQ(tagAt(text, 5, 6), kLinkTag);
+    EXPECT_EQ(tagAt(text, 5, 12), 0);
+
+    text.paragraphAttributes.ellipsizeMode = facebook::react::EllipsizeMode::Tail;
+
+    EXPECT_EQ(tagAt(text, 5, 12), kLinkTag);
+}
+
 TEST(NestedTextHitTest, AnInlineViewIsNoText) {
     const SceneTextContent text =
         textOf({{3, AttributedString::Fragment::AttachmentCharacter()}, {kLinkTag, "link"}}, 300);

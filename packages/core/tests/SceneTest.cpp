@@ -2165,6 +2165,23 @@ TEST(RetainedSceneTextTest, AHitOnAParagraphCarriesItsTextAndAHitOnAFieldDoesNot
     EXPECT_FALSE(scene.findNodeAtPoint(kSurfaceTag, Point{.x = 50, .y = 210}).text.has_value());
 }
 
+// `box-only` makes the paragraph the target of every press inside it, a nested `<Text>` included.
+TEST(RetainedSceneTextTest, AHitOnABoxOnlyParagraphCarriesNoText) {
+    RetainedScene scene;
+    ShadowView paragraph = makeParagraph(2, makeRect(0, 0, 300, 48), "hit", 0);
+    const auto props = std::make_shared<facebook::react::ViewProps>();
+
+    props->pointerEvents = facebook::react::PointerEventsMode::BoxOnly;
+    paragraph.props = props;
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, paragraph);
+
+    const react_native_linux::SceneHit hit = scene.findNodeAtPoint(kSurfaceTag, Point{.x = 10, .y = 10});
+
+    EXPECT_EQ(hit.tag, 2);
+    EXPECT_FALSE(hit.text.has_value());
+}
+
 // The frame thread reads a hit's text after the scene's lock is released, while the JavaScript thread mounts the next
 // one. TSan is the assertion.
 TEST(RetainedSceneTextTest, AHitsTextSurvivesAConcurrentMount) {

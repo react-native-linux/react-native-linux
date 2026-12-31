@@ -1134,7 +1134,18 @@ size_t utf16IndexAtPoint(const facebook::react::AttributedString& attributedStri
     return position.position <= 0 ? 0 : static_cast<size_t>(position.position);
 }
 
+bool clipsToFrame(const facebook::react::ParagraphAttributes& paragraphAttributes) {
+    return paragraphAttributes.maximumNumberOfLines > 0 &&
+           paragraphAttributes.ellipsizeMode == facebook::react::EllipsizeMode::Clip;
+}
+
 facebook::react::Tag textTagAtPoint(const SceneTextContent& text, facebook::react::Point point) {
+    facebook::react::Rect frame = text.frame;
+
+    if (clipsToFrame(text.paragraphAttributes) && !frame.containsPoint(point)) {
+        return 0;
+    }
+
     struct LastParagraph {
         std::weak_ptr<const facebook::react::AttributedString> attributedString;
         facebook::react::ParagraphAttributes attributes;

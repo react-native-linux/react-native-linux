@@ -2156,7 +2156,7 @@ SceneHit RetainedScene::hitTestNode(facebook::react::Tag tag, facebook::react::P
         return SceneHit{};
     }
 
-    if (node.text.has_value() && !node.editor.has_value()) {
+    if (node.text.has_value() && !node.editor.has_value() && arePointerChildrenTargets(node)) {
         nodeHit.text = resolveText(node.text.value(), node.layoutMetrics.contentInsets, geometry.frame, 1.0F);
     }
 

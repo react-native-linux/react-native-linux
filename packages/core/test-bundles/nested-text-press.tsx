@@ -3,6 +3,7 @@
 import { AppRegistry, Image, Pressable, Text, View } from "react-native";
 import { useEffect, useState } from "react";
 
+let docsPresses = 0;
 let selectablePresses = 0;
 
 const log = (line: string): void => {
@@ -42,7 +43,13 @@ const App = (): React.JSX.Element => {
     <View style={{ backgroundColor: "white", flex: 1 }}>
       <Text style={row(0)}>
         Read the{" "}
-        <Text onPress={() => log("press docs")} style={link}>
+        <Text
+          onPress={() => {
+            docsPresses += 1;
+            log(`press docs ${docsPresses}`);
+          }}
+          style={link}
+        >
           documentation
         </Text>{" "}
         now
