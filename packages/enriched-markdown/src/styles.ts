@@ -9,12 +9,15 @@ const markdownElements = [
   "h4",
   "h5",
   "h6",
+  "image",
+  "inlineImage",
   "link",
   "list",
   "paragraph",
   "strikethrough",
   "strong",
   "table",
+  "taskList",
   "thematicBreak",
 ] as const;
 
@@ -29,6 +32,12 @@ interface BlockStyle {
   readonly borderColor?: string | undefined;
   readonly borderRadius?: number | undefined;
   readonly borderWidth?: number | undefined;
+  readonly checkboxBorderRadius?: number | undefined;
+  readonly checkboxSize?: number | undefined;
+  readonly checkedColor?: string | undefined;
+  readonly checkedStrikethrough?: boolean | undefined;
+  readonly checkedTextColor?: string | undefined;
+  readonly checkmarkColor?: string | undefined;
   readonly color?: string | undefined;
   readonly fontFamily?: string | undefined;
   readonly fontSize?: number | undefined;
@@ -41,11 +50,14 @@ interface BlockStyle {
   readonly marginTop?: number | undefined;
   readonly markerColor?: string | undefined;
   readonly padding?: number | undefined;
+  readonly size?: number | undefined;
   readonly underline?: boolean | undefined;
 }
 
 type MarkdownStyle = Partial<Record<MarkdownElement, BlockStyle>>;
-type ResolvedStyle = Readonly<Record<MarkdownElement, BlockStyle>>;
+type ResolvedStyle = Readonly<Record<MarkdownElement, BlockStyle>> & {
+  readonly taskList: BlockStyle & { readonly checkboxSize: number };
+};
 
 const monospace = "monospace";
 const bodyText = { color: "#1F2937", fontSize: 16, lineHeight: 26, marginBottom: 16 };
@@ -81,12 +93,23 @@ const defaultStyle: ResolvedStyle = {
   h4: { ...headingText, fontSize: 18, lineHeight: 26 },
   h5: { ...headingText, color: "#374151", fontSize: 16, lineHeight: 24 },
   h6: { ...headingText, color: "#4B5563", fontSize: 14, lineHeight: 22 },
+  image: { borderRadius: 8, height: 200, marginBottom: 16, marginTop: 0 },
+  inlineImage: { size: 20 },
   link: { color: "#2563EB", underline: true },
   list: { ...bodyText, gapWidth: 12, markerColor: "#6B7280" },
   paragraph: bodyText,
   strikethrough: { color: "#9CA3AF" },
   strong: { fontWeight: "bold" },
   table: { ...bodyText, borderColor: "#E5E7EB", borderWidth: 1, fontSize: 14, lineHeight: 22 },
+  taskList: {
+    borderColor: "#9E9E9E",
+    checkboxBorderRadius: 3,
+    checkboxSize: 14,
+    checkedColor: "#007AFF",
+    checkedStrikethrough: false,
+    checkedTextColor: "#000000",
+    checkmarkColor: "#FFFFFF",
+  },
   thematicBreak: { color: "#E5E7EB", height: 1, marginBottom: 24, marginTop: 24 },
 };
 
@@ -95,15 +118,24 @@ const noMarkdownStyle: MarkdownStyle = {};
 
 const headingElements = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
 const FIRST_HEADING_DEPTH = 1;
+const DEFAULT_LIST_FONT_SIZE = 16;
+const TASK_CHECKBOX_SCALE = 0.9;
 
 const resolveStyle = (markdownStyle: MarkdownStyle): ResolvedStyle => {
-  const resolved = { ...defaultStyle };
+  const resolved: Record<MarkdownElement, BlockStyle> = { ...defaultStyle };
 
   for (const element of markdownElements) {
     resolved[element] = { ...defaultStyle[element], ...markdownStyle[element] };
   }
 
-  return resolved;
+  const listFontSize = markdownStyle.list?.fontSize ?? DEFAULT_LIST_FONT_SIZE;
+  return {
+    ...resolved,
+    taskList: {
+      ...resolved.taskList,
+      checkboxSize: markdownStyle.taskList?.checkboxSize ?? Math.round(listFontSize * TASK_CHECKBOX_SCALE),
+    },
+  };
 };
 
 /**
@@ -161,4 +193,5 @@ const spanStyles = ({ code, em, link, strikethrough, strong }: ResolvedStyle): R
   strong_open: textOf(strong),
 });
 
+export type { MarkdownStyle, ResolvedStyle };
 export { boxOf, headingElement, noMarkdownStyle, resolveStyle, restyle, spanStyles, textOf };

@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 const FIRST_DEPTH = 1;
 const THIRD_DEPTH = 3;
 const BEYOND_LAST_DEPTH = 7;
+const SCALED_CHECKBOX_SIZE = 18;
+const EXPLICIT_CHECKBOX_SIZE = 16;
 
 describe("resolveStyle", () => {
   it("answers the library's defaults when no style is given", () => {
@@ -21,6 +23,25 @@ describe("resolveStyle", () => {
 
     expect(style.paragraph).toStrictEqual({ color: "#000000", fontSize: 16, lineHeight: 26, marginBottom: 16 });
     expect(style.link).toStrictEqual({ color: "#2563EB", underline: true });
+    expect(style.image).toStrictEqual({ borderRadius: 8, height: 200, marginBottom: 16, marginTop: 0 });
+    expect(style.inlineImage).toStrictEqual({ size: 20 });
+    expect(style.taskList).toStrictEqual({
+      borderColor: "#9E9E9E",
+      checkboxBorderRadius: 3,
+      checkboxSize: 14,
+      checkedColor: "#007AFF",
+      checkedStrikethrough: false,
+      checkedTextColor: "#000000",
+      checkmarkColor: "#FFFFFF",
+    });
+  });
+
+  it("scales task checkbox size from list font size unless explicitly set", () => {
+    expect(resolveStyle({ list: { fontSize: 20 } }).taskList.checkboxSize).toBe(SCALED_CHECKBOX_SIZE);
+    expect(
+      resolveStyle({ list: { fontSize: 20 }, taskList: { checkboxSize: EXPLICIT_CHECKBOX_SIZE } }).taskList
+        .checkboxSize,
+    ).toBe(EXPLICIT_CHECKBOX_SIZE);
   });
 });
 
