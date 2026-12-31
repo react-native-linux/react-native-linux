@@ -71,6 +71,7 @@ set(RNL_CORE_SCENE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/FrameClock.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/FrameJournal.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/FrameTiming.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/FrameWake.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/GpuResourceInvalidation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/HostTimerRegistry.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/ImageContent.cpp
@@ -155,6 +156,7 @@ add_executable(rnl_core_tests
     FocusTest.cpp
     FrameClockTest.cpp
     FrameJournalTest.cpp
+    FrameWakeTest.cpp
     FrameTimingTest.cpp
     IdleWakeTest.cpp
     HitTestDifferentialTest.cpp

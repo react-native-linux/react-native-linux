@@ -1,5 +1,7 @@
 #include "Clipboard.h"
 
+#include "FrameWake.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <mutex>
@@ -34,6 +36,7 @@ void setClipboardText(std::string text) {
     clipboardStorage = std::move(text);
     ++clipboardRevision;
     isPublishPending = true;
+    FrameWake::shared().signal();
 }
 
 bool takeClipboardPublish() {

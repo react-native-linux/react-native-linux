@@ -61,6 +61,7 @@ const scopedSourcePaths: readonly string[] = [
   "packages/core/src/FrameClock.cpp",
   "packages/core/src/FrameJournal.cpp",
   "packages/core/src/FrameTiming.cpp",
+  "packages/core/src/FrameWake.cpp",
   "packages/core/src/ImageContent.cpp",
   "packages/core/src/InputPipeline.cpp",
   "packages/core/src/LineBoxMetrics.cpp",

@@ -3,6 +3,7 @@
 #include "ApplicationKey.h"
 #include "AutolinkedComponents.h"
 #include "ExpoBlur.h"
+#include "FrameWake.h"
 #include "ModalHostComponent.h"
 #include "ReactHost.h"
 #include "ReanimatedModule.h"
@@ -211,6 +212,11 @@ void installStopSurfaceBinding(facebook::jsi::Runtime& runtime) {
 class FrameEventBeat final : public facebook::react::EventBeat {
 public:
     using facebook::react::EventBeat::EventBeat;
+
+    void request() const override {
+        EventBeat::request();
+        FrameWake::shared().signal();
+    }
 
     void induceFromFrameThread() const { induce(); }
 };

@@ -20,6 +20,7 @@
 #include "ExpoSecureStore.h"
 #include "ExpoSharingModule.h"
 #include "FantomRenderOutput.h"
+#include "FrameWake.h"
 #include "GtReactNativeModule.h"
 #include "HostTimerRegistry.h"
 #include "I18n.h"
@@ -894,11 +895,14 @@ public:
                            std::shared_ptr<std::atomic<bool>> reloadRequested)
         : NativeDevSettingsCxxSpec(std::move(jsInvoker)), reloadRequested_(std::move(reloadRequested)) {}
 
-    void reload(facebook::jsi::Runtime& /*runtime*/) { reloadRequested_->store(true); }
-
-    void reloadWithReason(facebook::jsi::Runtime& /*runtime*/, const std::string& reason) {
-        std::cerr << "[rnl-reload] requested: " << reason << std::endl;
+    void reload(facebook::jsi::Runtime& /*runtime*/) {
         reloadRequested_->store(true);
+        FrameWake::shared().signal();
+    }
+
+    void reloadWithReason(facebook::jsi::Runtime& runtime, const std::string& reason) {
+        std::cerr << "[rnl-reload] requested: " << reason << std::endl;
+        reload(runtime);
     }
 
     void onFastRefresh(facebook::jsi::Runtime& /*runtime*/) {}
