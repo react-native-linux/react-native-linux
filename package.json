@@ -28,6 +28,7 @@
     "deadcode": "knip",
     "doctor": "bun scripts/doctor.ts",
     "e2e": "node scripts/e2e.ts",
+    "e2e:suuudokuuu": "node scripts/suuudokuuu-fixture.ts",
     "e2e:t3code": "node scripts/t3code-fixture.ts",
     "format": "bun fmt --no-script",
     "format:check": "bun fmt --no-script --check",

@@ -205,6 +205,16 @@ describe("waitForMainScreen", () => {
     ]);
   });
 
+  it("waits for the game’s own start button", async () => {
+    const socketPath = socketPathOf();
+    const server = await serveAnswers(socketPath, [treeLine([{ name: "Start puzzle", role: "button" }])]);
+    const watch = watchTrace(`[rnl-automation] listening on ${socketPath}\n${runningMain}`);
+    const outcome = await waitForMainScreen({ ...watch, buttonName: "Start puzzle" }, Date.now(), timing);
+
+    server.close();
+    expect(outcome.mainScreenMs).not.toBeNull();
+  });
+
   it("times out on a window that shows LogBox's toast alone, retaining its names after refusals", async () => {
     const socketPath = socketPathOf();
     const server = await serveAnswers(socketPath, [treeLine([logBoxToast]), refusal]);

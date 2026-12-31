@@ -14,6 +14,15 @@ const runPnpm = (pnpmArguments: readonly string[], directory: string): string | 
   return run.status === SUCCESSFUL_EXIT_STATUS ? null : `${run.stdout}${run.stderr}`;
 };
 
+/** Every overlay package the alias table names, packed into `overlayDirectory`; the tarballs. */
+const packOverlays = (repositoryRoot: string, overlayDirectory: string): string[] => {
+  for (const packageDirectory of overlayPackageDirectories(packageAliases, repositoryRoot)) {
+    packPackage(packageDirectory, path.join(repositoryRoot, "LICENSE"), overlayDirectory);
+  }
+
+  return readdirSync(overlayDirectory).map((name) => path.join(overlayDirectory, name));
+};
+
 /**
  * Every overlay package the alias table names, packed and added to the mobile app, with the checkout's own install run
  * again after the add so the workspace packages the mobile app depends on stay linked; the failure, or null.
@@ -22,20 +31,13 @@ const installOverlays = (repositoryRoot: string, overlayDirectory: string, check
   rmSync(overlayDirectory, { force: true, recursive: true });
 
   try {
-    for (const packageDirectory of overlayPackageDirectories(packageAliases, repositoryRoot)) {
-      packPackage(packageDirectory, path.join(repositoryRoot, "LICENSE"), overlayDirectory);
-    }
+    const tarballs = packOverlays(repositoryRoot, overlayDirectory);
+
+    return runPnpm(overlayInstallArguments(tarballs), checkout) ?? runPnpm(CHECKOUT_INSTALL_ARGUMENTS, checkout);
   } catch (error) {
     return String(error);
   }
-
-  return (
-    runPnpm(
-      overlayInstallArguments(readdirSync(overlayDirectory).map((name) => path.join(overlayDirectory, name))),
-      checkout,
-    ) ?? runPnpm(CHECKOUT_INSTALL_ARGUMENTS, checkout)
-  );
 };
 
 export { embedExpoAppAssets } from "@react-native-linux/cli/expo-app-assets.ts";
-export { installOverlays };
+export { installOverlays, packOverlays };

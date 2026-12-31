@@ -83,9 +83,13 @@ const describeLastNames = (names: readonly string[]): string =>
 
 /**
  * Why a run is not a pass, the errors startup reported leading as where it stopped; empty only when the socket came
- * up, the window presented its first frame, T3 Code showed its main screen, and the compositor exited successfully.
+ * up, the window presented its first frame, the app showed its main screen, and the compositor exited successfully.
  */
-const gradeWindowRun = (run: WindowRun): readonly string[] => {
+const gradeWindowRun = (
+  run: WindowRun,
+  appName = "T3 Code",
+  buttonName = MAIN_SCREEN_BUTTON_NAME,
+): readonly string[] => {
   const startupErrors = findStartupErrors(run.trace);
 
   return [
@@ -95,7 +99,7 @@ const gradeWindowRun = (run: WindowRun): readonly string[] => {
     ...(hasPresentedFirstFrame(run.trace) ? [] : [`the window never printed "${FIRST_PRESENTED_FRAME_TRACE_LINE}"`]),
     ...(run.mainScreenMs === null
       ? [
-          `T3 Code's main screen never showed its "${MAIN_SCREEN_BUTTON_NAME}" button; the last accessibility tree named ${describeLastNames(run.lastNames)}`,
+          `${appName}'s main screen never showed its "${buttonName}" button; the last accessibility tree named ${describeLastNames(run.lastNames)}`,
         ]
       : []),
     ...(run.isTraceClosed ? [] : ["the window did not exit within the run timeout"]),
@@ -190,3 +194,4 @@ export {
   readPairingUrl,
   tailLines,
 };
+export type { WindowRun };

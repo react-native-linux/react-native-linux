@@ -79,11 +79,10 @@ describe("gradeWindowRun", () => {
     ]);
   });
 
-  it("fails a run that showed LogBox's toast alone, and names what the last accessibility tree held", () => {
-    expect(
-      gradeWindowRun({ ...cleanRun, lastNames: ["8", "Failed to initialize devtools client"], mainScreenMs: null }),
-    ).toStrictEqual([
-      'T3 Code\'s main screen never showed its "New thread" button; the last accessibility tree named "8", "Failed to initialize devtools client"',
+  it("names the app, the button it waited for and what the last accessibility tree held", () => {
+    const lastNames = ["8", "Failed to initialize devtools client"];
+    expect(gradeWindowRun({ ...cleanRun, lastNames, mainScreenMs: null }, "Suuudokuuu", "Start puzzle")).toStrictEqual([
+      'Suuudokuuu\'s main screen never showed its "Start puzzle" button; the last accessibility tree named "8", "Failed to initialize devtools client"',
     ]);
   });
 

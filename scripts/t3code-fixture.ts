@@ -9,23 +9,18 @@ import {
   readPairingUrl,
   tailLines,
 } from "./e2e/t3code.ts";
+import { MAIN_SCREEN_BUTTON_NAME, formatSeconds } from "./e2e/t3code-startup.ts";
 import { argv, env, execPath, stderr, stdout } from "node:process";
-import {
-  attachTrace,
-  injectorBinaryPath,
-  startCompositor,
-  stopCompositor,
-  waitForSocketName,
-  windowBinaryPath,
-} from "./e2e-processes.ts";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { describeStartupTimings, formatSeconds, waitForMainScreen } from "./e2e/t3code-startup.ts";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { embedExpoAppAssets, installOverlays } from "./t3code-app.ts";
 import { findExecutable, findLavapipeIcd } from "./window-golden.ts";
+import { injectorBinaryPath, windowBinaryPath } from "./e2e-processes.ts";
 import { spawn, spawnSync } from "node:child_process";
+import type { Rig } from "./fixture-window.ts";
+import type { WindowRun } from "./e2e/t3code.ts";
 import { driveHeader } from "./t3code-header.ts";
-import type { gradeWindowRun } from "./e2e/t3code.ts";
 import path from "node:path";
+import { runFixtureWindow } from "./fixture-window.ts";
 import { tmpdir } from "node:os";
 import { waitUntil } from "./e2e/discovery.ts";
 
@@ -35,10 +30,8 @@ const UNAVAILABLE_EXIT_STATUS = 2;
 const CHECKOUT_ARGUMENT_INDEX = 2;
 const EMPTY_LENGTH = 0;
 const SCENARIO_NAME = "t3code-main-screen";
-const FRAMES = 1;
 const SERVER_TIMEOUT_MS = 60_000;
 const SERVER_STOP_GRACE_MS = 5000;
-const EXIT_TIMEOUT_MS = 60_000;
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const artifactsDirectory = path.join(repositoryRoot, "build", "e2e", SCENARIO_NAME);
@@ -53,10 +46,6 @@ const serverEntry = path.join(checkout, "apps", "server", "src", "bin.ts");
 const serverLogPath = path.join(artifactsDirectory, "server.log");
 const screenshotPath = path.join(artifactsDirectory, "screenshot.png");
 const goldensDirectory = path.join(repositoryRoot, "packages", "test-harness", "e2e", "goldens");
-
-type Rig = Parameters<typeof startCompositor>[number]["rig"];
-type Compositor = ReturnType<typeof startCompositor>;
-type WindowRun = Parameters<typeof gradeWindowRun>[number];
 
 interface Server {
   readonly child: ReturnType<typeof spawn>;
@@ -85,10 +74,10 @@ const fail = (message: string): void => {
 };
 
 const buildBundle = (): boolean => {
-  const bundler = path.join(repositoryRoot, "packages", "test-harness", "scripts", "t3code-bundle.ts");
+  const bundler = path.join(repositoryRoot, "packages", "test-harness", "scripts", "flagship-bundle.ts");
   mkdirSync(path.dirname(bundlePath), { recursive: true });
   const startedAt = Date.now();
-  const build = spawnSync(execPath, [bundler, checkout, bundlePath], {
+  const build = spawnSync(execPath, [bundler, mobileRoot, bundlePath, "t3code"], {
     cwd: mobileRoot,
     env: { ...env, NODE_ENV: "development" },
     stdio: "inherit",
@@ -146,76 +135,6 @@ const waitForPairingUrl = async ({ state }: Server): Promise<string | null> => {
   return readPairingUrl(readServerLog());
 };
 
-/** Ending the window's input releases `--hold-until-stdin-closes`: it captures the next frame and exits. */
-const driveWindow = async (
-  compositor: Compositor,
-  trace: { isClosed: boolean; launchedAt: number; text: string },
-  runtimeDirectory: string,
-): Promise<WindowRun> => {
-  const wayland = await waitForSocketName(runtimeDirectory);
-  const startup =
-    wayland === null
-      ? { lastNames: [], mainScreenMs: null, runningMainMs: null }
-      : await waitForMainScreen(
-          { isClosed: (): boolean => trace.isClosed, read: (): string => trace.text },
-          trace.launchedAt,
-        );
-  stdout.write(`e2e ${SCENARIO_NAME}: ${describeStartupTimings(startup)}\n`);
-
-  const failure =
-    wayland !== null && startup.mainScreenMs !== null
-      ? await driveHeader(() => trace.text, screenshotPath, { runtimeDirectory, wayland }).catch(String)
-      : null;
-  compositor.stdin?.end();
-  const isTraceClosed = wayland !== null && (await waitUntil(() => trace.isClosed, EXIT_TIMEOUT_MS));
-  return {
-    ...startup,
-    ...(typeof failure === "string" ? { driverFailure: failure } : {}),
-    exitCode: compositor.exitCode,
-    hasSocket: wayland !== null,
-    isTraceClosed,
-    signal: compositor.signalCode,
-    trace: trace.text,
-  };
-};
-
-/** The window, handed the link as a bare argument: the activation URL `Linking.getInitialURL` answers (#363). */
-const runWindow = async (link: string, rig: Rig): Promise<WindowRun> => {
-  const runtimeDirectory = mkdtempSync(path.join(tmpdir(), "rnl-t3code-"));
-
-  try {
-    const trace = { isClosed: false, launchedAt: Date.now(), text: "" };
-    const compositor = startCompositor({
-      bundle: bundlePath,
-      frameLogPath: path.join(artifactsDirectory, "frames.jsonl"),
-      rig,
-      runtimeDirectory,
-      scenario: {
-        automation: true,
-        env: {},
-        fastRefresh: null,
-        frames: FRAMES,
-        injectProtocolError: false,
-        name: SCENARIO_NAME,
-        outputRefreshHz: null,
-        steadyAcrossReloads: false,
-        windowFlags: ["--no-decorations", link],
-      },
-      screenshotPath: path.join(artifactsDirectory, "restored.png"),
-    });
-
-    attachTrace(compositor, trace);
-    try {
-      return await driveWindow(compositor, trace, runtimeDirectory);
-    } finally {
-      await stopCompositor(compositor);
-      writeFileSync(path.join(artifactsDirectory, "trace.log"), trace.text);
-    }
-  } finally {
-    rmSync(runtimeDirectory, { force: true, recursive: true });
-  }
-};
-
 const reportRun = (run: WindowRun): void => {
   const { failures, notes } = gradeMainScreenRun(run, goldensDirectory, screenshotPath);
   stdout.write(notes.map((note) => `e2e ${SCENARIO_NAME}: ${note}\n`).join(""));
@@ -239,7 +158,17 @@ const runWithServer = async (server: Server, rig: Rig): Promise<void> => {
   }
 
   rmSync(screenshotPath, { force: true });
-  reportRun(await runWindow(buildPairingLink(pairingUrl), rig));
+  const link = buildPairingLink(pairingUrl);
+  reportRun(
+    await runFixtureWindow({
+      bundle: bundlePath,
+      buttonName: MAIN_SCREEN_BUTTON_NAME,
+      drive: (read, display) => driveHeader(read, screenshotPath, display),
+      rig,
+      scenario: { env: {}, name: SCENARIO_NAME, windowFlags: ["--no-decorations", link] },
+      screenshotPath: path.join(artifactsDirectory, "restored.png"),
+    }),
+  );
 };
 
 const runAgainstServer = async (rig: Rig): Promise<void> => {
