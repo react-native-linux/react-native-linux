@@ -1536,6 +1536,14 @@ captured view that unmounts no longer crashes the app, and a re-render keeps the
 its node until the next event for that pointer, or until the runtime is destroyed; stopping the surface alone does
 not end it. Drop the patch when a React Native release contains the change.
 
+It also applies `scripts/react-native-animated-commit.patch` to `AnimationBackend` (#1023). Without it, a prop the
+fast path cannot paint is dropped (*Sync props fast path*). The patch sends a surface's animation batch through
+`commitUpdates` when any of its props is not `opacity`, `backgroundColor` or `transform`, applies the accumulated
+animated values to that commit, so it does not mount an older one over a value painted without a commit, and locks
+the registry's maps, which two threads then read. Drop the patch when the Linux fast path paints every prop an
+animation can carry, or when a React Native release lets the platform name what its synchronous update paints and
+keeps those values through a commit.
+
 The weekly [next-minor workflow](../.github/workflows/next-minor.yml) changes the vendor tag, builds
 `hello_react` and `rnl_reanimated` and runs the golden suite. Codegen and E2E still need the full bump procedure.
 
@@ -2234,11 +2242,11 @@ written down. Three are applied:
   `transform` arrives without one, and resolving it about the centre when the node mounted with a corner origin
   would make the fast path paint a different picture from the commit path.
 
-Everything else the allowlist permits — border and shadow colours, border radii, `elevation`, `zIndex`,
-`shadowOpacity`, `shadowRadius`, the legacy `scaleX`/`translateY` style operations — is **rejected, counted and
-named**, not applied. Border colours are the nearest follow-up: they live inside `BorderMetrics`, which
-`resolveBorderMetrics` cascades out of nine props, so a single animated edge colour is a re-cascade rather than a
-field write and belongs with whoever needs it first.
+Everything else — text and border colours, border radii, `pointerEvents`, a `<TextInput>`'s `text`, a background
+image — never reaches this path: a batch that carries any of it is committed as a whole, on the frame thread, by
+the patched backend (*Patch policy*). The mounting manager still **rejects, counts and names** what it cannot paint,
+for a caller that hands it such a prop directly. A react-native-svg child node takes no synchronous update at all, so
+an animation of only its `opacity` or `transform` is still dropped.
 
 ### The diagnostic policy
 

@@ -1,0 +1,13 @@
+{
+  "name": "reanimated-committed-props",
+  "bundle": "committed-props.tsx",
+  "ready": "committed-props: started",
+  "frames": 600,
+  "steps": ["sleep 1000", "click 600 400", "await committed-props: changed", "sleep 1000"],
+  "screenshot": {
+    "golden": "reanimated-committed-props.png",
+    "maxDifferentPixels": 50,
+    "crop": { "left": 20, "top": 20, "width": 340, "height": 240 }
+  },
+  "expect": ["committed-props: started", "committed-props: changed"]
+}

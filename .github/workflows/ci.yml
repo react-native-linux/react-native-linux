@@ -71,7 +71,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/react-native
-          key: rnl-vendor-react-native-ubuntu-24.04-${{ hashFiles('scripts/vendor.lock.json', 'scripts/vendor-react-native.ts', 'scripts/react-native-pointer-capture.patch') }}
+          key: rnl-vendor-react-native-ubuntu-24.04-${{ hashFiles('scripts/vendor.lock.json', 'scripts/vendor-react-native.ts', 'scripts/react-native-*.patch') }}
 
       - name: Vendor React Native
         run: node scripts/vendor-react-native.ts
@@ -245,7 +245,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/react-native
-          key: rnl-vendor-react-native-ubuntu-24.04-${{ hashFiles('scripts/vendor.lock.json', 'scripts/vendor-react-native.ts', 'scripts/react-native-pointer-capture.patch') }}
+          key: rnl-vendor-react-native-ubuntu-24.04-${{ hashFiles('scripts/vendor.lock.json', 'scripts/vendor-react-native.ts', 'scripts/react-native-*.patch') }}
 
       - name: Vendor React Native
         run: node scripts/vendor-react-native.ts
@@ -393,7 +393,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/react-native
-          key: rnl-vendor-react-native-ubuntu-24.04-${{ hashFiles('scripts/vendor.lock.json', 'scripts/vendor-react-native.ts', 'scripts/react-native-pointer-capture.patch') }}
+          key: rnl-vendor-react-native-ubuntu-24.04-${{ hashFiles('scripts/vendor.lock.json', 'scripts/vendor-react-native.ts', 'scripts/react-native-*.patch') }}
 
       - name: Vendor React Native
         run: node scripts/vendor-react-native.ts
@@ -872,7 +872,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/react-native
-          key: rnl-vendor-react-native-ubuntu-24.04-${{ hashFiles('scripts/vendor.lock.json', 'scripts/vendor-react-native.ts', 'scripts/react-native-pointer-capture.patch') }}
+          key: rnl-vendor-react-native-ubuntu-24.04-${{ hashFiles('scripts/vendor.lock.json', 'scripts/vendor-react-native.ts', 'scripts/react-native-*.patch') }}
 
       - &window_vendor_react_native
         name: Vendor React Native

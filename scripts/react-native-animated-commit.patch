@@ -1,0 +1,134 @@
+diff --git a/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.cpp b/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.cpp
+index 02fef88..9a19e7b 100644
+--- a/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.cpp
++++ b/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.cpp
+@@ -101,6 +101,7 @@ AnimatedPropsRegistry::getMap(SurfaceId surfaceId) {
+ }
+ 
+ void AnimatedPropsRegistry::clear(SurfaceId surfaceId) {
++  auto mapsLock = std::lock_guard(mapsMutex);
+   auto lock = std::lock_guard(mutex_);
+   if (auto it = surfaceContexts_.find(surfaceId);
+       it != surfaceContexts_.end()) {
+@@ -111,6 +112,7 @@ void AnimatedPropsRegistry::clear(SurfaceId surfaceId) {
+ }
+ 
+ void AnimatedPropsRegistry::clearOnSurfaceStop(SurfaceId surfaceId) {
++  auto mapsLock = std::lock_guard(mapsMutex);
+   auto lock = std::lock_guard(mutex_);
+   surfaceContexts_.erase(surfaceId);
+ }
+diff --git a/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.h b/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.h
+index 64eaa12..702a8e2 100644
+--- a/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.h
++++ b/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimatedPropsRegistry.h
+@@ -44,6 +44,8 @@ class AnimatedPropsRegistry {
+   void clear(SurfaceId surfaceId);
+   void clearOnSurfaceStop(SurfaceId surfaceId);
+   std::pair<std::unordered_set<std::shared_ptr<const ShadowNodeFamily>> &, SnapshotMap &> getMap(SurfaceId surfaceId);
++  // Held for as long as the references `getMap` returns are in use.
++  std::mutex mapsMutex;
+ 
+  private:
+   std::unordered_map<SurfaceId, SurfaceContext> surfaceContexts_;
+diff --git a/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimationBackend.cpp b/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimationBackend.cpp
+index e38386a..3c1e160 100644
+--- a/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimationBackend.cpp
++++ b/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimationBackend.cpp
+@@ -12,6 +12,7 @@
+ #include <react/featureflags/ReactNativeFeatureFlags.h>
+ #include <react/renderer/animationbackend/AnimatedPropsSerializer.h>
+ #include <react/renderer/graphics/Color.h>
++#include <algorithm>
+ #include <chrono>
+ #include <utility>
+ 
+@@ -48,6 +49,26 @@ static inline Props::Shared cloneProps(
+   return newProps;
+ }
+ 
++// The props a synchronous update can carry to a platform that paints only these
++// three without a commit.
++static bool isPaintedWithoutCommit(const AnimatedProps& animatedProps) {
++  for (const auto& prop : animatedProps.props) {
++    if (prop->propName != OPACITY && prop->propName != BACKGROUND_COLOR &&
++        prop->propName != TRANSFORM) {
++      return false;
++    }
++  }
++  if (animatedProps.rawProps) {
++    const auto rawProps = animatedProps.rawProps->toDynamic();
++    for (const auto& key : rawProps.keys()) {
++      if (key != "opacity" && key != "backgroundColor" && key != "transform") {
++        return false;
++      }
++    }
++  }
++  return true;
++}
++
+ AnimationBackend::AnimationBackend(
+     std::shared_ptr<AnimationChoreographer> animationChoreographer,
+     std::shared_ptr<UIManager> uiManager)
+@@ -99,7 +120,13 @@ void AnimationBackend::applySurfaceUpdates(
+   animatedPropsRegistry_->update(surfaceUpdates);
+ 
+   for (auto& [surfaceId, updates] : surfaceUpdates) {
+-    if (updates.hasLayoutUpdates) {
++    if (updates.hasLayoutUpdates ||
++        !std::all_of(
++            updates.propsMap.begin(),
++            updates.propsMap.end(),
++            [](const auto& update) {
++              return isPaintedWithoutCommit(update.second);
++            })) {
+       commitUpdates(surfaceId, updates);
+     } else {
+       synchronouslyUpdateProps(updates.propsMap);
+@@ -185,11 +212,12 @@ void AnimationBackend::commitUpdates(
+   auto& updates = surfaceUpdates.propsMap;
+ 
+   uiManager->getShadowTreeRegistry().visit(
+-      surfaceId, [&surfaceFamilies, &updates](const ShadowTree& shadowTree) {
++      surfaceId,
++      [this, &surfaceFamilies, &updates](const ShadowTree& shadowTree) {
+         shadowTree.commit(
+-            [&surfaceFamilies,
+-             &updates](const RootShadowNode& oldRootShadowNode) {
+-              return std::static_pointer_cast<RootShadowNode>(
++            [this, &shadowTree, &surfaceFamilies, &updates](
++                const RootShadowNode& oldRootShadowNode) {
++              auto rootShadowNode = std::static_pointer_cast<RootShadowNode>(
+                   oldRootShadowNode.cloneMultiple(
+                       surfaceFamilies,
+                       [&surfaceFamilies, &updates](
+@@ -206,6 +234,16 @@ void AnimationBackend::commitUpdates(
+                              .children = fragment.children,
+                              .state = shadowNode.getState()});
+                       }));
++              if (rootShadowNode == nullptr) {
++                return rootShadowNode;
++              }
++              // A value painted without a commit is not in the shadow tree, so
++              // this commit would mount the older one over it.
++              return commitHook_.shadowTreeWillCommit(
++                  shadowTree,
++                  nullptr,
++                  rootShadowNode,
++                  {.source = ShadowTreeCommitSource::AnimationEndSync});
+             },
+             {.mountSynchronously = true});
+       });
+diff --git a/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimationBackendCommitHook.cpp b/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimationBackendCommitHook.cpp
+index 1d62ea3..6eb5d45 100644
+--- a/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimationBackendCommitHook.cpp
++++ b/packages/react-native/ReactCommon/react/renderer/animationbackend/AnimationBackendCommitHook.cpp
+@@ -29,6 +29,8 @@ RootShadowNode::Unshared AnimationBackendCommitHook::shadowTreeWillCommit(
+     return newRootShadowNode;
+   }
+ 
++  // The animation frame commits run this on the UI thread, beside React's.
++  std::lock_guard mapsGuard(animatedPropsRegistry_->mapsMutex);
+   const auto& res = animatedPropsRegistry_->getMap(shadowTree.getSurfaceId());
+   auto& surfaceFamilies = res.first;
+   auto& updates = res.second;
