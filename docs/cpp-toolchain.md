@@ -626,30 +626,29 @@ caller passes in.
 Two inputs, one flag, and both draw only if `hasPendingWork` is true:
 
 - `onFrameCallback(now, hasPendingWork)`. An idle visible window must not present an unchanged picture on every
-  callback (#703). It still draws for `kSettleCallbacks` (two) callbacks after the work runs out, so the swapchain's
-  other images take the last change while the window is busy: without that, the first frame after an idle span
-  repaints a stale image, which under lavapipe also paid first-use pipeline compiles and stalled the first frame
-  that answered a tap by 30–100 ms. A timer draw restarts the settle too, so a commit landing just after the wake
-  frame is still met by a callback. Skipping the draw is also what stops the callbacks, because only a draw re-arms
-  `wl_surface.frame`; `WaylandWindow::skipFrame` consumes the fired callback so the next wait sleeps the fallback
-  interval instead of returning at once. The loop then polls on that interval, stretched from
-  `FrameClock::pacingPeriod`: after a skip it is the display period `wp_presentation` reported (or, where the
-  compositor reports zero, `FrameTiming::refreshNanoseconds`, the median of recent frame times above a 2 ms floor),
-  and after a draw, with a callback armed, it is two display periods and never under 60 Hz, so a slightly late
-  callback is not beaten by an off-vsync timer draw. The first tick that finds pending work draws and re-arms the
-  callback. Every producer is therefore one of the signals `hasPendingWork` composes, read on the frame thread: a
-  JavaScript commit, an image decode or a `<TextInput>` editor state that changed (a caret blink, not the unchanged
-  state `TextInputController` publishes every frame) is mounting damage, a `requestAnimationFrame` or a worklet job
-  is `ReactHost::hasPendingFrameRequests`, and a running animation is the choreographer's flag. A JS timer is not
-  a producer: `HostTimerRegistry` fires it on its own thread and what it changes arrives as a commit, so an app
-  holding a 60 s interval still goes idle. Input needs no signal: the loop takes it on every iteration, drawn or
-  not, and input arriving while no callback is armed ends the wait at once. A resize, a chrome change, a pending
-  capture and a discarded content update draw regardless, and so does every tick after a draw that presented
-  nothing (`FrameClock::recordDrawOutcome`): that draw already took the damage and armed no callback. `IdleWakeTest` proves each producer wakes an idle clock
-  from another thread and that a pending timer or an unchanged editor state does not, and the `idle-wake` and
-  `text-input-typing` scenarios prove the window presents nothing while idle. The frame presented after a skip
-  starts a new `FrameTiming` run, also when the first update after the skip is discarded, so the idle span is not
-  a frame time, and `--frames` counts idle ticks beside presented frames, so a fixture still ends.
+  callback (#703). It still draws for `kSettleCallbacks` (two) callbacks after the work runs out, so a commit
+  landing just after the last change is still met by a callback. A timer draw restarts the settle too. These draws
+  change nothing, so they commit without a buffer (*Damage tracking*). Skipping the draw is also what stops the
+  callbacks, because only a draw re-arms `wl_surface.frame`; `WaylandWindow::skipFrame` consumes the fired callback
+  so the next wait sleeps the fallback interval instead of returning at once. The loop then polls on that interval,
+  stretched from `FrameClock::pacingPeriod`: after a skip it is the display period `wp_presentation` reported (or,
+  where the compositor reports zero, `FrameTiming::refreshNanoseconds`, the median of recent frame times above a 2
+  ms floor), and after a draw, with a callback armed, it is two display periods and never under 60 Hz, so a slightly
+  late callback is not beaten by an off-vsync timer draw. The first tick that finds pending work draws and re-arms
+  the callback. Every producer is therefore one of the signals `hasPendingWork` composes, read on the frame thread:
+  a JavaScript commit, an image decode or a `<TextInput>` editor state that changed (a caret blink, not the
+  unchanged state `TextInputController` publishes every frame) is mounting damage, a `requestAnimationFrame` or a
+  worklet job is `ReactHost::hasPendingFrameRequests`, and a running animation is the choreographer's flag. A JS
+  timer is not a producer: `HostTimerRegistry` fires it on its own thread and what it changes arrives as a commit,
+  so an app holding a 60 s interval still goes idle. Input needs no signal: the loop takes it on every iteration,
+  drawn or not, and input arriving while no callback is armed ends the wait at once. A resize, a chrome change, a
+  pending capture and a discarded content update draw regardless, and so does every tick after a draw that presented
+  nothing (`FrameClock::recordDrawOutcome`): that draw already took the damage and armed no callback. `IdleWakeTest`
+  proves each producer wakes an idle clock from another thread and that a pending timer or an unchanged editor state
+  does not, and the `idle-wake` and `text-input-typing` scenarios prove the window presents nothing while idle. The
+  frame presented after a skip starts a new `FrameTiming` run, also when the first update after the skip is
+  discarded, so the idle span is not a frame time, and `--frames` counts idle ticks beside presented frames, so a
+  fixture still ends.
 - `onFallbackTimeout(now, hasPendingWork)`. An idle occluded window with a static picture must not spin the GPU on
   every fallback wakeup; a window with something still moving must not stall just because nothing sent it a
   callback.
@@ -763,9 +762,13 @@ and asserts the loop advanced once per timeout — with a negative control that 
 the loop stops re-registering. `hello_react --raf-trace packages/core/test-bundles/raf-order.js 3` is the three
 ordering rules as a trace a bundle prints for itself, over synthetic 60 Hz timestamps so the trace is
 reproducible; the `raf-order` e2e scenario asserts that trace under cage. The `raf-idle` scenario asserts the
-narrower end-to-end claim: `raf-idle.js` commits one static view and then does nothing but re-register, so nothing
-damages, nothing scrolls and no native animation runs, and its tick counter advancing under a `wp_presentation`
-frame budget is the proof that **the loop keeps ticking while nothing else repaints**.
+narrower end-to-end claim: `raf-idle.js` commits one static view and then does nothing but re-register for 120
+ticks, so nothing damages, nothing scrolls and no native animation runs, and its tick counter advancing is the
+proof that **the loop keeps ticking while nothing else repaints**. Tick 120 then changes the color, and `minIdleGapMs` needs a
+second without a presented frame before it, so an idle tick that presents fails the scenario.
+
+It fails on any Vulkan validation error too (#985), so a local run needs the Khronos validation layer,
+`vulkan-validationlayers` on Ubuntu. Without it the scenario fails because the layer never loads.
 
 What this does not cover: no e2e scenario proves fallback-only progress, because cage always delivers
 `wl_surface.frame` and no scenario step can suspend it — withholding the callback needs a compositor the harness
@@ -1007,7 +1010,7 @@ compositor takes over the pointer the instant `move` or `resize` is sent, so for
 press the application never sees released — and everything below the bar is translated into the content's
 coordinate system, which is the same shift the canvas gets before `paintScene` runs. A chrome change (activation,
 a resize, the mode itself) repaints the whole surface rather than adding another damage rectangle: it happens
-once per user gesture, and an empty damage list is already the renderer's word for a full repaint.
+once per user gesture, so it damages the whole surface.
 
 **`TitleBarPainter` draws into the same swapchain-backed `SkSurface` the scene is painted into**, above the
 surface root, for the reason the scene itself is one picture: one present, one screenshot. A golden of a
@@ -2154,11 +2157,11 @@ commit carries `mountSynchronously = true`, so it relayouts *and* mounts on the 
 
 Nothing in the tick waits on JavaScript: `tickAnimations` steps the drivers and writes the scene on the frame
 thread, and the only thing an animation hands back to JavaScript is its end callback, posted rather than awaited.
-`e2e/animated-stall.json` is the proof. `test-bundles/animated-stall.js` starts a half-second `scale` ramp and holds
-the JavaScript thread in a busy loop for a full second. When JavaScript runs again, the end callback has already
+`e2e/animated-stall.json` is the proof. `test-bundles/animated-stall.js` fades a view in for one and a half seconds
+and holds the JavaScript thread in a busy loop for two. When JavaScript runs again, the end callback has already
 reported a finished animation and the value it reads back is the end of the ramp, where a driver stepped by
 JavaScript would still be at the start. The scenario's frame budget (`maxHangs: 0`) is the other half: the window
-presented every frame of that second on time.
+presented every step of the ramp on time.
 
 ### The pending-work coupling
 
@@ -2818,11 +2821,10 @@ down: the parse is upstream's, and matching it exactly is the point of the equal
 
 ### What the perf and e2e half still owes
 
-The `animated-frames.json` p95 gate already exists in the e2e driver — `animated.js` for 240 frames at
-`{"p95Ms": 17.5, "minFrames": 60}`, see *E2E driver* for why 17.5 ms and not the gospel's 8.33 ms. `animated.js`
-drives a value node no view is connected to, though, so it is not
-[core#50716](https://github.com/facebook/react-native/issues/50716)'s shape. `animated-views.js` is, and both of
-the scenarios below run it under the same budget, with `"maxHangs": 1`:
+`animated.js` drives a value node no view is connected to, so it presents nothing and has no frame budget.
+`animated-views.js` is [core#50716](https://github.com/facebook/react-native/issues/50716)'s shape. Both scenarios
+below run it at `{"p95Ms": 17.5, "minFrames": 60, "maxHangs": 1}`, see *E2E driver* for why 17.5 ms and not the
+gospel's 8.33 ms:
 
 - **`animated-views.json`: N = 32 views animating continuously.** Each view has its own value, transform, style
   and props nodes and an endless `frames` animation (`iterations: -1`, what `Animated.loop` hands the native
@@ -3476,26 +3478,16 @@ Two properties fall out of it rather than being special-cased:
 
 - **A new swapchain is a full repaint.** `createBackbuffers` seeds every list with the whole surface, so startup
   and every resize repaint everything, for every image, before any partial redraw happens.
-- **An idle frame costs nothing, and it bypasses Skia.** An empty list means that image already holds the current
-  scene, so `drawFrame` skips the paint entirely. The first version of this also flushed Skia anyway, on the
-  assumption that `GrDirectContext::flush` with a signal semaphore submits a command buffer even when no drawing
-  was recorded. **That assumption was wrong, and it deadlocked the window on hardware** — see item 8 of the window
-  fix ledger. Skia's own header says so: flush returns `GrSemaphoresSubmitted::kNo` when it submits no semaphores,
-  and in that case "the client should not have the GPU wait on any of the semaphores passed in with the
-  `GrFlushInfo`", which is exactly what `vkQueuePresentKHR` does with the render semaphore. An idle frame is
-  therefore a submission of its own: one `vkQueueSubmit` with **zero command buffers**, waiting on the acquire
-  semaphore at `VK_PIPELINE_STAGE_ALL_COMMANDS_BIT` and signalling the render semaphore. That is the whole of a
-  frame that draws nothing, and it needs no layout handling because nothing touched the image since the flush that
-  left it in `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR`.
-
-  Ownership of the acquire semaphore moves with the branch. On the drawing path `SkSurface::wait` takes it and
-  Skia deletes it; on the idle path Skia never sees it, so it is parked on the backbuffer and destroyed the next
-  time that backbuffer comes round. That is the same retirement guarantee the extra backbuffer already provides
-  for reusing the render semaphore, and it is what keeps an idle window from leaking one semaphore per frame.
+- **An idle frame uses no Vulkan.** An empty list means that image was painted after the last change, so the picture
+  on screen is current. `drawFrame` then acquires, submits and presents nothing. `WaylandWindow::commitWithoutBuffer`
+  only asks for the next `wl_surface.frame` and commits, and the compositor keeps showing the last buffer. It does
+  neither while the last frame's callback is outstanding, because a commit would discard that frame's feedback. That
+  keeps `requestAnimationFrame` at the display rate while nothing changes. The other images keep what they owe and
+  take it when they are next presented. Before, an idle frame acquired and presented an unchanged image with a
+  submission that had no fence, so the renderer destroyed acquire semaphores that were still in use (#985).
 
   A pending `--screenshot` capture is the one thing that overrides the idle path: the frame is painted even when
-  the image owes nothing, so the screenshot always comes from a full repaint on the ordinary path and the readback
-  is ordered after real submitted work. See *Window goldens*.
+  every image is current, so the readback is ordered after real submitted work. See *Window goldens*.
 
 Not done, and deferred to the perf issue #20: `wl_surface.damage_buffer` and `VK_KHR_incremental_present`. Both
 tell the *compositor* which part of the surface changed, so it can composite less. Everything above only stops
@@ -7898,9 +7890,9 @@ image is free rather than the one just shown. `captureNextFrame` therefore arms 
 6. Submit with a fence, wait on the fence, map the memory.
 
 A pending capture also suppresses the idle path in *Damage tracking*, so the captured frame is always painted and
-always submitted through Skia. Two things follow. The picture is a **full repaint** — an image that owed nothing
-has an empty damage list, and an empty list is what `paintScene` treats as no clip at all — so a screenshot never
-depends on the partial-redraw arithmetic being right, which the raster `--damage-golden` rig proves separately.
+always submitted through Skia. Two things follow. The picture is a **full repaint** when the acquired image owed
+nothing, because an empty list is what `paintScene` treats as no clip at all, so such a screenshot does not depend on
+the partial-redraw arithmetic, which the raster `--damage-golden` rig proves separately.
 And the readback is ordered after real submitted work, which is what the `ALL_COMMANDS` barrier above needs; an
 empty submission would give it nothing to order against.
 
@@ -8189,7 +8181,8 @@ to any earlier version's cache, and main saves it after the e2e step. Mesa addre
 shader, its own build and the CPU's features, so a stale entry can only miss: a restored cache never satisfies a
 shader a change adds or alters, and that change still pays its compile in the run that introduces it. When no
 cache is restored at all, the job first runs every hang-gated scenario once, untimed, to fill it, so the measured
-pass never depends on a cache existing. What the cache hides is the compile cost of shaders that already shipped,
+pass never depends on a cache existing. `animated-stall` allows no hang at all, so the job always runs it once,
+untimed, before the measured pass. What the cache hides is the compile cost of shaders that already shipped,
 which is the CPU rasterizer's cost and not the renderer's.
 
 **Keyboard-focus wait (#304).** A scenario's steps are split at the first `key`/`type` step:
@@ -8409,9 +8402,8 @@ second instance. Between destroying the old session and starting the new one, th
 for submitted GPU work, so no frame in flight still holds anything, purges every resource Skia's cache holds
 unlocked, and counts what is left, so a texture an unloaded instance still
 references survives and shows up. That is the still-reachable leak ASan cannot see. The Vulkan counts cover the current swapchain images
-and semaphores the renderer created and has neither destroyed nor handed to Skia. An idle frame keeps its acquire
-semaphore until the backbuffer is reused. The probe discounts only those still in their slots, so losing a handle
-without destroying it raises the count. Skia's internal pipeline caches are outside these counters.
+and semaphores the renderer created and has neither destroyed nor handed to Skia, so losing a handle without
+destroying it raises the count. Skia's internal pipeline caches are outside these counters.
 `packages/core/e2e/teardown-reload.json`
 runs `test-bundles/teardown-reload.js`, which paints an image, a paragraph and a view whose `opacity` a
 native-driven animation loops forever, and reloads itself through `DevSettings.reload` until it has run as four
@@ -8469,7 +8461,9 @@ not grow a vector for the life of the process.
 ```
 
 `frameNs` is the delta to the previous presented frame and is **absent on the first one**, because there is
-nothing to measure it from. The last line is the summary:
+nothing to measure it from. It is also absent after an idle tick, which presents nothing and starts a new run. So a
+picture that JavaScript or a worker delivers one refresh late in the middle of an animation leaves no long interval
+in the log (#995). The last line is the summary:
 
 ```json
 {"summary":true,"frames":240,"discarded":0,"p50Ns":16000000,"p95Ns":16600000,"maxNs":31000000}
@@ -8490,7 +8484,7 @@ presented for that percentile to mean anything, so a run that presented four fra
 driver reports both reasons at once rather than hiding the second behind the first, and prints the whole summary
 as a note on every run, budget or not, so the numbers are tracked rather than only gated.
 
-`animated-frames.json` is the perf scenario: `animated.js` for 240 frames at `{"p95Ms": 17.5, "minFrames": 60}`.
+`animated-views.json` is the perf scenario: `animated-views.js` for 240 frames at `{"p95Ms": 17.5, "minFrames": 60}`.
 **17.5 ms, not the gospel's 8.33 ms, and deliberately so.** A headless lavapipe rig composited by pixman under
 cage is not going to hold a 120 Hz budget, and a gate that fails on the runner rather than on the renderer is a
 gate nobody will keep. The floor under weston's and cage's 60 Hz pacing is the presentation interval itself,
@@ -8546,9 +8540,8 @@ frames on scrolling: 6,400 frames, of which 1,050 to 2,450 are startup (the bund
 the first token patch; the high end at a load average of 34), about 3,100 (half the run) are 231 wheel notches
 played four times in four orders after one sideways pan across the highlighted first screen and back, and the rest
 is a tail that only absorbs a slower startup. It gates
-`{"p50Ms": 9.5, "p95Ms": 12.5, "minFrames": 3500, "maxHangs": 20}` on the Debug build CI runs. Since #703 an idle
-window presents nothing while the bundle loads or after the scroll settles, so the run presents only its work frames
-(3,856 and 4,002 in two runs at 120 Hz) and `minFrames` is a floor under those, not under every tick. The hang count
+`{"p50Ms": 9.5, "p95Ms": 12.5, "minFrames": 1440, "maxHangs": 20}` on the Debug build CI runs; the
+floor is explained below. The hang count
 covers the whole run, but p50 and p95 are ranked over the window's last 4,096 intervals (`FrameTiming`'s and
 `FrameJournal`'s `kDefaultSampleCapacity`), frames 2,305 to 6,400 of this run: after a startup of 2,450 frames they
 hold every scroll step and the tail, and after one of 1,050 the first 1,250 or so scroll frames, the sideways pan
@@ -8562,6 +8555,19 @@ the worst p95 and 8 hangs over the worst count. The tail follows host load and t
 scenario's first version read p95 8.62 ms with 1 hang there. The hangs are the first mount, the first token
 patch, rows mounting during the scroll and late patches repainting rows. With the sideways pan added, three runs
 at load averages of 11 to 12 read p50 8.46–8.57 ms, p95 9.03–9.37 ms and 7 to 13 hangs.
+
+`minFrames` was 3,500 until #985 and is not a lower bar now: its unit changed from presented ticks to pictures that
+differ. Before #985 the other two swapchain images repainted every change, so a run presented about twice as many
+frames as pictures. One CI job ran both builds in turn, five times each, on an AMD EPYC 7763:
+
+| Build | Presented frames | Pictures that differ | Arrival of a change to its tick, p50 / p95 |
+| --- | --- | --- | --- |
+| Before #985 | 3,583–3,677 | 1,637–1,688 | 7.7–7.8 ms / 10.7–11.5 ms |
+| With #985 | 1,837–1,906 | 1,835–1,904 | 6.3–6.6 ms / 9.5–10.6 ms |
+
+The floor is 88 % of 1,637, the slowest run before #985: the share 3,500 was of the 3,993 frames main presented in CI.
+JavaScript limits the number of pictures, so it follows the runner, and a faster one drew 2,938 before #985. The floor
+therefore catches a loss of about 22 % on the EPYC 7763 and of about half on the faster runner.
 
 With optimized Hermes, unoptimized C++ exceeded the 12.5 ms p95 budget on four-core CI runners (12.95 and
 14.12 ms), so the window job uses `-O2 -g`, which measured 9.75, 9.95 and 10.71 ms p95 on four local CPUs.
@@ -8621,8 +8627,8 @@ invalidation a frame is answering to the moment that frame was presented, not fr
 is the clean-to-dirty edge and only the edge — a call while an interval is already open is a coalesced
 invalidation, counted but not moving `dirtyAt`, exactly as GPUI's journal counts how many invalidations one frame
 answered. `recordPaintStart`/`recordPaintEnd` bracket the paint span of whichever frame closes the interval, and
-are no-ops with no interval open — a callback-driven draw of an unchanged picture still paints without ever
-having been dirty, and the journal must not invent a dirty edge to explain it. `recordPresented` closes the
+are no-ops with no interval open, because a frame that changes nothing must not invent a dirty edge.
+`recordPresented` closes the
 interval against a presentation result; `std::nullopt` is the idle-boundary outcome, not an error. A
 `wp_presentation_feedback.discarded`, or any other reason a caller cannot say which presentation answered an
 interval, is `recordDiscontinuity`: it abandons the interval outright, so the next `recordPresented` starts clean
@@ -8639,13 +8645,8 @@ per-output refresh-rate-driven threshold needs the refresh hint `wp_presentation
 does not have because it knows nothing about Wayland. Reading that hint into the threshold is a follow-up.
 
 **Where the timestamps come from**, given `WindowSession` owns the journal but not the Wayland connection:
-`recordFrameTick` marks the dirty edge from the same `hasPendingWork` signal the fallback timeout already reads
-(*Frame clock*, above) — on every call, regardless of whether the tick draws, because an invalidation exists
-independently of whichever frame source wakes the loop that might answer it. `tickAnimations` marks it a second
-time on the same terms, and has to: an animation step's mutation lands *after* `recordFrameTick` read that signal
-and *before* `takeFrame` consumes the damage it produced, so without it the step that lands an animation's final
-value is charged to no interval at all. `recordDamage` is edge-only, so a frame that was already dirty coalesces
-rather than moving its `dirtyAt`. `WindowMain` brackets the actual
+`takeFrame` marks the dirty edge, at the tick's own time, when the frame it hands over has damage. A tick without
+damage presents nothing, so it opens no interval. `WindowMain` brackets the actual
 Skia work with `recordPaintStart`/`recordPaintEnd` inside the paint callback it already passes `drawFrame` — not
 `drawFrame`'s own swapchain bookkeeping and not the present call after it, because neither is the work
 `paintScene` is answering the frame's damage with. Closing an interval happens where `--frame-log` drains
@@ -8701,10 +8702,8 @@ no summary rather than as a summary of zeroes, because zeroes and a negative `ha
 `maxHangs: 0` on a run that measured nothing; the grader's `describeFrameJournal` note prints the journal's
 numbers on every run that has one, budget or not, exactly as `FrameTiming`'s note does. `scripts/e2e/frame-log.ts`
 holds `parseFrameJournalSummary` and `findFrameHangFailures` pure and tested at the repository's 100% threshold;
-`grade.ts` is the file reading around them. `animated-frames.json` sets `"maxHangs": 1`, calibrated from what CI
-actually measured under cage and lavapipe across two runs of #345's PR: animated-frames journalled 3 frames with
-0 hangs and a 15.99 ms maximum both times, raf-idle 237 frames with 0 hangs at 17.5 ms and 238 with 1 hang at
-36.9 ms, and the short scenarios reported the first frame after mount as a hang at 50-73 ms. The 1 is headroom
+`grade.ts` is the file reading around them. `animated-views.json` sets `"maxHangs": 1`, calibrated from what CI
+actually measured under cage and lavapipe across two runs of #345's PR: the short scenarios reported the first frame after mount as a hang at 50-73 ms. The 1 is headroom
 for exactly that first-frame-after-mount hang; a second hang in a 240-frame run is a regression.
 
 **The trace.** A scenario's `"inputTrace": true` turns the journal's input tag into a gate (#345's e2e half): the
@@ -9723,4 +9722,4 @@ shares the container-matrix decision with #349 and #356's e2e.
 5. Skia's `tools/window/VulkanWindowContext.cpp` is the reference for the frame path but cannot be linked: it includes `src/` private headers that no prebuilt ships. The structure is copied, the code is not.
 6. `VkSurfaceCapabilitiesKHR::currentExtent` is `0xFFFFFFFF` on Wayland, so the swapchain extent comes from the last `xdg_toplevel.configure` clamped to the reported min and max, never from the surface.
 7. `wl_display_dispatch` cannot be used. The Vulkan WSI dispatches the same connection on its own private event queue, so the run loop uses the `wl_display_prepare_read`/`wl_display_read_events` protocol with `poll` in between.
-8. **A Skia flush with no recorded drawing signals no semaphores, and the window deadlocks on the next acquire.** Found with `rnl_window --screenshot --frames 30` on hardware: five frames worked, thirty hung with no output. Once every swapchain image had painted the settled scene, every later frame was idle, and the idle path flushed Skia with a signal semaphore and no work. `GrDirectContext::flush` documents the outcome — it returns `GrSemaphoresSubmitted::kNo` and "the client should not have the GPU wait on any of the semaphores passed in" — but `vkQueuePresentKHR` was waiting on that render semaphore regardless, so the present never completed, the image was never released, and the next `vkAcquireNextImageKHR(UINT64_MAX)` blocked forever. The fix is an explicit empty `vkQueueSubmit` on the idle path instead of the flush; see *Damage tracking*. The general lesson is that `flush`'s return value is a contract, not a status code to discard.
+8. **An idle frame must not present.** An early idle path hung `rnl_window --screenshot --frames 30` on hardware. An own empty `vkQueueSubmit` replaced it, but destroyed acquire semaphores that were still in use (#985). An idle frame now commits the surface without a buffer and uses no Vulkan; see *Damage tracking*.

@@ -30,8 +30,8 @@ TEST(FrameClockTest, ACallbackWithPendingWorkDrawsAndReportsTheDeltaSinceTheLast
 }
 
 /**
- * #703: once the work runs out a callback still draws for `kSettleCallbacks` frames, so every swapchain image takes
- * the last change, and then skips, which is what stops the presents because only a draw re-arms `wl_surface.frame`.
+ * #703: once the work runs out a callback still draws for `kSettleCallbacks` frames, so a change that follows closely
+ * is met by a callback, and then skips, which is what stops the ticks because only a draw re-arms `wl_surface.frame`.
  * The skip moves neither a counter nor the delta reference, so the tick that wakes the window on the fallback timeout
  * measures from the last frame it actually drew, and work restarts the settle.
  */

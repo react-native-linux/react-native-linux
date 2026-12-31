@@ -359,6 +359,18 @@ void WaylandWindow::requestPresentationFeedback() {
     hasSkippedFrame_ = false;
 }
 
+void WaylandWindow::commitWithoutBuffer() {
+    hasSkippedFrame_ = true;
+
+    // The last frame is still on its way, and its own callback is armed. A commit now would discard its feedback.
+    if (frameCallback_ != nullptr) {
+        return;
+    }
+
+    requestFrameCallback();
+    wl_surface_commit(surface_);
+}
+
 bool WaylandWindow::isPresentationSupported() const noexcept { return presentation_ != nullptr; }
 
 std::vector<WaylandWindow::PresentationEvent> WaylandWindow::takePresentationEvents() {

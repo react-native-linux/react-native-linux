@@ -63,10 +63,8 @@ namespace react_native_linux {
  * renderer's present — happens at all this iteration, which `deliverInput`'s per-input frame timing does not need
  * to know about. See *Frame clock* in docs/cpp-toolchain.md for why the two are independent.
  *
- * `recordFrameTick` is where the frame journal of #345 sees its dirty edge: it marks `FrameJournal` dirty from
- * the same `hasPendingWork` signal the frame clock gates the draw on.
- * `tickAnimations` marks it again on the same terms, because an animation step's mutation lands after
- * `recordFrameTick` has read that signal and before `takeFrame` consumes it.
+ * `takeFrame` is where the frame journal of #345 sees its dirty edge, at the tick's own time: a tick that damaged
+ * nothing presents nothing, so it opens no interval.
  * `recordPaintStart`/`recordPaintEnd` bracket the paint span `WindowMain` runs between `takeFrame` and the
  * renderer's present, and `closeJournalFrame` closes the interval once a `wp_presentation` result exists for it.
  * `deliverInput` feeds the batch's size to `FrameJournal::recordInput` before dispatching, which is what makes
@@ -128,7 +126,7 @@ public:
      * also fires `onShow` for the `<Modal>`s it painted first (ADR-0005); a failed one leaves them for the next.
      */
     void recordDrawOutcome(bool presented);
-    SceneFrame takeFrame();
+    SceneFrame takeFrame(std::chrono::steady_clock::time_point now);
     bool hasReportedFatalError() const;
 
     /** The bundle asked to be reloaded (#81); the window answers by replacing this session with a new one. */
@@ -136,8 +134,7 @@ public:
 
     /**
      * Brackets the paint span the caller runs between `takeFrame` and the renderer's present. Both are no-ops
-     * when the frame journal has no open interval — a callback-driven draw of an unchanged picture still paints
-     * without ever having been dirty, and the journal must not fabricate a dirty edge to explain it.
+     * when the frame journal has no open interval, which is a frame that damaged nothing.
      */
     void recordPaintStart(std::chrono::steady_clock::time_point now);
     void recordPaintEnd(std::chrono::steady_clock::time_point now);

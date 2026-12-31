@@ -833,6 +833,7 @@ jobs:
             ninja-build \
             pkg-config \
             python3 \
+            vulkan-validationlayers \
             wayland-protocols \
             weston
           clang-18 --version
@@ -1041,6 +1042,13 @@ jobs:
           for scenario in $(jq -r 'select(.frameBudget.maxHangs != null) | .name' packages/*/e2e/*.json); do
             bun run e2e --scenario "$scenario" || true
           done
+          rm -rf build/e2e
+
+      # The restored cache is main's, so it never holds the shader of a scene this change adds. animated-stall is the
+      # one scenario that allows no hang, and compiling its shader is one, so an untimed run compiles it first.
+      - name: Warm the shader of animated-stall
+        run: |
+          bun run e2e --scenario animated-stall || true
           rm -rf build/e2e
 
       # bun run e2e exits 2 when the compositor, the lavapipe ICD or a binary is missing, so an incomplete apt list
