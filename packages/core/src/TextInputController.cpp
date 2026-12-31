@@ -337,6 +337,15 @@ void TextInputController::handlePointer(const InputEvent& event) {
 }
 
 void TextInputController::handleScroll(const InputEvent& event) {
+    if (event.kind == InputEventKind::PointerScrollStop) {
+        axisLock_.release();
+
+        return;
+    }
+
+    // Every axis feeds the lock, so the drift of a sideways pan does not move the field while an ancestor scrolls.
+    const double amount = axisLock_.filter(event);
+
     // A multiline field wraps rather than scrolling horizontally, so the horizontal axis — a shift-wheel or a
     // touchpad's second axis — has nothing to move and is left to the enclosing ScrollView.
     if (event.scrollAxis != ScrollAxisKind::Vertical) {
@@ -351,9 +360,7 @@ void TextInputController::handleScroll(const InputEvent& event) {
 
     // A notch is the same distance a ScrollView's notch covers, so one turn of the wheel moves a field and the
     // page it sits on by the same amount.
-    const double distance = event.kind == InputEventKind::PointerScrollDiscrete
-                                ? event.scrollAmount * kWheelNotchDistance
-                                : event.scrollAmount;
+    const double distance = event.kind == InputEventKind::PointerScrollDiscrete ? amount * kWheelNotchDistance : amount;
 
     field->pendingWheelDistanceY += static_cast<float>(distance);
 }

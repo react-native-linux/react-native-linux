@@ -5020,7 +5020,7 @@ reply takes a sideways gesture and leaves a vertical one to the chat (#840). Ove
 ScrollView at its end stop keeps the wheel. When nothing on the path can scroll on that axis, the gesture does nothing.
 
 Drift that `ScrollAxisLock` filters out is dropped before this walk, so it cannot begin a drag on the view that
-scrolls the other way.
+scrolls the other way. `TextInputController` filters with a lock of its own, so a field ignores the same drift.
 
 `FabricHost::dispatchInput` hands the whole frame to both routers, and each ignores what the other owns: the
 scroll controller routes scroll events only, and the input dispatcher hit-tests everything except a scroll, which

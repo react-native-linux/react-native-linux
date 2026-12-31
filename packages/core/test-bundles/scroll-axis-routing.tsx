@@ -1,5 +1,6 @@
 // Issue #840: a wheel or a touchpad pan scrolls the deepest view under the pointer that can scroll on its axis. The page
-// is a chat reply: a wide code block that only scrolls sideways, an empty editor, and a read-only field that overflows.
+// is a chat reply: a wide code block that only scrolls sideways, an empty editor, a read-only field that overflows,
+// and the same field in a row that scrolls sideways.
 //
 // The fast deceleration ends one glide before the next gesture. Pressing the blue square opens the same content in a
 // <Modal>, over the page.
@@ -52,6 +53,7 @@ const Reply = ({ name }: { readonly name: string }): React.JSX.Element => {
     code: reportScroll(`${name} code`),
     field: reportScroll(`${name} field`),
     page: reportScroll(name),
+    row: reportScroll(`${name} row`),
   }));
 
   return (
@@ -63,6 +65,10 @@ const Reply = ({ name }: { readonly name: string }): React.JSX.Element => {
       </ScrollView>
       <TextInput multiline style={{ backgroundColor: "#eeeeee", height: 100 }} />
       <TextInput editable={false} multiline onScroll={reports.field} style={{ height: 100 }} value={longText} />
+      <ScrollView decelerationRate={FAST_DECELERATION} horizontal onScroll={reports.row} style={{ flexGrow: 0, height: 100 }}>
+        <TextInput editable={false} multiline onScroll={reports.field} style={{ height: 100, width: 200 }} value={longText} />
+        <View style={{ width: 2000 }} />
+      </ScrollView>
       <View style={{ height: 2000 }} />
     </ScrollView>
   );

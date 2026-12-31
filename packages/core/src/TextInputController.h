@@ -216,6 +216,7 @@ private:
     double blinkMilliseconds_{0.0};
     bool isCaretVisible_{true};
     bool isSelectingByPointer_{false};
+    ScrollAxisLock axisLock_;
 };
 
 } // namespace react_native_linux
