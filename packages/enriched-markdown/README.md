@@ -29,7 +29,7 @@ pipeline like any other text.
 | `markdownStyle` | partly | Headings, paragraph, emphasis, strong, strikethrough, inline code, code block, link, list, blockquote, table, thematic break, `image`, `inlineImage` and `taskList`. `image` `aspectRatio`, `maxHeight`, `resizeMode` and other unlisted fields are ignored. |
 | `containerStyle` | yes | |
 | `selectable` | yes | Per paragraph. |
-| `onLinkPress` | partly | A linked image presses; link text does not yet, because Linux does not deliver a press to a nested `<Text>` ([#984](https://github.com/react-native-linux/react-native-linux/issues/984)). Read when pressed, so a new function each render costs nothing. |
+| `onLinkPress` | yes | Link text and linked images press. Read when pressed, so a new function each render costs nothing. |
 | `onLinksChange` | yes | Active in `flavor="github"`; reported after a commit, only when the links differ. |
 | `md4cFlags.hardSoftBreaks` | yes | |
 | other `md4cFlags` | no | `latexMath`, `admonitions`, `preserveWindowsPaths` and the rest are ignored. |

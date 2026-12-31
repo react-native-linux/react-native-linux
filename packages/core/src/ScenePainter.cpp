@@ -421,11 +421,10 @@ constexpr size_t kMaximumCachedParagraphs = 512;
  * (#110)* in docs/cpp-toolchain.md.
  */
 void paintParagraph(SkCanvas& canvas, const SceneTextContent& text, ParagraphCache& cache) {
-    const bool clipsToFrame = text.paragraphAttributes.maximumNumberOfLines > 0 &&
-                              text.paragraphAttributes.ellipsizeMode == facebook::react::EllipsizeMode::Clip;
-    const SkAutoCanvasRestore restore(&canvas, clipsToFrame);
+    const bool isClipped = clipsToFrame(text.paragraphAttributes);
+    const SkAutoCanvasRestore restore(&canvas, isClipped);
 
-    if (clipsToFrame) {
+    if (isClipped) {
         canvas.clipRect(toSkRect(text.frame), false);
     }
 

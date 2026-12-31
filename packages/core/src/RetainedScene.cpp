@@ -2122,10 +2122,10 @@ SceneHit RetainedScene::hitTestNode(facebook::react::Tag tag, facebook::react::P
     const SceneNode& node = entry->second;
 
     const SceneNodeGeometry geometry = nodeGeometry(node, state);
-    const SceneHit nodeHit{.tag = tag,
-                           .origin = mapPoint(geometry.matrix, geometry.frame.origin),
-                           .matrix = geometry.matrix,
-                           .frameOrigin = geometry.frame.origin};
+    SceneHit nodeHit{.tag = tag,
+                     .origin = mapPoint(geometry.matrix, geometry.frame.origin),
+                     .matrix = geometry.matrix,
+                     .frameOrigin = geometry.frame.origin};
 
     if (node.scrollIndicators.has_value() && isPointerTarget(node) &&
         coversNode(node, geometry, state.clips, surfacePoint)) {
@@ -2154,6 +2154,10 @@ SceneHit RetainedScene::hitTestNode(facebook::react::Tag tag, facebook::react::P
 
     if (!isPointerTarget(node) || !coversNode(node, geometry, state.clips, surfacePoint)) {
         return SceneHit{};
+    }
+
+    if (node.text.has_value() && !node.editor.has_value() && arePointerChildrenTargets(node)) {
+        nodeHit.text = resolveText(node.text.value(), node.layoutMetrics.contentInsets, geometry.frame, 1.0F);
     }
 
     return nodeHit;

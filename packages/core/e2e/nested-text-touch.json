@@ -1,0 +1,22 @@
+{
+  "name": "nested-text-touch",
+  "bundle": "nested-text-press.tsx",
+  "ready": "nested-text-press: committed",
+  "frames": 600,
+  "windowFlags": [
+    "--no-decorations",
+    "--inject-key-sequence",
+    "{TouchDown:42 50 30}{TouchUp:42}{TouchDown:42 250 30}{TouchUp:42}{TouchDown:42 200 90}{TouchUp:42}{TouchDown:42 60 150}{TouchUp:42}{TouchDown:42 340 210}{TouchUp:42}{TouchDown:42 60 330}{TouchUp:42}{TouchDown:42 200 330}{TouchUp:42}"
+  ],
+  "steps": ["await nested-text-press: press neighbour"],
+  "expect": [
+    "nested-text-press: committed",
+    "nested-text-press: press docs 1",
+    "nested-text-press: press wrapped",
+    "nested-text-press: press wrapped",
+    "nested-text-press: press outer",
+    "nested-text-press: press image",
+    "nested-text-press: press neighbour"
+  ],
+  "reject": ["nested-text-press: press docs 2"]
+}

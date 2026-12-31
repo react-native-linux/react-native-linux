@@ -5596,6 +5596,11 @@ the mouse. `InputDispatcher::dispatchContact` follows the same pattern.
   that activates a gesture is therefore the move whose touch the gesture's root view claims (#168, see
   `packages/gesture-handler/README.md`).
 
+A nested `<Text>` is never mounted, so the scene hit stops at its paragraph. `textTagAtPoint` then finds the `<Text>`
+whose glyphs are drawn under the point, from the text the hit carries, and the events go to that one (#984). It runs on
+the frame thread and keeps the last paragraph's rectangles, so a pointer moving over a paragraph lays it out once. A
+point beside the glyphs belongs to the paragraph. Builds without Skia have no text layout and stop at the paragraph.
+
 `InputEventDispatchConformanceTest` pins the sequence, the targets and the categories. The `pressable-react` e2e
 runs a Metro-built application whose `Pressable` reports `press` for a click and none for a drag off it.
 
