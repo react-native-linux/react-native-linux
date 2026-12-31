@@ -37,6 +37,7 @@ describe("parseScenario, field by field", () => {
       harnessAutolinking: false,
       injectProtocolError: false,
       inputTrace: false,
+      maxIdleWaits: null,
       minIdleGapMs: null,
       name: "pressable-click",
       notificationDaemon: false,

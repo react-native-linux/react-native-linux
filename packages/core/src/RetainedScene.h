@@ -773,6 +773,9 @@ public:
      */
     bool advanceImageAnimations(double frameMilliseconds);
 
+    /** Whether the last `advanceImageAnimations` found an animated image on screen, even one between two frames. */
+    bool hasRunningImageAnimation() const noexcept;
+
     /**
      * Advances every `<Switch>` thumb that is not yet at the end its `value` names and every `<ActivityIndicator>`
      * that is animating by one frame of `frameMilliseconds`, damages the ones that moved, and reports whether any
@@ -967,6 +970,7 @@ private:
     std::vector<RejectedNonFiniteProp> rejectedNonFiniteProps_;
     std::vector<std::function<void()>> imageLoadSubscriptions_;
     SceneDamage damage_;
+    bool hasRunningImageAnimation_{false};
     std::unordered_map<facebook::react::Tag, SceneEditorState> editorStates_;
     facebook::react::Tag focusedTag_{0};
     std::vector<facebook::react::Tag> focusedTextTags_;

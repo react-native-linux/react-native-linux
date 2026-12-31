@@ -28,8 +28,11 @@ TEST(FrameWakeTest, ItSleepsUntilSignalledAndAgainOnceDrained) {
     FrameWake frameWake;
 
     EXPECT_FALSE(takeFrameWake(frameWake));
+    EXPECT_FALSE(frameWake.drain());
     frameWake.signal();
+    EXPECT_TRUE(frameWake.isSignalled());
     EXPECT_TRUE(takeFrameWake(frameWake));
+    EXPECT_FALSE(frameWake.isSignalled());
     EXPECT_FALSE(takeFrameWake(frameWake));
 }
 

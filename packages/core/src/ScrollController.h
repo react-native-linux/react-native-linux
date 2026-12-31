@@ -139,6 +139,9 @@ public:
      */
     bool isScrollActive() const noexcept;
 
+    /** Whether a target still owes the `onScroll` its throttle held back, which only a later `advance` dispatches. */
+    bool hasUnreportedScroll() const noexcept;
+
 private:
     struct ScrollTarget {
         std::shared_ptr<const facebook::react::ScrollViewShadowNode> shadowNode;

@@ -6,6 +6,7 @@
   "frames": 720,
   "inputTrace": true,
   "minIdleGapMs": 2000,
+  "maxIdleWaits": 40,
   "frameBudget": {
     "p95Ms": 17.5,
     "minFrames": 100,

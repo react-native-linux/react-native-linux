@@ -503,6 +503,11 @@ bool TextInputController::advanceCaretBlink(double frameMilliseconds) {
     return true;
 }
 
+std::optional<double> TextInputController::millisecondsUntilCaretBlink() const {
+    return focusedField() == nullptr ? std::nullopt
+                                     : std::optional<double>(kCaretBlinkMilliseconds - blinkMilliseconds_);
+}
+
 void TextInputController::setTextInputFocusSink(TextInputFocusSink* textInputFocusSink) noexcept {
     textInputFocusSink_ = textInputFocusSink;
 }

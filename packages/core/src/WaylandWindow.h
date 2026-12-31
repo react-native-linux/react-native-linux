@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <poll.h>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -316,14 +317,18 @@ public:
      *
      * `injection` is `--inject-window-sequence`'s replayed configure, applied when it falls due mid-wait the way a
      * compositor's would arrive during the dispatch, so a scenario can prove that a state change ends the wait.
+     *
+     * `wakeDescriptors` is not empty for a loop with nothing to do (#711): then the first of them to become readable
+     * ends the wait, and so does anything the compositor or a clipboard transfer sends. A negative one is ignored.
      */
     struct WaitInjection {
         std::chrono::steady_clock::time_point due;
         std::function<void()> apply;
     };
 
-    bool waitForRedraw(std::chrono::milliseconds fallbackTimeout,
-                       std::optional<WaitInjection> injection = std::nullopt);
+    bool waitForRedraw(std::chrono::milliseconds fallbackTimeout, std::optional<WaitInjection> injection = std::nullopt,
+                       std::span<const int> wakeDescriptors = {});
+    bool isKeyHeld() const noexcept;
 
     /**
      * Drains whatever the compositor has already sent on the display socket, without blocking, and reports it as
@@ -371,8 +376,9 @@ public:
 
 private:
     void bindGlobal(wl_registry* registry, uint32_t name, const char* interfaceName, uint32_t version);
-    void dispatchWithTimeout(std::chrono::milliseconds timeout);
-    bool hasInputEndingIdleWait() const noexcept;
+    /** Returns whether anything arrived, on the display or on another descriptor it waits for. */
+    bool dispatchWithTimeout(std::chrono::milliseconds timeout, std::span<const int> wakeDescriptors = {});
+    bool hasInputEndingIdleWait(bool isIdle) const noexcept;
     /**
      * Classifies one dispatch/flush/read-events return value through `classifyWaylandDispatchResult`
      * (`WaylandDispatchDiagnostics.h`), passing both `wl_display_get_error` and the plain `errno` the call itself

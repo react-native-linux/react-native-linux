@@ -28,14 +28,17 @@ void FrameWake::signal() noexcept {
     }
 }
 
-void FrameWake::drain() noexcept {
+bool FrameWake::drain() noexcept {
     eventfd_t signals = 0;
 
     // Read before the flag is cleared: the other order could consume a new signal's write and leave its flag set,
     // and nothing would write again.
     ::eventfd_read(descriptor_, &signals);
-    isSignalled_.exchange(false);
+
+    return isSignalled_.exchange(false);
 }
+
+bool FrameWake::isSignalled() const noexcept { return isSignalled_; }
 
 int FrameWake::descriptor() const noexcept { return descriptor_; }
 

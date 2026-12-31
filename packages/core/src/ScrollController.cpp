@@ -423,6 +423,11 @@ bool ScrollController::isScrollActive() const noexcept {
     return false;
 }
 
+bool ScrollController::hasUnreportedScroll() const noexcept {
+    return std::ranges::any_of(targets_,
+                               [](const auto& entry) { return entry.second.cadence.hasUnreportedMovement(); });
+}
+
 void ScrollController::route(const InputEvent& event) {
     if (event.kind == InputEventKind::PointerScrollStop) {
         // The stop carries no position, and a gesture that turned can leave a finger on several ScrollViews, so it

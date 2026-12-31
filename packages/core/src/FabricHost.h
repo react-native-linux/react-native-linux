@@ -151,6 +151,7 @@ public:
      * headless run never calls it, which is what makes a caret in a golden reproducible.
      */
     bool advanceCaretBlink(double frameMilliseconds);
+    std::optional<double> millisecondsUntilCaretBlink() const;
 
     /**
      * Advances every animated `<Image>` by one frame of `frameMilliseconds`, and reports whether any of them
@@ -182,6 +183,9 @@ public:
      * dragged or gliding, or a running animation. See *Frame clock* in docs/cpp-toolchain.md.
      */
     bool hasPendingWork() const;
+
+    /** Whether something counts frames without drawing each: an animated image, or an `onScroll` under a throttle. */
+    bool needsEveryFrame() const;
     SceneFrame takeFrame();
 
     /** Fires `onShow` for every `<Modal>` a submitted frame painted for the first time. Frame thread only. */

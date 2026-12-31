@@ -172,6 +172,10 @@ std::optional<std::string> AutomationServer::takeRequestLine() {
     return received_.takeLine();
 }
 
+int AutomationServer::descriptor() const noexcept {
+    return clientDescriptor_ < 0 ? listenDescriptor_ : clientDescriptor_;
+}
+
 bool AutomationServer::waitUntilWritable() const {
     pollfd writable{.fd = clientDescriptor_, .events = POLLOUT, .revents = 0};
 

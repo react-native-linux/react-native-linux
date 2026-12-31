@@ -156,6 +156,12 @@ bool LinuxMountingManager::advanceImageAnimations(double frameMilliseconds) {
     return hasAdvanced;
 }
 
+bool LinuxMountingManager::hasRunningImageAnimation() const {
+    const std::lock_guard<std::mutex> guard(sceneMutex_);
+
+    return scene_.hasRunningImageAnimation();
+}
+
 bool LinuxMountingManager::advanceControlAnimations(double frameMilliseconds) {
     const std::lock_guard<std::mutex> guard(sceneMutex_);
     const bool hasAdvanced = scene_.advanceControlAnimations(frameMilliseconds);

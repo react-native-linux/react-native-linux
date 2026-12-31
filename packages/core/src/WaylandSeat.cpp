@@ -161,6 +161,8 @@ std::vector<InputEvent> WaylandSeat::takeEvents() { return queue_.drain(); }
 
 bool WaylandSeat::hasPendingEvents() const noexcept { return !queue_.isEmpty(); }
 
+bool WaylandSeat::isKeyHeld() const noexcept { return heldKeyCode_.has_value(); }
+
 size_t WaylandSeat::droppedEventCount() const noexcept { return queue_.droppedEventCount(); }
 
 void WaylandSeat::advanceKeyRepeat() {

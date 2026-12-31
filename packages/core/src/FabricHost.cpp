@@ -494,6 +494,12 @@ bool FabricHost::advanceCaretBlink(double frameMilliseconds) {
     return inputDispatcher_->advanceCaretBlink(frameMilliseconds);
 }
 
+std::optional<double> FabricHost::millisecondsUntilCaretBlink() const {
+    react_native_assert(std::this_thread::get_id() == owningThread_);
+
+    return inputDispatcher_->millisecondsUntilCaretBlink();
+}
+
 bool FabricHost::advanceImageAnimations(double frameMilliseconds) {
     react_native_assert(std::this_thread::get_id() == owningThread_);
 
@@ -523,6 +529,12 @@ bool FabricHost::hasPendingWork() const {
 
     return mountingManager_->hasPendingDamage() || scrollController_->isScrollActive() ||
            animationChoreographer_->isActive();
+}
+
+bool FabricHost::needsEveryFrame() const {
+    react_native_assert(std::this_thread::get_id() == owningThread_);
+
+    return mountingManager_->hasRunningImageAnimation() || scrollController_->hasUnreportedScroll();
 }
 
 SceneFrame FabricHost::takeFrame() {

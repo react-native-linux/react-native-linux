@@ -8,6 +8,9 @@ namespace react_native_linux {
  * Wakes the frame loop from its idle wait (#711). Whatever hands the loop work it cannot see on a file descriptor
  * calls `signal` after publishing that work, and the loop polls `descriptor` beside the Wayland socket.
  *
+ * The order of one turn is what makes a wake impossible to lose: `drain`, then read the state every producer writes,
+ * then sleep on `descriptor`. A native delay on the frame thread is not a producer; it needs a deadline in the wait.
+ *
  * There is one per process because there is one frame loop per process, and it outlives every reload.
  *
  * Threading contract: `signal` runs on any thread and only the first one since the last `drain` writes. `drain` runs
@@ -26,7 +29,9 @@ public:
     FrameWake& operator=(FrameWake&&) = delete;
 
     void signal() noexcept;
-    void drain() noexcept;
+    /** Whether anything signalled since the last call. */
+    bool drain() noexcept;
+    bool isSignalled() const noexcept;
     int descriptor() const noexcept;
 
 private:

@@ -60,6 +60,9 @@ class ScrollEventCadence final {
 public:
     ScrollCadenceEvents advance(const ScrollCadenceFrame& frame);
 
+    /** The throttle is holding a movement back: an `onScroll` is owed even though nothing moves any more. */
+    bool hasUnreportedMovement() const noexcept;
+
 private:
     double millisecondsSinceScroll_{0.0};
     bool hasUnreportedMovement_{false};

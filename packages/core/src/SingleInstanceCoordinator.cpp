@@ -169,4 +169,8 @@ std::optional<std::string> SingleInstanceCoordinator::takePendingActivationUrl()
     return url;
 }
 
+int SingleInstanceCoordinator::descriptor() const noexcept {
+    return sd_bus_is_open(bus_.get()) > 0 ? sd_bus_get_fd(bus_.get()) : -1;
+}
+
 } // namespace react_native_linux

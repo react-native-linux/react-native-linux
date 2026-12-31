@@ -131,6 +131,18 @@ ScrollCadenceFrame movingFrame(bool isDragging, bool isMomentumRunning, double t
                               .isMomentumRunning = isMomentumRunning};
 }
 
+TEST(ScrollEventCadenceTest, AMovementUnderTheThrottleStaysOwedUntilItIsReported) {
+    ScrollEventCadence cadence;
+    ScrollCadenceFrame frame = movingFrame(true, false, 2 * kFrameMilliseconds60Hz);
+
+    EXPECT_FALSE(cadence.advance(frame).scroll);
+    EXPECT_TRUE(cadence.hasUnreportedMovement());
+
+    frame.hasMoved = false;
+    EXPECT_TRUE(cadence.advance(frame).scroll);
+    EXPECT_FALSE(cadence.hasUnreportedMovement());
+}
+
 TEST(ScrollEventCadenceTest, AnUnthrottledFrameThatMovedReportsItAndOneThatDidNotDoesNot) {
     ScrollEventCadence cadence;
     const ScrollCadenceEvents moved = cadence.advance(movingFrame(true, false));

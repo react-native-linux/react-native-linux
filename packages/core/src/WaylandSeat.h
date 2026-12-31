@@ -79,6 +79,9 @@ public:
     std::vector<InputEvent> takeEvents();
     void pushTouch(InputEvent event);
     bool hasPendingEvents() const noexcept;
+
+    /** A key the client repeats is down, so the loop owes it a turn on every frame (#711). */
+    bool isKeyHeld() const noexcept;
     size_t droppedEventCount() const noexcept;
     /**
      * Synthesizes the `keyDown`s `wl_keyboard.repeat_info` asks for while a key is held (#65), against the

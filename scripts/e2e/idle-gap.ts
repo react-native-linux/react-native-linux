@@ -60,4 +60,23 @@ const findIdleGapFailures = (frameLogText: string, minIdleGapMs: number | null):
       ];
 };
 
-export { findIdleGapFailures };
+const NO_WAITS = 0;
+const IDLE_WAITS_PATTERN = /^\{"idleWaits":(?<count>\d+)\}$/mu;
+
+/**
+ * The e2e half of #711: an idle window sleeps until something wakes it instead of looking for work on every display
+ * frame, so a run that is mostly idle sleeps few times. A log without the count fails. `null` asks nothing.
+ */
+const findIdleWaitFailures = (frameLogText: string, maxIdleWaits: number | null): readonly string[] => {
+  if (maxIdleWaits === null) {
+    return [];
+  }
+
+  const idleWaits = Number(IDLE_WAITS_PATTERN.exec(frameLogText)?.groups?.["count"]);
+
+  return idleWaits > NO_WAITS && idleWaits <= maxIdleWaits
+    ? []
+    : [`the idle window slept ${String(idleWaits)} times, the scenario allows 1 to ${String(maxIdleWaits)}`];
+};
+
+export { findIdleGapFailures, findIdleWaitFailures };

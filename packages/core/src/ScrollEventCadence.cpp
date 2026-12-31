@@ -28,4 +28,6 @@ ScrollCadenceEvents ScrollEventCadence::advance(const ScrollCadenceFrame& frame)
     return events;
 }
 
+bool ScrollEventCadence::hasUnreportedMovement() const noexcept { return hasUnreportedMovement_; }
+
 } // namespace react_native_linux

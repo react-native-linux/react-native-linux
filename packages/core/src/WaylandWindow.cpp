@@ -396,7 +396,8 @@ std::optional<std::chrono::nanoseconds> WaylandWindow::refreshInterval() const {
 
 bool WaylandWindow::hasPresentedFirstFrame() const noexcept { return presentedFirstFrame_; }
 
-bool WaylandWindow::waitForRedraw(std::chrono::milliseconds fallbackTimeout, std::optional<WaitInjection> injection) {
+bool WaylandWindow::waitForRedraw(std::chrono::milliseconds fallbackTimeout, std::optional<WaitInjection> injection,
+                                  std::span<const int> wakeDescriptors) {
     const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + fallbackTimeout;
 
     if (clipboard_ != nullptr) {
@@ -404,8 +405,11 @@ bool WaylandWindow::waitForRedraw(std::chrono::milliseconds fallbackTimeout, std
     }
 
     const ToplevelState stateAtEntry = toplevelState_;
+    const bool isIdle = !wakeDescriptors.empty();
+    bool isWoken = false;
 
-    while (!closed_ && !frameCallbackFired_ && !hasInputEndingIdleWait() && toplevelState_ == stateAtEntry) {
+    while (!closed_ && !isWoken && !frameCallbackFired_ && !hasInputEndingIdleWait(isIdle) &&
+           toplevelState_ == stateAtEntry) {
         const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
 
         if (injection.has_value() && now >= injection->due) {
@@ -420,16 +424,22 @@ bool WaylandWindow::waitForRedraw(std::chrono::milliseconds fallbackTimeout, std
             break;
         }
 
-        dispatchWithTimeout(injection.has_value() ? std::min(remaining, std::chrono::ceil<std::chrono::milliseconds>(
-                                                                            injection->due - now))
-                                                  : remaining);
+        const bool hasArrived = dispatchWithTimeout(
+            injection.has_value()
+                ? std::min(remaining, std::chrono::ceil<std::chrono::milliseconds>(injection->due - now))
+                : remaining,
+            wakeDescriptors);
+
+        isWoken = isIdle && hasArrived;
     }
 
     return !closed_;
 }
 
-bool WaylandWindow::hasInputEndingIdleWait() const noexcept {
-    return frameCallback_ == nullptr && seat_ != nullptr && seat_->hasPendingEvents();
+bool WaylandWindow::isKeyHeld() const noexcept { return seat_ != nullptr && seat_->isKeyHeld(); }
+
+bool WaylandWindow::hasInputEndingIdleWait(bool isIdle) const noexcept {
+    return (isIdle || frameCallback_ == nullptr) && seat_ != nullptr && seat_->hasPendingEvents();
 }
 
 bool WaylandWindow::reportPendingDisplayError() {
@@ -545,11 +555,22 @@ WaylandDispatchOutcome WaylandWindow::reportDispatchFailure(int result) {
     return outcome;
 }
 
-void WaylandWindow::dispatchWithTimeout(std::chrono::milliseconds timeout) {
+bool WaylandWindow::dispatchWithTimeout(std::chrono::milliseconds timeout, std::span<const int> wakeDescriptors) {
+    bool hasDispatched = false;
+
     while (wl_display_prepare_read(display_) != 0) {
-        if (closesWaylandWindow(reportDispatchFailure(wl_display_dispatch_pending(display_)))) {
-            return;
+        const int dispatchedEvents = wl_display_dispatch_pending(display_);
+
+        if (closesWaylandWindow(reportDispatchFailure(dispatchedEvents))) {
+            return true;
         }
+
+        hasDispatched = hasDispatched || dispatchedEvents > 0;
+    }
+
+    // Those events may be what the caller waits for, so it gets to look before this blocks.
+    if (hasDispatched) {
+        timeout = std::chrono::milliseconds::zero();
     }
 
     while (true) {
@@ -559,7 +580,7 @@ void WaylandWindow::dispatchWithTimeout(std::chrono::milliseconds timeout) {
             if (closesWaylandWindow(flushOutcome)) {
                 wl_display_cancel_read(display_);
 
-                return;
+                return true;
             }
 
             break;
@@ -573,7 +594,7 @@ void WaylandWindow::dispatchWithTimeout(std::chrono::milliseconds timeout) {
         if (flushReadyDescriptors <= 0 || (flushPollDescriptor.revents & POLLOUT) == 0) {
             wl_display_cancel_read(display_);
 
-            return;
+            return hasDispatched;
         }
     }
 
@@ -584,12 +605,16 @@ void WaylandWindow::dispatchWithTimeout(std::chrono::milliseconds timeout) {
         clipboard_->transfers().appendPollDescriptors(pollDescriptors_);
     }
 
+    for (const int descriptor : wakeDescriptors) {
+        pollDescriptors_.push_back(pollfd{.fd = descriptor, .events = POLLIN, .revents = 0});
+    }
+
     const int readyDescriptors =
         poll(pollDescriptors_.data(), pollDescriptors_.size(), static_cast<int>(timeout.count()));
 
     if (readyDescriptors > 0 && (pollDescriptors_.front().revents & POLLIN) != 0) {
         if (closesWaylandWindow(reportDispatchFailure(wl_display_read_events(display_)))) {
-            return;
+            return true;
         }
     } else {
         wl_display_cancel_read(display_);
@@ -600,6 +625,8 @@ void WaylandWindow::dispatchWithTimeout(std::chrono::milliseconds timeout) {
     if (clipboard_ != nullptr) {
         clipboard_->transfers().advance();
     }
+
+    return hasDispatched || readyDescriptors > 0;
 }
 
 void WaylandWindow::handleActivationTokenDone(void* data, xdg_activation_token_v1* token, const char* tokenString) {

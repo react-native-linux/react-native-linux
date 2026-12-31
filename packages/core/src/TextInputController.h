@@ -134,6 +134,9 @@ public:
      */
     bool advanceCaretBlink(double frameMilliseconds);
 
+    /** When the caret next changes phase, which is what an idle loop must be awake for (#711). */
+    std::optional<double> millisecondsUntilCaretBlink() const;
+
     /**
      * Registers the compositor's text input, which is what receives the surrounding text and the caret rectangle
      * an input method places its candidate window beside. Borrowed, never owned.

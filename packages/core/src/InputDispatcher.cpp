@@ -542,6 +542,10 @@ bool InputDispatcher::advanceCaretBlink(double frameMilliseconds) {
     return textInputController_.advanceCaretBlink(frameMilliseconds);
 }
 
+std::optional<double> InputDispatcher::millisecondsUntilCaretBlink() const {
+    return textInputController_.millisecondsUntilCaretBlink();
+}
+
 std::shared_ptr<const facebook::react::ShadowNode> InputDispatcher::rootShadowNode() const {
     std::shared_ptr<const facebook::react::ShadowNode> root;
 

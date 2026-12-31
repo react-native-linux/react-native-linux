@@ -78,6 +78,8 @@ const std::vector<ForeignThreadCall> kForeignThreadCalls{
     {"FabricHost::tickAnimations",
      [](Hosts& hosts) { hosts.fabricHost->tickAnimations(std::chrono::steady_clock::now()); }},
     {"FabricHost::hasPendingWork", [](Hosts& hosts) { hosts.fabricHost->hasPendingWork(); }},
+    {"FabricHost::needsEveryFrame", [](Hosts& hosts) { hosts.fabricHost->needsEveryFrame(); }},
+    {"FabricHost::millisecondsUntilCaretBlink", [](Hosts& hosts) { hosts.fabricHost->millisecondsUntilCaretBlink(); }},
     {"FabricHost::takeFrame", [](Hosts& hosts) { hosts.fabricHost->takeFrame(); }},
     {"FabricHost::snapshotScene", [](Hosts& hosts) { hosts.fabricHost->snapshotScene(); }},
     {"FabricHost::findNodeAtPoint", [](Hosts& hosts) { hosts.fabricHost->findNodeAtPoint({}); }},

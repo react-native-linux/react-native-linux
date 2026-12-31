@@ -132,6 +132,7 @@ public:
      * timer, because there is no timer in the frame path.
      */
     bool advanceCaretBlink(double frameMilliseconds);
+    std::optional<double> millisecondsUntilCaretBlink() const;
 
 private:
     struct Contact {

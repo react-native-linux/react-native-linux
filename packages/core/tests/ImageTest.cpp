@@ -797,6 +797,7 @@ TEST(AnimatedImageSceneTest, AnAdvanceThatCrossesAFrameBoundaryDamagesOnlyTheIma
 
     for (int frame = 0; frame < kFramesInsideTheFirstFixtureFrame; frame++) {
         EXPECT_FALSE(scene.advanceImageAnimations(kSixtyHertzMilliseconds));
+        EXPECT_TRUE(scene.hasRunningImageAnimation());
         EXPECT_TRUE(scene.takeDamage().empty());
     }
 
@@ -814,6 +815,7 @@ TEST(AnimatedImageSceneTest, AClippedOutAnimationSchedulesNoFrameAndResumesFromW
 
     for (int frame = 0; frame < 4 * kFramesInsideTheThirdFixtureFrame; frame++) {
         EXPECT_FALSE(scene.advanceImageAnimations(kSixtyHertzMilliseconds));
+        EXPECT_FALSE(scene.hasRunningImageAnimation());
     }
 
     EXPECT_TRUE(scene.takeDamage().empty());

@@ -23,7 +23,8 @@ struct WebGPUDevice;
 struct WebGPUSharedImage;
 void setWebGPUDevice(WebGPUDevice device);
 void clearWebGPUDevice();
-void pollWebGPUFrames();
+/** Returns whether a canvas waits for the GPU, which wakes nobody: the frame loop has to come back and look. */
+bool pollWebGPUFrames();
 using PublishCanvas = std::function<void(std::shared_ptr<const DecodedImageFrames>)>;
 void attachWebGPUCanvas(int contextId, int width, int height, PublishCanvas publish);
 void resizeWebGPUCanvas(int contextId, int width, int height);
@@ -92,11 +93,11 @@ private:
     friend class WebGPUReadbackTest;
     friend class WebGPUAsyncTestDevice;
     friend void setWebGPUDevice(WebGPUDevice);
-    friend void pollWebGPUFrames();
+    friend bool pollWebGPUFrames();
     friend void clearWebGPUDevice();
     static inline std::mutex deviceMutex_;
     static inline std::set<std::shared_ptr<WebGPUReadback>> activeCanvases_;
-    static void publishReady(std::unique_lock<std::mutex>& deviceLock, std::shared_ptr<void> (*poll)(WebGPUReadback&));
+    static bool publishReady(std::unique_lock<std::mutex>& deviceLock, std::shared_ptr<void> (*poll)(WebGPUReadback&));
     bool share(const wgpu::Device& device, const wgpu::Texture& texture, bool opaque, uint64_t generation);
 
     enum Route { Probe, Sharing, Readback };
@@ -208,6 +209,12 @@ private:
         }
         busy_ = false;
         retry();
+    }
+
+    bool isWaitingForGpu() {
+        return busy_ || owed_ || std::ranges::any_of(shared_.slots, [](const auto& slot) {
+                   return slot.state == Slot::Pending || slot.state == Slot::Discarded;
+               });
     }
 
     bool canSubmit() { return publish_ && !busy_ && owed_ && (route_ == Readback || shared_.freeSlot()); }

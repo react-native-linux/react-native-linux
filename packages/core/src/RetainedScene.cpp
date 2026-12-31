@@ -1838,6 +1838,8 @@ void RetainedScene::damageImageSource(const std::string& uri,
 bool RetainedScene::advanceImageAnimations(double frameMilliseconds) {
     bool hasAdvanced = false;
 
+    hasRunningImageAnimation_ = false;
+
     for (facebook::react::Tag tag : animatableTags_) {
         SceneNode& node = nodes_.at(tag);
 
@@ -1855,6 +1857,7 @@ bool RetainedScene::advanceImageAnimations(double frameMilliseconds) {
             continue;
         }
 
+        hasRunningImageAnimation_ = true;
         SceneImageContent& image = node.image.value();
         const size_t pausedFrame = animatedImageFrameIndex(*image.frames, image.elapsedMilliseconds);
 
@@ -1870,6 +1873,8 @@ bool RetainedScene::advanceImageAnimations(double frameMilliseconds) {
 
     return hasAdvanced;
 }
+
+bool RetainedScene::hasRunningImageAnimation() const noexcept { return hasRunningImageAnimation_; }
 
 bool RetainedScene::advanceControlAnimations(double frameMilliseconds) {
     bool hasAdvanced = false;

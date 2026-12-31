@@ -101,6 +101,8 @@ interface Scenario {
    * `wp_presentation` frames, which is how a scenario says an idle visible window stops presenting. `null` asks nothing.
    */
   readonly minIdleGapMs: number | null;
+  /** #711: how many times the idle window may go to sleep, so a loop that polls for work fails. `null` asks nothing. */
+  readonly maxIdleWaits: number | null;
   readonly name: string;
   /**
    * #274: a private session bus at `$XDG_RUNTIME_DIR/bus`, where the window's sd-bus looks, with
@@ -252,6 +254,8 @@ const parseScenario = (value: unknown, sourceName: string): Scenario => {
     harnessAutolinking: readOptionalBoolean(value, "harnessAutolinking", sourceName),
     injectProtocolError: readOptionalBoolean(value, "injectProtocolError", sourceName),
     inputTrace: readOptionalBoolean(value, "inputTrace", sourceName),
+    maxIdleWaits:
+      "maxIdleWaits" in value ? readPositiveInteger(value["maxIdleWaits"], "maxIdleWaits", sourceName) : null,
     minIdleGapMs:
       "minIdleGapMs" in value ? readPositiveNumber(value["minIdleGapMs"], "minIdleGapMs", sourceName) : null,
     name: readScenarioName(value["name"], sourceName),

@@ -28,12 +28,14 @@
 #include "FileChooserPortal.h"
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <react/renderer/graphics/Float.h>
@@ -157,7 +159,9 @@ void WindowSession::deliverInput(std::vector<InputEvent> events) {
     // does, because everything below — dispatch, the event beat, the scroll integration — is work the tag answers.
     frameJournal_.recordInput(events.size(), earliestEventTimeNanoseconds(events));
 
-    const double frameMilliseconds = takeFrameMilliseconds();
+    const double elapsedMilliseconds = takeFrameMilliseconds();
+    const double frameMilliseconds = std::min(
+        elapsedMilliseconds, std::exchange(idleFrameMilliseconds_, std::nullopt).value_or(elapsedMilliseconds));
 
     // Once per frame, whatever the compositor sent: this is what turns any number of configures since the last
     // frame into at most one `didUpdateDimensions`.
@@ -170,12 +174,30 @@ void WindowSession::deliverInput(std::vector<InputEvent> events) {
 
     // The blink is advanced before the frame's input, because dispatching input is also what republishes the
     // caret into the scene: toggling afterwards would show every phase one frame late.
-    fabricHost_->advanceCaretBlink(frameMilliseconds);
+    fabricHost_->advanceCaretBlink(elapsedMilliseconds);
     fabricHost_->advanceImageAnimations(frameMilliseconds);
     fabricHost_->advanceControlAnimations(frameMilliseconds);
     fabricHost_->dispatchInput(events);
     fabricHost_->advanceScroll(frameMilliseconds);
     fabricHost_->induceEventBeat();
+}
+
+void WindowSession::recordIdleWait(std::chrono::nanoseconds framePeriod) {
+    idleFrameMilliseconds_ = std::chrono::duration<double, std::milli>(framePeriod).count();
+}
+
+bool WindowSession::needsEveryFrame() const { return fabricHost_->needsEveryFrame(); }
+
+std::optional<double> WindowSession::millisecondsUntilCaretBlink() const {
+    return fabricHost_->millisecondsUntilCaretBlink();
+}
+
+int WindowSession::appearanceDescriptor() const noexcept {
+#ifdef RNL_ENABLE_APPEARANCE_PORTAL
+    return appearancePortal_.descriptor();
+#else
+    return -1;
+#endif
 }
 
 void WindowSession::tickAnimations(std::chrono::steady_clock::time_point now) {

@@ -48,6 +48,9 @@ public:
      */
     void sendResponse(const std::string& line);
 
+    /** Readable once `takeRequestLine` has something to read: the driver's connection, or the next one's arrival. */
+    int descriptor() const noexcept;
+
 private:
     void acceptPendingClient();
     void readPendingBytes();
