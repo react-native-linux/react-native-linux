@@ -171,8 +171,12 @@ SceneSnapshot waitForFirstCommit(ReactHost& reactHost, FabricHost& fabricHost, b
             settlePendingImageDecodes();
         }
 
-        if (!fabricHost.takeFrame().scene.empty()) {
-            return fabricHost.snapshotScene();
+        fabricHost.takeFrame();
+
+        SceneSnapshot scene = fabricHost.snapshotScene();
+
+        if (!scene.empty()) {
+            return scene;
         }
 
         std::this_thread::sleep_for(kCommitPollInterval);

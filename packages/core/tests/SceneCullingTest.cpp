@@ -3,7 +3,6 @@
 #include "SceneTestSupport.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cstddef>
 #include <folly/dynamic.h>
 #include <gtest/gtest.h>
@@ -383,7 +382,6 @@ TEST(SceneCullingTest, AFieldsTextNeverLeavesItsBox) {
 TEST(SceneCullingLifetimeTest, ScrollingAndMountingWhileTheFrameThreadTakesFramesAndHitTestsIsSerialized) {
     LinuxMountingManager manager;
     std::latch startLatch{2};
-    std::atomic<bool> isMounting{true};
     const ShadowView extraRow = rowAt(kRowCount, propsWithBackground(red()));
 
     manager.startSurface(kSurfaceTag, Size{.width = 800, .height = 600});
@@ -417,13 +415,11 @@ TEST(SceneCullingLifetimeTest, ScrollingAndMountingWhileTheFrameThreadTakesFrame
                                  transactionOf({ShadowViewMutation::RemoveMutation(kContentTag, extraRow, 0),
                                                 ShadowViewMutation::DeleteMutation(extraRow)}));
         }
-
-        isMounting.store(false);
     });
 
     startLatch.arrive_and_wait();
 
-    while (isMounting.load()) {
+    for (size_t frame = 0; frame < kConcurrentScrolls; ++frame) {
         manager.takeFrame();
         static_cast<void>(manager.findNodeAtPoint(kSurfaceTag, {.x = 10, .y = 100}));
     }
