@@ -23,6 +23,7 @@
 #include <ReactCommon/CallInvoker.h>
 #include <gtest/gtest.h>
 #include <hermes/hermes.h>
+#include <jsi/instrumentation.h>
 #include <thread>
 #include <vector>
 
@@ -106,13 +107,12 @@ class WebGPUWorkerDeviceTest : public ::testing::Test {
 protected:
     WebGPUWorkerDeviceTest() {
         runtime->global().setProperty(*runtime, "__RUNTIME_KIND", 3);
-        runtime->evaluateJavaScript(std::make_shared<jsi::StringBuffer>(
-                                        "var ticks = [], messages = [];"
-                                        "globalThis.setTimeout = (tick) => ticks.push(tick);"),
-                                    "worker.js");
+        runtime->evaluateJavaScript(
+            std::make_shared<jsi::StringBuffer>("var ticks = [], messages = [];"
+                                                "globalThis.setTimeout = (tick) => ticks.push(tick);"),
+            "worker.js");
         auto context = RuntimeContext::getOrCreate(*runtime, {});
-        auto device =
-            std::make_shared<rnwgpu::GPUDevice>(nullptr, context, "", rnwgpu::GPUDevice::Origin::Requested);
+        auto device = std::make_shared<rnwgpu::GPUDevice>(nullptr, context, "", rnwgpu::GPUDevice::Origin::Requested);
         runtime->global().setProperty(*runtime, "device", rnwgpu::GPUDevice::create(*runtime, device));
         weakContext = context;
         weakDevice = device;
@@ -140,6 +140,23 @@ TEST_F(WebGPUWorkerDeviceTest, UncapturedErrorReachesTheListenerWithTheNextAwait
 
 TEST_F(WebGPUWorkerDeviceTest, RuntimeTeardownReleasesADeviceWhoseErrorWasNeverDelivered) {
     reportError();
+    runtime.reset();
+    EXPECT_TRUE(weakDevice.expired());
+    EXPECT_TRUE(weakContext.expired());
+}
+
+TEST_F(WebGPUWorkerDeviceTest, QueuedErrorIsDeliveredAfterTheAppDropsTheDevice) {
+    evaluate("device.addEventListener('uncapturederror', ({ error }) => messages.push(error.message))");
+    reportError();
+    evaluate("device = null");
+    runtime->instrumentation().collectGarbage("test");
+    start(*weakContext.lock());
+    evaluate("ticks.shift()()");
+    EXPECT_EQ(evaluate("messages.join()").asString(*runtime).utf8(*runtime), "late");
+}
+
+TEST_F(WebGPUWorkerDeviceTest, RuntimeTeardownReleasesADeviceInAnUndeliveredResult) {
+    start(*weakContext.lock()).resolve([device = weakDevice.lock()](auto&) { return jsi::Value(!!device); });
     runtime.reset();
     EXPECT_TRUE(weakDevice.expired());
     EXPECT_TRUE(weakContext.expired());

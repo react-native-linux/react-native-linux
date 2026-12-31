@@ -8473,7 +8473,8 @@ Remove the `GPUAdapter.cpp` logging hook once Dawn logging no longer calls JSI o
 memory and fence feature request when upstream requests those features on Linux.
 Drop the `RuntimeContext` overload when upstream can await a future by Dawn instance alone.
 Remove the `AsyncTaskHandle`, `RuntimeContext` and `GPUDevice` teardown hooks when upstream releases pending
-promises and `device.lost` callbacks before runtime destruction and ignores late completions after reload.
+promises, `device.lost` callbacks and undelivered worker jobs before runtime destruction and ignores late completions
+after reload.
 Drop the `GPURenderPassEncoder.cpp` fix when upstream uses `std::nullptr_t` in both `setBindGroup` checks.
 
 Skia uses shared Vulkan images when supported and CPU readback otherwise. The canvas accepts sRGB with `rgba8unorm` or
