@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cxxreact/JSBigString.h>
 #include <folly/dynamic.h>
+#include <functional>
 #include <future>
 #include <gtest/gtest.h>
 #include <jsi/instrumentation.h>
@@ -79,6 +80,11 @@ globalThis.frameTimestamps = [];
 globalThis.animateTranslateX = (translateX) => __nativeRequestAnimationFrame((timestamp) => {
   globalThis.frameTimestamps.push(timestamp);
   _updateProps([{ shadowNodeWrapper: globalThis.animatedNode, updates: { transform: [{ translateX }] } }]);
+});
+// `zIndex` is a prop the scene cannot paint without a commit.
+globalThis.animateTranslateXWithACommit = (translateX) => __nativeRequestAnimationFrame(() => {
+  _updateProps([{ shadowNodeWrapper: globalThis.animatedNode,
+    updates: { transform: [{ translateX }], zIndex: translateX } }]);
 });
 )JAVASCRIPT";
 
@@ -263,9 +269,26 @@ protected:
         });
     }
 
+    void animateTranslateXWithACommitOnTheNextFrame(double translateX) {
+        uiRuntime_->runSync([translateX](facebook::jsi::Runtime& runtime) {
+            runtime.global().getPropertyAsFunction(runtime, "animateTranslateXWithACommit").call(runtime, translateX);
+        });
+    }
+
     void tick() {
         now_ += kFrameInterval;
         react_native_linux::tick(reactHost_, *fabricHost_, now_);
+    }
+
+    /** Animates every frame on this thread while `javaScriptWork` runs beside it, then waits for both. */
+    void animateBeside(std::thread javaScriptWork, const std::function<void(double)>& animate) {
+        for (size_t frame = 1; frame <= kConcurrentFrames; ++frame) {
+            animate(static_cast<double>(frame));
+            tick();
+        }
+
+        javaScriptWork.join();
+        reactHost_.drainJavaScriptThread();
     }
 
     std::string frameTimestamps() {
@@ -371,16 +394,35 @@ TEST_F(ReanimatedModuleTest, ReactCommitsAndRegistryWritesDuringFramesAreRaceFre
         }
     });
 
-    for (size_t frame = 1; frame <= kConcurrentFrames; ++frame) {
-        animateTranslateXOnTheNextFrame(static_cast<double>(frame));
-        tick();
-    }
-
-    javaScriptWork.join();
-    reactHost_.drainJavaScriptThread();
+    animateBeside(std::move(javaScriptWork),
+                  [this](double translateX) { animateTranslateXOnTheNextFrame(translateX); });
     EXPECT_FLOAT_EQ(animatedPrimitive(*fabricHost_).matrix.translateX,
                     restingTranslateX + static_cast<float>(kConcurrentFrames));
     animateTranslateXOnTheNextFrame(1);
+    EXPECT_FALSE(reactHost_.hasReportedFatalError());
+}
+
+/**
+ * #1023, run under TSan: an animation with a prop the scene cannot paint commits from the frame thread while React
+ * commits from the JavaScript thread, and both commits read the animation backend's registry.
+ */
+TEST_F(ReanimatedModuleTest, FrameThreadAnimationCommitsBesideReactCommitsAreRaceFree) {
+    const float restingTranslateX = animatedPrimitive(*fabricHost_).matrix.translateX;
+    const size_t commitsBefore = commitCounter_.commits();
+    animateTranslateXWithACommitOnTheNextFrame(20);
+    tick();
+    ASSERT_EQ(commitCounter_.commits(), commitsBefore + 1);
+
+    std::thread javaScriptWork([executor = reactHost_.reactInstance().getBufferedRuntimeExecutor()]() {
+        for (size_t commit = 0; commit < kConcurrentFrames; ++commit) {
+            reRender(executor);
+        }
+    });
+
+    animateBeside(std::move(javaScriptWork),
+                  [this](double translateX) { animateTranslateXWithACommitOnTheNextFrame(translateX); });
+    EXPECT_FLOAT_EQ(animatedPrimitive(*fabricHost_).matrix.translateX,
+                    restingTranslateX + static_cast<float>(kConcurrentFrames));
     EXPECT_FALSE(reactHost_.hasReportedFatalError());
 }
 

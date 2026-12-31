@@ -138,6 +138,7 @@ add_executable(rnl_core_tests
     AnimatedConformanceTest.cpp
     AnimatedPropsTest.cpp
     AnimationChoreographerTest.cpp
+    AnimationCommitTest.cpp
     AppearanceTest.cpp
     BorderGeometryTest.cpp
     ClipboardTransfersTest.cpp

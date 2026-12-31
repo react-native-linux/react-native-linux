@@ -8,7 +8,9 @@ const repositoryRoot = path.resolve(scriptDirectory, "..");
 const lockFilePath = path.join(scriptDirectory, "vendor.lock.json");
 const vendorDirectory = path.join(repositoryRoot, "third_party", "react-native");
 const stampFilePath = path.join(vendorDirectory, ".vendor-stamp.json");
-const patchFilePath = path.join(scriptDirectory, "react-native-pointer-capture.patch");
+const patchFilePaths = ["react-native-pointer-capture.patch", "react-native-animated-commit.patch"].map((name) =>
+  path.join(scriptDirectory, name),
+);
 const hermesVersionFileRelativePath = "packages/react-native/sdks/hermes-engine/version.properties";
 const hermesVersionKey = "HERMES_VERSION_NAME=";
 const jsonIndentation = 2;
@@ -50,7 +52,13 @@ const runGit = (args: readonly string[], workingDirectory: string): void => {
 };
 
 const createStamp = (lock: VendorLock): string => {
-  const patch = createHash("sha256").update(readFileSync(patchFilePath)).digest("hex");
+  const patchHash = createHash("sha256");
+
+  for (const patchFilePath of patchFilePaths) {
+    patchHash.update(readFileSync(patchFilePath));
+  }
+
+  const patch = patchHash.digest("hex");
 
   return `${JSON.stringify({ ...lock, patch }, null, jsonIndentation)}\n`;
 };
@@ -81,7 +89,7 @@ const vendor = (lock: VendorLock): void => {
     repositoryRoot,
   );
   runGit(["sparse-checkout", "set", "--cone", ...lock.sparsePaths], vendorDirectory);
-  runGit(["apply", patchFilePath], vendorDirectory);
+  runGit(["apply", ...patchFilePaths], vendorDirectory);
 
   writeFileSync(stampFilePath, createStamp(lock));
 

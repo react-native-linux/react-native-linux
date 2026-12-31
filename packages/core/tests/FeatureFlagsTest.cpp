@@ -39,6 +39,10 @@ TEST_F(FeatureFlagsTest, EnablesImperativeFocusOnEveryView) {
     EXPECT_TRUE(facebook::react::ReactNativeFeatureFlags::enableImperativeFocus());
 }
 
+TEST_F(FeatureFlagsTest, BoundsAReactCommitThatAnimationFramesKeepOvertaking) {
+    EXPECT_TRUE(facebook::react::ReactNativeFeatureFlags::preventShadowTreeCommitExhaustion());
+}
+
 TEST_F(FeatureFlagsTest, LeavesOptimizedAnimatedPropUpdatesOff) {
     EXPECT_FALSE(facebook::react::ReactNativeFeatureFlags::optimizedAnimatedPropUpdates());
 }

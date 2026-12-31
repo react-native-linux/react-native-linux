@@ -163,7 +163,8 @@ linked into `rnl_core_tests`, so the only build change is the source file itself
   re-entrant state update moves the base tree once converges on the second attempt and reports `Succeeded`. One
   that moves it on every attempt is only bounded when `preventShadowTreeCommitExhaustion` is on, where the loop
   stops after three attempts, takes the recursive revision lock, tries once more, and reports `Failed` — four
-  transaction calls, an outcome instead of a spin. That is the flag this platform wants on.
+  transaction calls, an outcome instead of a spin. That is the flag this platform wants on, and runs with: an
+  animated prop the scene cannot paint commits every frame (#1023).
 - **Atomicity.** Two commits before a single `pullTransaction` produce **one** `MountingTransaction` whose
   mutations describe only the final tree: the child the first commit rendered never appears in any mutation, so
   the intermediate tree is not observable through the coordinator at all. That is [core#44111][core-44111]'s
@@ -1536,6 +1537,15 @@ captured view that unmounts no longer crashes the app, and a re-render keeps the
 its node until the next event for that pointer, or until the runtime is destroyed; stopping the surface alone does
 not end it. Drop the patch when a React Native release contains the change.
 
+It also applies `scripts/react-native-animated-commit.patch` to `AnimationBackend` (#1023). Without it, a prop the
+fast path cannot paint is dropped (*Sync props fast path*). The patch sends a surface's animation batch through
+`commitUpdates` when any of its props is not `opacity`, `backgroundColor` or `transform`, marks that commit as the
+end of an animation frame, so the backend's commit hook applies the accumulated animated values to it and it does not
+mount an older one over a value painted without a commit, keeps those values through `clear` until a React commit has
+read them, and locks the registry's maps, which two threads then read. Drop the patch when the Linux fast path paints every prop an
+animation can carry, or when a React Native release lets the platform name what its synchronous update paints and
+keeps those values through a commit.
+
 The weekly [next-minor workflow](../.github/workflows/next-minor.yml) changes the vendor tag, builds
 `hello_react` and `rnl_reanimated` and runs the golden suite. Codegen and E2E still need the full bump procedure.
 
@@ -2197,10 +2207,10 @@ would never be told to pause and would keep the fallback awake forever.
 ### What the tick is for
 
 A ticked choreographer with nowhere to put a non-layout frame is half a system. `AnimationBackend` splits every
-frame's mutations by `hasLayoutUpdates`: with layout it commits, without it calls
+frame's mutations: with layout, or with a prop the scene cannot paint (#1023), it commits, and otherwise it calls
 `UIManager::synchronouslyUpdateViewOnUIThread`. That second half is *Sync props fast path*, below, and the two are
 one mechanism read from opposite ends — this section says when a frame happens, that one says what a frame that
-changes no layout does.
+needs no commit does.
 
 ## Sync props fast path (#130)
 
@@ -2234,11 +2244,11 @@ written down. Three are applied:
   `transform` arrives without one, and resolving it about the centre when the node mounted with a corner origin
   would make the fast path paint a different picture from the commit path.
 
-Everything else the allowlist permits — border and shadow colours, border radii, `elevation`, `zIndex`,
-`shadowOpacity`, `shadowRadius`, the legacy `scaleX`/`translateY` style operations — is **rejected, counted and
-named**, not applied. Border colours are the nearest follow-up: they live inside `BorderMetrics`, which
-`resolveBorderMetrics` cascades out of nine props, so a single animated edge colour is a re-cascade rather than a
-field write and belongs with whoever needs it first.
+Everything else — text and border colours, border radii, `pointerEvents`, a `<TextInput>`'s `text`, a background
+image — never reaches this path: a batch that carries any of it is committed as a whole, on the frame thread, by
+the patched backend (*Patch policy*). The mounting manager still **rejects, counts and names** what it cannot paint,
+for a caller that hands it such a prop directly. A react-native-svg child node takes no synchronous update at all, so
+an animation of only its `opacity` or `transform` is still dropped.
 
 ### The diagnostic policy
 
@@ -2590,8 +2600,9 @@ The mechanism, read from the frame that runs it: `NativeAnimatedNodesManager::on
 nodes whose drivers reported `getIsComplete()` into `finishedAnimationValueNodes` and hands them to `updateNodes`,
 whose BFS marks everything downstream of a finished value as `connectedToFinishedAnimation` and calls
 `PropsAnimatedNode::update(forceFabricCommit = true)` on the props node it reaches. Every other frame calls
-`update()` with that flag false. So the count is exactly **zero commits per frame while an animation is in flight,
-and one when it finishes**, whatever the animation's length.
+`update()` with that flag false. So for the props the scene can paint the count is exactly **zero commits per frame
+while an animation is in flight, and one when it finishes**, whatever the animation's length. A frame that carries any
+other prop commits (*Sync props fast path*).
 
 What that one commit does differs by configuration, and the window runs the second:
 
@@ -2646,8 +2657,9 @@ The scene held the current value on every frame either way.
 
 The manager in that test is built with the direct-manipulation constructor rather than the shared-backend one the
 window uses. The shared-backend path needs an `AnimationBackend`, a `UIManager` and a live `ShadowNodeFamily` per
-animated node — `insertMutations` drops a mutation whose weak family does not lock — and none of those exist in a
-Hermes-free unit binary. The payload is identical either way: `TransformAnimatedNode::collectViewUpdates` produces
+animated node — `insertMutations` drops a mutation whose weak family does not lock — which this test does not set up;
+`packages/core/tests/AnimationCommitTest.cpp` drives that path in the same Hermes-free binary. The payload is
+identical either way: `TransformAnimatedNode::collectViewUpdates` produces
 the same raw operation array that `animationbackend::packAnimatedProps` serializes, which is what the fast path
 parses.
 
@@ -9603,7 +9615,7 @@ abort with `unexpected memory mapping` when the kernel hands out more ASLR entro
 
 | Cache | Path | Key | Size |
 | --- | --- | --- | --- |
-| Vendored React Native | `third_party/react-native` | `rnl-vendor-react-native-ubuntu-24.04-<hash of scripts/vendor.lock.json + scripts/vendor-react-native.ts + scripts/react-native-pointer-capture.patch>` | ~18 MB |
+| Vendored React Native | `third_party/react-native` | `rnl-vendor-react-native-ubuntu-24.04-<hash of scripts/vendor.lock.json + scripts/vendor-react-native.ts + scripts/react-native-*.patch>` | ~18 MB |
 | Vendored Skia | `third_party/skia` | `rnl-vendor-skia-ubuntu-24.04-<hash of scripts/skia.lock.json + scripts/vendor-skia.ts>` | ~93 MB |
 | Vendored fonts | `packages/core/fonts` | `rnl-vendor-fonts-ubuntu-24.04-<hash of scripts/fonts.lock.json + scripts/vendor-fonts.ts + scripts/vendor-fonts/>` | ~13 MB |
 | ccache | `.ccache` | `rnl-ccache-ubuntu-24.04-clang-18-<preset>-<hash of the CMake files and both lock files>-<run id>` | 2 GB ceiling per preset |
