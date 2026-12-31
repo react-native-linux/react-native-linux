@@ -292,6 +292,7 @@ TEST_F(AnimationCommitTest, AFrameThatLandsDuringAReactCommitSurvivesTheNextOne)
         mixed.setOpacity(0.5F);
         mixed.setPointerEvents(PointerEventsMode::None);
         animate(box_, mixed);
+        animatePointerEvents(other_, PointerEventsMode::None);
     }};
     uiManager_->registerCommitHook(lateFrame);
     completeSurfaceAsReact();
