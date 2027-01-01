@@ -1760,7 +1760,7 @@ if(RNL_AUDIO_API_ROOT)
     target_compile_options(rnl_audio_api PRIVATE -w -fexceptions -frtti)
     target_link_libraries(rnl_audio_api PUBLIC callinvoker jsi rnl_audio_fft)
 
-    target_sources(rnl_react_core PRIVATE src/AudioApiPipeWire.cpp src/AudioApiPlayer.cpp)
+    target_sources(rnl_react_core PRIVATE src/AudioApiModule.cpp src/AudioApiPipeWire.cpp src/AudioApiPlayer.cpp)
     target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_AUDIO_API)
     target_link_libraries(rnl_react_core PRIVATE rnl_audio_api rnl_audio_fft PkgConfig::RNL_PIPEWIRE)
 endif()

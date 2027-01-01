@@ -205,6 +205,11 @@ if(RNL_WEBGPU_CPP)
         INCLUDE_DIRECTORIES "${RNL_WEBGPU_CPP};${RNL_WEBGPU_CPP}/rnwgpu;${RNL_WEBGPU_CPP}/jsi;${RNL_WEBGPU_CPP}/rnwgpu/api;${RNL_WEBGPU_CPP}/rnwgpu/api/descriptors;${dawn_SOURCE_DIR}/include")
 endif()
 
+if(RNL_AUDIO_API_ROOT)
+    target_sources(rnl_core_hermes_tests PRIVATE AudioApiModuleTest.cpp AudioApiPipeWireTest.cpp AudioApiPlayerTest.cpp)
+    target_link_libraries(rnl_core_hermes_tests PRIVATE rnl_audio_api)
+endif()
+
 if(RNL_OP_SQLITE_ROOT)
     target_sources(rnl_core_hermes_tests PRIVATE OpSQLiteModuleTest.cpp)
 endif()
