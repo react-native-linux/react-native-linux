@@ -1,0 +1,22 @@
+{
+  "name": "webgpu-worker",
+  "bundle": "worklets-bundle-mode/webgpu-worker.tsx",
+  "ready": "webgpu-worker: runtime 3 drew 160x120",
+  "frames": 600,
+  "harnessAutolinking": true,
+  "steps": ["sleep 100", "click 300 300", "await webgpu-worker: runtime 3 drew 160x120", "sleep 100"],
+  "expect": [
+    "webgpu-worker: runtime 3 drew 120x80",
+    "webgpu-worker: runtime 3 drew 160x120",
+    "webgpu-worker: reload with work pending",
+    "[rnl-reload] reloaded",
+    "webgpu-worker: runtime 3 drew 120x80",
+    "webgpu-worker: runtime 3 drew 160x120"
+  ],
+  "reject": ["webgpu-worker: FAILED"],
+  "screenshot": {
+    "golden": "webgpu-worker.png",
+    "crop": { "left": 0, "top": 0, "width": 200, "height": 160 },
+    "maxDifferentPixels": 1
+  }
+}

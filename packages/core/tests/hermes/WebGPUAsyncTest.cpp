@@ -1,4 +1,5 @@
 #include "Promise.h"
+#include "api/GPUDevice.h"
 #include "async/RuntimeContext.h"
 
 #ifdef RNL_ENABLE_WEBGPU_SHARING
@@ -22,6 +23,7 @@
 #include <ReactCommon/CallInvoker.h>
 #include <gtest/gtest.h>
 #include <hermes/hermes.h>
+#include <jsi/instrumentation.h>
 #include <thread>
 #include <vector>
 
@@ -99,6 +101,71 @@ TEST(WebGPUAsyncTest, MailboxTeardownReleasesPendingPromisesWhileContextSurvives
     pending.resolve({});
     runtime.reset();
     EXPECT_TRUE(pending.promise.expired());
+}
+
+class WebGPUWorkerDeviceTest : public ::testing::Test {
+protected:
+    WebGPUWorkerDeviceTest() {
+        runtime->global().setProperty(*runtime, "__RUNTIME_KIND", 3);
+        runtime->evaluateJavaScript(
+            std::make_shared<jsi::StringBuffer>("var ticks = [], messages = [];"
+                                                "globalThis.setTimeout = (tick) => ticks.push(tick);"),
+            "worker.js");
+        auto context = RuntimeContext::getOrCreate(*runtime, {});
+        auto device = std::make_shared<rnwgpu::GPUDevice>(nullptr, context, "", rnwgpu::GPUDevice::Origin::Requested);
+        runtime->global().setProperty(*runtime, "device", rnwgpu::GPUDevice::create(*runtime, device));
+        weakContext = context;
+        weakDevice = device;
+    }
+
+    auto evaluate(const char* source) {
+        return runtime->evaluateJavaScript(std::make_shared<jsi::StringBuffer>(source), "worker.js");
+    }
+
+    void reportError() { weakDevice.lock()->notifyUncapturedError(wgpu::ErrorType::Validation, "late"); }
+
+    std::unique_ptr<jsi::Runtime> runtime = facebook::hermes::makeHermesRuntime();
+    std::weak_ptr<RuntimeContext> weakContext;
+    std::weak_ptr<rnwgpu::GPUDevice> weakDevice;
+};
+
+TEST_F(WebGPUWorkerDeviceTest, UncapturedErrorReachesTheListenerWithTheNextAwaitedOperation) {
+    evaluate("device.addEventListener('uncapturederror', ({ error }) => messages.push(error.message))");
+    reportError();
+    EXPECT_EQ(evaluate("ticks.length").asNumber(), 0);
+    start(*weakContext.lock());
+    evaluate("ticks.shift()()");
+    EXPECT_EQ(evaluate("messages.join()").asString(*runtime).utf8(*runtime), "late");
+}
+
+TEST_F(WebGPUWorkerDeviceTest, RuntimeTeardownReleasesADeviceWhoseErrorWasNeverDelivered) {
+    reportError();
+    runtime.reset();
+    EXPECT_TRUE(weakDevice.expired());
+    EXPECT_TRUE(weakContext.expired());
+}
+
+TEST_F(WebGPUWorkerDeviceTest, QueuedErrorIsDeliveredAfterTheAppDropsTheDevice) {
+    evaluate("device.addEventListener('uncapturederror', ({ error }) => messages.push(error.message))");
+    reportError();
+    evaluate("device = null");
+    runtime->instrumentation().collectGarbage("test");
+    start(*weakContext.lock());
+    evaluate("ticks.shift()()");
+    EXPECT_EQ(evaluate("messages.join()").asString(*runtime).utf8(*runtime), "late");
+}
+
+TEST_F(WebGPUWorkerDeviceTest, RuntimeTeardownReleasesADeviceInAnUndeliveredResult) {
+    start(*weakContext.lock()).resolve([device = weakDevice.lock()](auto&) { return jsi::Value(!!device); });
+    runtime.reset();
+    EXPECT_TRUE(weakDevice.expired());
+    EXPECT_TRUE(weakContext.expired());
+}
+
+TEST_F(WebGPUWorkerDeviceTest, RuntimeTeardownReleasesAnIdleDevice) {
+    runtime.reset();
+    EXPECT_TRUE(weakDevice.expired());
+    EXPECT_TRUE(weakContext.expired());
 }
 } // namespace
 

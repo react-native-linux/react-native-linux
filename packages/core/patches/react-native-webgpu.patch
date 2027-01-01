@@ -157,7 +157,7 @@
  #include <memory>
  #include <mutex>
  #include <optional>
-@@ -80,6 +81,15 @@
+@@ -80,6 +81,17 @@
   */
  class RuntimeContext : public std::enable_shared_from_this<RuntimeContext> {
  public:
@@ -169,11 +169,13 @@
 +  };
 +  using Tasks = std::map<std::weak_ptr<void>, Pending, std::owner_less<>>;
 +  std::weak_ptr<Tasks> tasks;
++  // A queued job may own an object that owns this context.
++  void dropJobs();
 +
    using TaskCallback = std::function<std::optional<wgpu::Future>(
        const AsyncTaskHandle::ResolveFunction &,
        const AsyncTaskHandle::RejectFunction &)>;
-@@ -128,6 +138,9 @@
+@@ -128,6 +140,9 @@
    // Has the callback of `future` run: now, when it is complete already, else
    // on the instance's waiter thread once it is. Any thread.
    void awaitFuture(wgpu::Future future);
@@ -185,15 +187,21 @@
    void post(Job job);
 --- a/rnwgpu/async/RuntimeContext.cpp
 +++ b/rnwgpu/async/RuntimeContext.cpp
-@@ -23,6 +23,7 @@
+@@ -23,7 +23,13 @@
 
  namespace {
  struct RuntimeData {
 +  std::shared_ptr<RuntimeContext::Tasks> tasks = std::make_shared<RuntimeContext::Tasks>();
    std::unordered_map<WGPUInstance, std::shared_ptr<RuntimeContext>> contexts;
++  ~RuntimeData() {
++    tasks.reset();
++    for (auto &[_, context] : contexts)
++      if (context) context->dropJobs();
++  }
  };
  constexpr const char *TAG = "RuntimeContext";
-@@ -186,6 +187,7 @@
+
+@@ -186,6 +192,7 @@
    auto &context = data->contexts[instance.Get()];
    if (!context) {
      context = std::make_shared<RuntimeContext>(runtime, instance);
@@ -201,17 +209,18 @@
    }
    return context;
  }
-@@ -243,11 +245,25 @@
+@@ -242,12 +249,26 @@
+   }
    Waiter::forInstance(_instance).enqueue(future);
  }
-
++
 +#ifdef RNL_ENABLE_WEBGPU
 +void RuntimeContext::awaitFuture(const wgpu::Instance &instance, wgpu::Future future) {
 +  if (instance.WaitAny(future, 0) != wgpu::WaitStatus::Success)
 +    Waiter::forInstance(instance).enqueue(future);
 +}
 +#endif
-+
+
  void RuntimeContext::onTaskSettled() {
    _outstanding.fetch_sub(1, std::memory_order_acq_rel);
  }
@@ -227,6 +236,27 @@
    switch (_kind) {
    case Kind::Main: {
      auto invoker = mainInvokerSlot();
+@@ -261,6 +282,7 @@
+   case Kind::Mailbox: {
+     {
+       std::lock_guard<std::mutex> lock(_mailboxMutex);
++      if (tasks.expired()) return;
+       _mailbox.push_back(std::move(job));
+     }
+     if (_kind == Kind::UI) {
+@@ -271,6 +293,12 @@
+   }
+ }
+
++void RuntimeContext::dropJobs() {
++  std::vector<Job> jobs;
++  std::lock_guard<std::mutex> lock(_mailboxMutex);
++  jobs.swap(_mailbox);
++}
++
+ // Best effort, and coalesced (one wake in flight at a time): on the main
+ // runtime, worklets runs the function handed to __webgpuScheduleOnUI on the
+ // UI runtime, where it drains the mailbox ahead of the next tick. The
 --- a/rnwgpu/api/GPURenderPassEncoder.cpp
 +++ b/rnwgpu/api/GPURenderPassEncoder.cpp
 @@ -41,14 +41,14 @@
