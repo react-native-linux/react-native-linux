@@ -8600,6 +8600,8 @@ such as `withTiming`, `withSpring` and `useFrameCallback`. Presenting on a worke
 This limit does not cover synchronous bursts, submissions outside frame callbacks or independent GPU work.
 The pacing probe counts submissions awaiting `onSubmittedWorkDone` callbacks. Its peak can exceed two
 because the frame thread can take a shared image before the runtime handles the completion callback.
+The scenarios print these numbers and do not check them; `WebGPUReadbackTest`, `WebGPUAsyncTest` and
+`metro-worklets.spec.ts` guard the limit.
 
 The JavaScript frame queue checks the count natively. On Worklets, Linux Metro adapts the UI scheduler and
 checks the presenting runtime before a worker delivers a frame. Metro identifies the worker adapters by
