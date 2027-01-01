@@ -138,3 +138,22 @@
      }
    }
  
+--- a/audioapi/decoding/backends/MiniAudioDecoder.cpp
++++ b/audioapi/decoding/backends/MiniAudioDecoder.cpp
+@@ -75,6 +75,8 @@
+   decoder_ = std::make_unique<ma_decoder>();
+   const ma_result result = ma_decoder_init_file(source.path.c_str(), &config, decoder_.get());
+   if (result != MA_SUCCESS) {
++    // miniaudio has cleaned up a failed decoder, and a second time closes its file twice.
++    decoder_.reset();
+     teardownDecoder();
+     return Err("MiniAudioDecoder::open failed: " + parseMiniAudioError(result));
+   }
+@@ -104,6 +106,7 @@
+   const ma_result result =
+       ma_decoder_init_memory(memoryCopy_.data(), memoryCopy_.size(), &config, decoder_.get());
+   if (result != MA_SUCCESS) {
++    decoder_.reset();
+     teardownDecoder();
+     return Err("MiniAudioDecoder::open failed: " + parseMiniAudioError(result));
+   }

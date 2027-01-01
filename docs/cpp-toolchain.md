@@ -8470,7 +8470,8 @@ An app that links [react-native-audio-api 1.0.1](https://www.npmjs.com/package/r
 through PipeWire 0.3.50 or newer. Other apps do not link it. CMake accepts only that package version, because
 [the patch](../packages/core/patches/react-native-audio-api.patch) belongs to it. Drop a hunk when upstream stops
 unlocking a `Locker` twice, releases an offline context's promises before the runtime goes, marks a render as running
-before its thread starts, drains the graph of a finished render, or suspends a context whose player waits for an output.
+before its thread starts, drains the graph of a finished render, suspends a context whose player waits for an output, or
+cleans up a failed decoder once (1.0.3 does).
 
 - While no sound server or output is there, a started context stays `running` and its `currentTime` stands still. Sound
   returns with the output, within 5 seconds after a server restart. Everything started in between then begins together,

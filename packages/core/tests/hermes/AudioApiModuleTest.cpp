@@ -1,6 +1,8 @@
 #include "AudioApiProbe.h"
 
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <jsi/instrumentation.h>
 #include <jsi/jsi.h>
@@ -164,6 +166,17 @@ TEST(AudioApiModuleTest, DecodesAWaveFile) {
     resampled.length, await settled(decoder.decodeWithMemoryBlock(new Uint8Array(8), 48000)) !== undefined];
 });)JAVASCRIPT"),
               "[2400,1,true,4800,true]");
+}
+
+TEST(AudioApiModuleTest, RejectsAFileItCannotDecode) {
+    const std::string path = ::testing::TempDir() + "rnl-audio-undecodable.m4a";
+    std::ofstream(path) << std::string(4096, 'x');
+
+    EXPECT_EQ(probe("module.install(); const decoder = createAudioDecoder(); report(() => "
+                    "settled(decoder.decodeWithFilePath('" +
+                    path + "', 48000)));"),
+              "\"rejected: Cannot decode file: unsupported or invalid audio format\"");
+    std::filesystem::remove(path);
 }
 
 struct ReloadCase {
