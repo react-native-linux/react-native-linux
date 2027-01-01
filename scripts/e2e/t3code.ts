@@ -1,6 +1,7 @@
 import { FIRST_PRESENTED_FRAME_TRACE_LINE, hasPresentedFirstFrame } from "./window-readiness.ts";
 import { MAIN_SCREEN_BUTTON_NAME, findStartupErrors } from "./t3code-startup.ts";
 import { cpSync, readdirSync, realpathSync } from "node:fs";
+import { findRejectedMatches } from "./trace-grading.ts";
 import { gradeScreenshot } from "./grade.ts";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -13,6 +14,8 @@ const MOBILE_PACKAGE_NAME = "@t3tools/mobile";
 const PAIRING_URL_PATTERN = /^Pairing URL: (?<pairingUrl>\S+)$/mu;
 const SUCCESSFUL_EXIT_STATUS = 0;
 const TAIL_LINE_COUNT = 40;
+/** A JavaScript error of any kind, and the composer mounting as an empty view, which leaves nothing to type in. */
+const REJECTED_TRACE_LINES = ["[js-error]", "'ViewManagerAdapter_T3ComposerEditor' has no native component"];
 /**
  * The screenshot comparison of T3 Code's main screen: everything above LogBox's toast, whose warning count varies from
  * run to run, with no pixel budget. The golden holds for the CI container image.
@@ -118,7 +121,10 @@ const gradeMainScreenRun = (
   goldensDirectory: string,
   screenshotPath: string,
 ): ReturnType<typeof gradeScreenshot> => {
-  const failures = gradeWindowRun(run);
+  const failures = [
+    ...gradeWindowRun(run),
+    ...findRejectedMatches(run.trace.split("\n"), REJECTED_TRACE_LINES).map((line) => `the trace has "${line}"`),
+  ];
 
   return failures.length === EMPTY_LENGTH
     ? gradeScreenshot(MAIN_SCREEN_SCREENSHOT, goldensDirectory, screenshotPath)

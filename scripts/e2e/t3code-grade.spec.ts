@@ -69,6 +69,15 @@ describe("gradeMainScreenRun", () => {
     ]);
   });
 
+  it("fails a run that logged a JavaScript error or mounted the composer as an empty view", () => {
+    const trace = `${cleanRun.trace}[js-error] Error: late\n[component] 'ViewManagerAdapter_T3ComposerEditor' has no native component registered\n`;
+
+    expect(gradeMainScreenRun({ ...cleanRun, trace }, goldensDirectory, screenshotPath).failures).toStrictEqual([
+      'the trace has "[js-error]"',
+      `the trace has "'ViewManagerAdapter_T3ComposerEditor' has no native component"`,
+    ]);
+  });
+
   it("grades no screenshot for a run that never showed the main screen", () => {
     expect(gradeMainScreenRun({ ...cleanRun, mainScreenMs: null }, goldensDirectory, screenshotPath)).toStrictEqual({
       failures: [
