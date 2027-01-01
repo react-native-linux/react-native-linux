@@ -99,6 +99,14 @@ void submitOverlappingFrames(FrameJournal& journal) {
     journal.recordDrawOutcome(true, 17);
 }
 
+void expectSecondFrame(const std::optional<FrameJournal::ClosedFrame>& second) {
+    ASSERT_TRUE(second);
+    EXPECT_EQ(second->dirtyToPresentNanoseconds, 18U);
+    EXPECT_EQ(second->paintNanoseconds, 3U);
+    EXPECT_EQ(second->inputToPresentNanoseconds, 20U);
+    EXPECT_EQ(second->inputEvents, 3U);
+}
+
 TEST(FrameJournalTest, AnEarlyPaintKeepsItsOwnDirtyEdgePaintSpanAndInput) {
     FrameJournal journal = buildJournal();
     submitOverlappingFrames(journal);
@@ -111,11 +119,7 @@ TEST(FrameJournalTest, AnEarlyPaintKeepsItsOwnDirtyEdgePaintSpanAndInput) {
     EXPECT_EQ(first->paintNanoseconds, 2U);
     EXPECT_EQ(first->inputToPresentNanoseconds, 15U);
     EXPECT_EQ(first->inputEvents, 2U);
-    ASSERT_TRUE(second);
-    EXPECT_EQ(second->dirtyToPresentNanoseconds, 18U);
-    EXPECT_EQ(second->paintNanoseconds, 3U);
-    EXPECT_EQ(second->inputToPresentNanoseconds, 20U);
-    EXPECT_EQ(second->inputEvents, 3U);
+    expectSecondFrame(second);
     EXPECT_EQ(journal.summarise().frames, 2U);
 }
 
@@ -125,8 +129,7 @@ TEST(FrameJournalTest, FeedbackCanArriveInReverseOrder) {
 
     const auto second = journal.recordFeedback(17, 26);
     const auto first = journal.recordFeedback(44, 16);
-    ASSERT_TRUE(second);
-    EXPECT_EQ(second->dirtyToPresentNanoseconds, 18U);
+    expectSecondFrame(second);
     ASSERT_TRUE(first);
     EXPECT_EQ(first->dirtyToPresentNanoseconds, 14U);
     EXPECT_FALSE(journal.recordFeedback(44, 16));
@@ -140,11 +143,7 @@ TEST(FrameJournalTest, DiscardDropsOnlyTheMatchingIntervalAndItsInput) {
     EXPECT_FALSE(journal.recordFeedback(44, std::nullopt));
     EXPECT_FALSE(journal.recordFeedback(44, 16));
     const auto second = journal.recordFeedback(17, 26);
-    ASSERT_TRUE(second);
-    EXPECT_EQ(second->dirtyToPresentNanoseconds, 18U);
-    EXPECT_EQ(second->paintNanoseconds, 3U);
-    EXPECT_EQ(second->inputToPresentNanoseconds, 20U);
-    EXPECT_EQ(second->inputEvents, 3U);
+    expectSecondFrame(second);
     const auto third = closeOneInterval(journal, 27, 30);
     EXPECT_EQ(third.inputEvents, 4U);
     EXPECT_EQ(third.inputToPresentNanoseconds, 17U);
