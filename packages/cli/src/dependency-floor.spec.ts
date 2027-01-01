@@ -112,6 +112,20 @@ describe("computeDependencyFloor", () => {
     expect(computeDependencyFloor(output).dependencies).toHaveLength(resolvedDependencyCount);
   });
 
+  it.each([
+    ["libatomic.so.1", "gcc-libs", "libatomic1"],
+    ["libcrypto.so.3", "openssl-3", "libssl3t64"],
+    ["libcurl.so.4", "curl", "libcurl4t64"],
+    ["libicui18n.so.74", "icu", "libicu74"],
+    ["libicuuc.so.74", "icu", "libicu74"],
+    ["libsqlite3.so.0", "sqlite", "libsqlite3-0"],
+    ["libssl.so.3", "openssl-3", "libssl3t64"],
+  ])("names the packages that provide %s", (library, arch, debian) => {
+    const output = ` (NEEDED)             Shared library: [${library}]\n`;
+
+    expect(computeDependencyFloor(output).dependencies).toEqual([{ arch, debian, library }]);
+  });
+
   it("fails by name on a DT_NEEDED entry nothing accounts for", () => {
     const output = `${neededSection}\n (NEEDED)             Shared library: [libwe-do-not-ship.so.7]\n`;
 

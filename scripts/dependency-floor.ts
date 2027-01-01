@@ -1,9 +1,7 @@
-import {
-  archDependencyList,
-  computeDependencyFloor,
-  debianDependencyLine,
-} from "@react-native-linux/cli/dependency-floor.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import type { DistributionDependencies } from "@react-native-linux/cli/distribution-dependencies.ts";
+import { computeDependencyFloor } from "@react-native-linux/cli/dependency-floor.ts";
+import { distributionDependencies } from "@react-native-linux/cli/distribution-dependencies.ts";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
@@ -16,25 +14,9 @@ const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const defaultBinaryPath = path.join(repositoryRoot, "build", "dev", "bin", "rnl_window");
 const lockPath = path.join(repositoryRoot, "packages", "cli", "dependency-floor.lock.json");
 
-interface ComputedFloor {
-  readonly arch: readonly string[];
+type ComputedFloor = DistributionDependencies & {
   readonly binary: string;
-  readonly debian: string;
-  readonly distribution: string;
-  readonly symbolFloor: {
-    readonly cxxabi: string | null;
-    readonly glibc: string | null;
-    readonly glibcxx: string | null;
-  };
-}
-
-/** The distribution the binary was built on, as `ubuntu 24.04` or `arch`: the floor holds for no older one. */
-const buildDistribution = (): string => {
-  const release = readFileSync("/etc/os-release", "utf8");
-
-  return ["ID", "VERSION_ID"]
-    .flatMap((key) => new RegExp(`^${key}="?(?<value>[^"\\n]*)"?$`, "mu").exec(release)?.groups?.["value"] ?? [])
-    .join(" ");
+  readonly symbolFloor: ReturnType<typeof computeDependencyFloor>["symbolFloor"];
 };
 
 const computedFloorFromBinary = (binaryPath: string): ComputedFloor => {
@@ -43,10 +25,8 @@ const computedFloorFromBinary = (binaryPath: string): ComputedFloor => {
   const floor = computeDependencyFloor(readelfOutput);
 
   return {
-    arch: archDependencyList(floor),
+    ...distributionDependencies(floor, readFileSync("/etc/os-release", "utf8")),
     binary: path.basename(binaryPath),
-    debian: debianDependencyLine(floor),
-    distribution: buildDistribution(),
     symbolFloor: floor.symbolFloor,
   };
 };

@@ -3251,7 +3251,8 @@ two acquisition paths.
 
 The compiler is `clang-18`, Ubuntu 24.04's default clang, and not the clang 22 the fix ledgers below were written
 against. Newer clang is stricter than older clang, not laxer, so the ledger entries are a superset of what 18
-needs; the libstdc++ include-hygiene workarounds are keyed to the standard library, which is libstdc++ 13 here.
+needs; the libstdc++ include-hygiene workarounds are keyed to the standard library, which is libstdc++ 14 on the CI runner
+image, where clang picks the newest GCC installed, and 13 on a stock Ubuntu 24.04.
 Two packages exist only because Debian splits them out of `clang`: `libclang-rt-18-dev` carries the ASan, UBSan
 and TSan runtimes, without which the sanitizer presets fail at link, and `clang-tools-18` carries
 `clang-scan-deps`, which CMake demands if any subproject resets `CMP0155` to `OLD` and re-enables C++20 module
@@ -9893,10 +9894,11 @@ checked-in `packages/cli/dependency-floor.lock.json`; `--update` rewrites the lo
 artifact: a toolchain bump that silently raises the floor shows up as a reviewed diff, not as a user report.
 The `window` job runs the check on the binary it builds, so a change that links a new library updates the table and
 the lock in the same pull request. The floor is set by the build host and cannot be lowered afterwards — the machine
-that builds release artifacts must be the oldest distribution support is claimed for. The lock names the one it was
-built on, Ubuntu 24.04, and ICU's package name changes with its soname, so another build host fails the check until
-its lock change is reviewed. To rewrite the lock, build `rnl_window` as the `window` job does, with `libstdc++-14-dev`
-installed as on its runner, and run `bun run dependency-floor:check --update`. Still open on the issue: the per-distribution clean-container install-and-launch gate, which
+that builds release artifacts must be the oldest distribution support is claimed for. Sonames are exact, so a lock
+holds for one distribution: it names it, Ubuntu 24.04, and carries only that distribution's dependency list. A build
+host with a new ICU or OpenSSL soname needs a table row before `--update`. To rewrite the lock, build `rnl_window` as
+the `window` job does, with `libstdc++-14-dev` installed as on its runner, and run
+`bun run dependency-floor:check --update`. Still open on the issue: the per-distribution clean-container install-and-launch gate, which
 shares the container-matrix decision with #349 and #356's e2e.
 
 ## Known hazards
