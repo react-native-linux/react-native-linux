@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -433,6 +434,8 @@ void TextInputController::moveCaretVertically(TextInputField& field, bool isDown
 
     field.editor.moveCaretToLine(field.editor.byteForDisplayOffset(utf8OffsetForUtf16Index(displayed, move.caretUtf16)),
                                  move.column, isExtending);
+    // An arrow that only collapses a selection leaves the caret's offset alone, and still scrolls back to it.
+    field.followedCaretUtf16 = std::numeric_limits<size_t>::max();
 }
 
 #else

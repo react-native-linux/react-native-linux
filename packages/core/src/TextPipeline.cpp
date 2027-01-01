@@ -1221,7 +1221,7 @@ LineMove moveByLine(const facebook::react::AttributedString& attributedString,
     size_t offset = hit <= 0 ? 0 : static_cast<size_t>(hit);
 
     // Past the end of a wrapped line the hit is the first offset of the next one, which the caret is drawn on.
-    while (offset > 0 && lineOf(offset) > target) {
+    if (lineOf(offset) > target) {
         skia::textlayout::Paragraph::GlyphInfo glyph;
 
         paragraph->getGlyphInfoAtUTF16Offset(offset - 1, &glyph);

@@ -453,6 +453,31 @@ TEST_F(TypingTest, UpAndDownFollowTheCaretAndAClickStartsANewColumn) {
     EXPECT_GT(painted().caret, 11U);
 }
 
+TEST_F(TypingTest, AnArrowThatOnlyCollapsesASelectionScrollsBackToTheCaret) {
+    mount(kAccept, "{ multiline: true, height: 40, text: 'a\\nb\\nc\\nd\\ne\\nf\\ng' }");
+    const auto scrolled = [this]() { return paintedPrimitive().editor.value().state.scrollOffsetY; };
+
+    frame({InputEvent{.kind = InputEventKind::KeyPress, .key = "a", .modifiers = {.control = true}}});
+    frame({InputEvent{.kind = InputEventKind::PointerScrollDiscrete,
+                      .surfacePoint = facebook::react::Point{.x = 10, .y = 10},
+                      .scrollAmount = -1000.0}});
+    ASSERT_EQ(scrolled(), 0.0F);
+
+    press("ArrowDown");
+
+    EXPECT_GT(scrolled(), 0.0F);
+}
+
+TEST_F(TypingTest, AComposingRunKeepsTheArrows) {
+    mount(kAccept, "{ multiline: true, height: 96, text: 'ab\\ncd' }");
+
+    frame(
+        {InputEvent{.kind = InputEventKind::ImePreedit, .text = "ni", .preeditCursorBegin = 2, .preeditCursorEnd = 2}});
+    press("ArrowUp");
+
+    EXPECT_EQ(painted(), (PaintedField{.text = "ab\ncdni", .caret = 7}));
+}
+
 TEST_F(TypingTest, AnUntouchedEmptyFieldIsMeasuredInItsOwnFontSize) {
     mount(kAccept, "{ multiline: true, minHeight: 48, fontSize: 30, text: '' }");
 

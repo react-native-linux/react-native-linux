@@ -142,6 +142,12 @@ TEST(EditorGeometryTest, UpFromAWrappedEmojiRowLandsBeforeAWholeEmoji) {
     EXPECT_EQ(move(text, secondRow, false, kBoxWidth * 2).caretUtf16, secondRow - 2);
 }
 
+TEST(EditorGeometryTest, AnEmptyLineInTheMiddleIsReachedAndLeft) {
+    EXPECT_EQ(move("ab\n\ncd", 2, true).caretUtf16, 3U);
+    EXPECT_EQ(move("ab\n\ncd", 3, true, 0.0F).caretUtf16, 4U);
+    EXPECT_EQ(move("ab\n\ncd", 3, false, 0.0F).caretUtf16, 0U);
+}
+
 TEST(EditorGeometryTest, ARightToLeftLineKeepsTheHorizontalPosition) {
     const std::string text = "nnnnnnnnnn\nשלום עולם שלום";
     const LineMove down = move(text, 4, true);
