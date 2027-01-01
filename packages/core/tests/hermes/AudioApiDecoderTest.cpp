@@ -101,8 +101,10 @@ class AudioApiPositionTest : public ::testing::TestWithParam<const char*> {};
 
 /** Fedora and Ubuntu ship fdk-aac without HE-AAC, which then has to say so. */
 bool isRefusedHeAac(const std::string& name) {
-    return name == "noise-he.m4a" && problemOf(audioapi::decoding::createDecoder(LocalFileSource{asset(name), 0})) ==
-                                         "Cannot decode: HE-AAC, which the installed fdk-aac does not support";
+    return name == "noise-he.m4a" &&
+           problemOf(audioapi::decoding::createDecoder(LocalFileSource{asset(name), 0})) ==
+               "Cannot decode: HE-AAC, which this system's fdk-aac is built without. Install the complete library "
+               "or convert the file to AAC-LC";
 }
 
 TEST_P(AudioApiPositionTest, StartsAndEndsWithTheOriginal) {
@@ -134,6 +136,9 @@ TEST(AudioApiDecoderTest, KeepsEverySampleOfAFlac) {
     EXPECT_EQ(readAll(*open("noise.flac", 0)), noise(8820, 16384));
     EXPECT_EQ(readAll(*open("noise-8821.flac", 48000)).size(), 9601U);
 }
+
+/** FFmpeg wrote the length of these 900 frames as 20 ms, which are 882. */
+TEST(AudioApiDecoderTest, KeepsTheFramesAnEditRoundsAway) { EXPECT_EQ(readAll(*open("tiny.m4a", 0)).size(), 900U); }
 
 TEST(AudioApiDecoderTest, KeepsTheOrderOfSixChannels) {
     const DecoderPtr decoder = open("surround.m4a", 0);

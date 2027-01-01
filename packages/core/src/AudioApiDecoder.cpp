@@ -183,7 +183,8 @@ std::string AudioApiDecoder::prepare(Mp4Audio audio) {
     }
     // Fedora and Ubuntu ship fdk-aac without HE-AAC. It then gives half the rate and no treble, and reports no error.
     if (stream.sampleRate < stream.extSamplingRate) {
-        return "Cannot decode: HE-AAC, which the installed fdk-aac does not support";
+        return "Cannot decode: HE-AAC, which this system's fdk-aac is built without. Install the complete library "
+               "or convert the file to AAC-LC";
     }
     outputChannels_ = stream.numChannels;
     outputSampleRate_ = stream.sampleRate;

@@ -183,7 +183,7 @@ const doctorChecks: readonly DoctorCheck[] = [
     remedy: { arch: "sudo pacman -S --needed libfdk-aac", ubuntu: "sudo apt-get install -y libfdk-aac-dev" },
     required: false,
     tier: "window",
-    why: "Only an application that links react-native-audio-api needs it; packages/core/CMakeLists.txt decodes its AAC files with fdk-aac.",
+    why: "Only an application that links react-native-audio-api needs it; packages/core/CMakeLists.txt decodes its AAC files with fdk-aac. Ubuntu and Fedora build fdk-aac without HE-AAC, which pkg-config does not show.",
   },
   {
     name: "Wayland client",
