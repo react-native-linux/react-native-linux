@@ -67,7 +67,7 @@ protected:
                         "command -v $tool > /dev/null || exit 1; done") != 0) {
             GTEST_SKIP() << "dbus-daemon, pipewire, wireplumber and their tools are not installed";
         }
-        std::string pattern = (std::filesystem::temp_directory_path() / "rnl-audio-XXXXXX").string();
+        std::string pattern = "/tmp/rnl-audio-XXXXXX";
         ASSERT_NE(::mkdtemp(pattern.data()), nullptr);
         directory_ = pattern;
         for (const char* name : {"XDG_RUNTIME_DIR", "PIPEWIRE_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME"}) {

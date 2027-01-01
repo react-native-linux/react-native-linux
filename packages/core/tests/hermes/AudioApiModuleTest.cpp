@@ -163,9 +163,9 @@ TEST(AudioApiModuleTest, DecodesAWaveFile) {
   const resampled = await decoder.decodeWithMemoryBlock(wave(2400), 48000);
   const decoded = Array.from(same.getChannelData(0));
   return [same.length, same.numberOfChannels, decoded.every((value, index) => value === ((index % 256) * 64) / 32768),
-    resampled.length, await settled(decoder.decodeWithMemoryBlock(new Uint8Array(8), 48000)) !== undefined];
+    resampled.length];
 });)JAVASCRIPT"),
-              "[2400,1,true,4800,true]");
+              "[2400,1,true,4800]");
 }
 
 TEST(AudioApiModuleTest, RejectsSoundItCannotDecode) {
@@ -183,6 +183,7 @@ const inputs = {
   directory: () => decoder.decodeWithFilePath(directory, 48000),
   empty: () => decoder.decodeWithFilePath(directory + '/empty.wav', 48000),
   junk: () => decoder.decodeWithFilePath(directory + '/junk.m4a', 48000),
+  tooShort: () => decoder.decodeWithMemoryBlock(new Uint8Array(8), 48000),
   headerOnly: () => decoder.decodeWithMemoryBlock(wave(2400).slice(0, 44), 48000),
   manyChannels: () => decoder.decodeWithMemoryBlock(manyChannels, 48000),
   brokenBase64: () => decoder.decodeWithPCMInBase64('%%%', 48000, 1, true),
