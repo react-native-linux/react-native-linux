@@ -12,7 +12,7 @@ const distributionDependencies = (
   osRelease: string,
 ): DistributionDependencies => {
   const field = (key: string): string =>
-    new RegExp(`^${key}="?(?<value>[^"\\n]*)"?$`, "mu").exec(osRelease)?.groups?.["value"] ?? "";
+    new RegExp(`^${key}=["']?(?<value>[^"'\\n]*)["']?$`, "mu").exec(osRelease)?.groups?.["value"] ?? "";
   const distribution = `${field("ID")} ${field("VERSION_ID")}`.trim();
 
   return `${field("ID")} ${field("ID_LIKE")}`.split(" ").includes("arch")

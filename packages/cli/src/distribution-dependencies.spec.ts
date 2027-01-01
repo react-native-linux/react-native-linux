@@ -14,6 +14,15 @@ describe("distributionDependencies", () => {
     });
   });
 
+  it("reads a single-quoted field as a double-quoted one", () => {
+    const release = "ID='arch'\nVERSION_ID='1'\n";
+
+    expect(distributionDependencies(computeDependencyFloor(neededSection), release)).toEqual({
+      arch: ["glibc"],
+      distribution: "arch 1",
+    });
+  });
+
   it("lists the packages of an Arch-based distribution, which may have no version", () => {
     const release = "ID=omarchy\nID_LIKE=arch\n";
 
