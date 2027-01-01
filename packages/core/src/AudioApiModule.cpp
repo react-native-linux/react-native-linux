@@ -17,12 +17,12 @@
 namespace react_native_linux {
 namespace {
 
+constexpr double kDefaultSampleRate = 48000;
+
 using facebook::jsi::Runtime;
 using facebook::jsi::Value;
 using facebook::react::TurboModule;
 using folly::dynamic;
-
-constexpr double kDefaultSampleRate = 48000;
 
 Value nothing(Runtime&, TurboModule&, const Value*, size_t) { return Value::undefined(); }
 
