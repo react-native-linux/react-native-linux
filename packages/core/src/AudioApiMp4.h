@@ -1,0 +1,39 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <span>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace react_native_linux {
+
+/** Fills `destination` from `offset`, or answers false. */
+using AudioInput = std::function<bool(std::uint64_t offset, std::span<std::uint8_t> destination)>;
+
+struct Mp4Unit {
+    std::uint64_t offset;
+    std::uint32_t size;
+};
+
+struct Mp4Time {
+    std::uint64_t ticks;
+    std::uint32_t timescale;
+};
+
+/** The first AAC track of an MP4 file: what to hand to the decoder, and which part of its output is the sound. */
+struct Mp4Audio {
+    std::vector<std::uint8_t> decoderConfig;
+    std::vector<Mp4Unit> units;
+    Mp4Time skip;
+    Mp4Time length;
+};
+
+/** The track, or why there is none. Reads the index only, never a unit. */
+std::variant<Mp4Audio, std::string> readMp4Audio(const AudioInput& input, std::uint64_t size);
+
+/** `value` x `to` / `from`, half rounds up. */
+std::uint64_t scaleRounded(std::uint64_t value, std::uint32_t from, std::uint32_t to) noexcept;
+
+} // namespace react_native_linux
