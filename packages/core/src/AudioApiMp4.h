@@ -25,7 +25,7 @@ struct Mp4Time {
     std::uint32_t timescale;
 };
 
-/** The first AAC track of an MP4 file: what to hand to the decoder, and which part of its output is the sound. */
+/** The first sound track of an MP4 file, always AAC: what to decode, and which part of the output is the sound. */
 struct Mp4Audio {
     std::vector<std::uint8_t> decoderConfig;
     std::vector<Mp4Unit> units;

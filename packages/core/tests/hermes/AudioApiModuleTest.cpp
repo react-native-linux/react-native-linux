@@ -210,7 +210,8 @@ const playsOn = async (length) => {
     }
     context.resume();
   }
-  return lastSound((await rendering).getChannelData(0).slice(24000)) >= 0;
+  const lastPause = Math.ceil((0.5 * 48000) / 128) * 128;
+  return lastSound((await rendering).getChannelData(0).slice(lastPause)) >= 0;
 };
 report(async () => {
   let isPlaying = false;
