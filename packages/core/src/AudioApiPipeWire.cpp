@@ -30,7 +30,7 @@ public:
         timer_ = pw_loop_add_timer(
             loop, [](void* self, std::uint64_t) { static_cast<PipeWireOutput*>(self)->listener_.timerExpired(); },
             this);
-        isUsable_ = pw_thread_loop_start(loop_.get()) >= 0;
+        isUsable_ = timer_ != nullptr && pw_thread_loop_start(loop_.get()) >= 0;
     }
 
     PipeWireOutput(const PipeWireOutput&) = delete;

@@ -8475,7 +8475,8 @@ before its thread starts, drains the graph of a finished render, or suspends a c
 - While no sound server or output is there, a started context stays `running` and its `currentTime` stands still. Sound
   returns with the output, within 5 seconds after a server restart. Everything started in between then begins together,
   and `onEnded` waits until then. `onerror` is never called.
-- `resume()` rejects when no server runs. The next `source.start()` or `resume()` tries again.
+- Starting or resuming a suspended context rejects when no server runs. The next `source.start()` or `resume()` tries
+  again.
 - A playing context that the app forgets keeps playing until `suspend()`, `close()` or a reload. A silent one still
   renders, so suspend it to save power.
 - Recording, FFmpeg, AAC, volume, route and interruption events are missing (#1061, #1070). `AudioManager` denies
