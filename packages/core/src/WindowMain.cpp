@@ -1809,9 +1809,11 @@ int main(int argc, char** argv) {
                     const std::chrono::steady_clock::time_point fallbackNow = std::chrono::steady_clock::now();
                     const react_native_linux::FrameClock::WindowActivity activity =
                         react_native_linux::FrameClock::windowActivity(window.toplevelState());
+                    // An early turn that painted nothing still has its callback armed (#1005).
                     const std::chrono::nanoseconds fallbackInterval = react_native_linux::FrameClock::fallbackInterval(
                         activity, thermal.state(),
-                        react_native_linux::FrameClock::pacingPeriod(!skipped, window.refreshInterval()));
+                        react_native_linux::FrameClock::pacingPeriod(!skipped || isEarlyTurn,
+                                                                     window.refreshInterval()));
 
                     if (frameLog.has_value() && loggedActivity != activity) {
                         loggedActivity = activity;
