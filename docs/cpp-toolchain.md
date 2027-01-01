@@ -8473,7 +8473,11 @@ through PipeWire 0.3.50 or newer. Other apps do not link it. CMake accepts only 
 unlocking a `Locker` twice, releases an offline context's promises before the runtime goes, marks a render as running
 before its thread starts, drains the graph of a finished render, suspends a context whose player waits for an output,
 cleans up a failed decoder once (1.0.3 does), rejects when a promise job throws, refuses sound with more channels than
-its 32, or limits the memory a file's header can claim.
+its 32, or limits the memory a file's header can claim. The hunk that turns MP3 and FLAC on stays.
+
+CMake downloads [miniaudio 0.11.26](https://github.com/mackron/miniaudio/releases/tag/0.11.26) by checksum and uses it in
+place of the package's 0.11.21, which keeps an MP3 encoder's padding in the sound. WAV, MP3 and FLAC decode. Add
+`flac` to `resolver.assetExts` in the app's Metro config to bundle such a file.
 
 - While no sound server or output is there, a started context stays `running` and its `currentTime` stands still. Sound
   returns with the output, within 5 seconds after a server restart. Everything started in between then begins together,

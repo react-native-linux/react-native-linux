@@ -1739,12 +1739,17 @@ if(RNL_AUDIO_API_ROOT)
     endif()
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(RNL_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=0.3.50)
+    # The package's miniaudio 0.11.21 keeps an MP3 encoder's padding in the sound.
+    file(DOWNLOAD https://raw.githubusercontent.com/mackron/miniaudio/0.11.26/miniaudio.h
+        "${CMAKE_CURRENT_BINARY_DIR}/miniaudio/miniaudio.h"
+        EXPECTED_HASH SHA256=6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e)
 
     set(RNL_AUDIO_API_CPP "${CMAKE_CURRENT_BINARY_DIR}/react-native-audio-api/cpp")
     file(REMOVE_RECURSE "${RNL_AUDIO_API_CPP}")
     file(COPY "${RNL_AUDIO_API_ROOT}/common/cpp/" DESTINATION "${RNL_AUDIO_API_CPP}")
     execute_process(COMMAND patch --batch --forward --fuzz=0 -p1 -i "${RNL_AUDIO_API_PATCH}"
         WORKING_DIRECTORY "${RNL_AUDIO_API_CPP}" COMMAND_ERROR_IS_FATAL ANY)
+    file(COPY "${CMAKE_CURRENT_BINARY_DIR}/miniaudio/miniaudio.h" DESTINATION "${RNL_AUDIO_API_CPP}/audioapi/libs/miniaudio")
 
     # FFmpeg, Opus and Vorbis are binaries the package downloads for phones. AudioThreadGuard replaces the global
     # operator new, which only its own test may do. React Native's targets pass C++ flags on, so the C FFT stands alone.

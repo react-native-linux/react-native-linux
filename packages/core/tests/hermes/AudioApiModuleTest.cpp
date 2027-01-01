@@ -168,6 +168,47 @@ TEST(AudioApiModuleTest, DecodesAWaveFile) {
               "[2400,1,true,4800]");
 }
 
+/**
+ * Made from the same noise with `ffmpeg -i noise.wav rnl-test-noise.flac`, `lame -b 128 --cbr` and `lame -V 4`.
+ * Noise matches itself at one position only, so an encoder's padding left in the sound would show.
+ */
+TEST(AudioApiModuleTest, DecodesMp3AndFlacAtTheirExactPosition) {
+    EXPECT_EQ(probe(std::string(kWave) + "const directory = '" RNL_TEST_ASSET_DIR "';" + R"JAVASCRIPT(
+const noise = () => {
+  const bytes = wave(8820);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(24, 44100, true); view.setUint32(28, 88200, true);
+  for (let index = 0, state = 1; index < 8820; index += 1) {
+    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
+    view.setInt16(44 + index * 2, (state >> 15) % 16384 - 8192, true);
+  }
+  return bytes;
+};
+const offset = (original, decoded) => {
+  let best = [0, 0];
+  for (let lag = -1300; lag <= 1300; lag += 1) {
+    let likeness = 0;
+    for (let index = 2000; index < 2128; index += 1) { likeness += original[index] * decoded[index + lag]; }
+    if (likeness > best[0]) { best = [likeness, lag]; }
+  }
+  return best[1];
+};
+report(async () => {
+  const answers = [];
+  for (const rate of [44100, 48000]) {
+    const original = Array.from((await decoder.decodeWithMemoryBlock(noise(), rate)).getChannelData(0));
+    for (const name of ['rnl-test-noise.flac', 'rnl-test-noise-cbr.mp3', 'rnl-test-noise-vbr.mp3']) {
+      const buffer = await settled(decoder.decodeWithFilePath(`${directory}/${name}`, rate));
+      if (typeof buffer === 'string') { answers.push(buffer); continue; }
+      const decoded = Array.from(buffer.getChannelData(0));
+      answers.push([decoded.length, offset(original, decoded), decoded.every((value, index) => value === original[index])]);
+    }
+  }
+  return answers;
+});)JAVASCRIPT"),
+              "[[8820,0,true],[8820,0,false],[8820,0,false],[9600,0,true],[9600,0,false],[9600,0,false]]");
+}
+
 TEST(AudioApiModuleTest, RejectsSoundItCannotDecode) {
     const std::filesystem::path directory = std::filesystem::path(::testing::TempDir()) / "rnl-undecodable";
     std::filesystem::create_directories(directory);

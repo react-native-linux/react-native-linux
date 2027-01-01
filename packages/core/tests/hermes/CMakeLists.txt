@@ -224,9 +224,9 @@ if(TARGET rnl_skia)
                    RemoteImageTest.cpp ResizeTextCostTest.cpp ScenePainterTest.cpp)
     target_link_libraries(rnl_core_hermes_tests PRIVATE rnl_scene_painter)
     target_compile_definitions(rnl_core_hermes_tests
-        PRIVATE "RNL_VENDORED_FONT_DIR=\"${CMAKE_SOURCE_DIR}/packages/core/fonts\""
-                "RNL_TEST_ASSET_DIR=\"${CMAKE_SOURCE_DIR}/packages/core/assets\"")
+        PRIVATE "RNL_VENDORED_FONT_DIR=\"${CMAKE_SOURCE_DIR}/packages/core/fonts\"")
 endif()
+target_compile_definitions(rnl_core_hermes_tests PRIVATE "RNL_TEST_ASSET_DIR=\"${CMAKE_SOURCE_DIR}/packages/core/assets\"")
 
 # Two upstream cases are not discovered in the TSan configure, and only there; both run in dev, in asan and
 # locally. Each is a filter on one named case rather than a sanitizer suppression file, of which this

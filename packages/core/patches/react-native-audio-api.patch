@@ -236,3 +236,18 @@
  #endif
    callInvoker->invokeAsync(
        [resolver = std::move(resolver), reject = std::move(reject), resolve = std::move(resolve)](
+--- a/audioapi/utils/MiniaudioImplementation.cpp
++++ b/audioapi/utils/MiniaudioImplementation.cpp
+@@ -5,11 +5,7 @@
+ #define MINIAUDIO_IMPLEMENTATION
+ #define MA_DEBUG_OUTPUT
+ 
+-// MiniAudio only decodes, as the fallback behind the OS decoder: Ogg Vorbis and Opus through
+-// the bundled libvorbis/libopus backends, plus WAV. The OS decoder covers MP3 and FLAC, and
+-// every encoder is a system one.
+-#define MA_NO_MP3
+-#define MA_NO_FLAC
++// On Linux it decodes WAV, MP3 and FLAC.
+ #define MA_NO_ENCODING
+ #define MA_NO_DEVICE_IO
+ #define MA_NO_RESOURCE_MANAGER
