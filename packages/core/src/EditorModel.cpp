@@ -301,7 +301,7 @@ bool EditorModel::deleteForward() {
 bool EditorModel::moveCaret(CaretMotion motion, bool isExtending) {
     const bool isHorizontalStep = motion == CaretMotion::Left || motion == CaretMotion::Right;
 
-    verticalMotion_.reset();
+    goalColumn_.reset();
 
     // An arrow key with a selection collapses it to the edge it points at instead of stepping from the caret,
     // which is what every desktop toolkit does and what makes a misaimed Shift+Left recoverable.
@@ -341,20 +341,12 @@ bool EditorModel::moveCaretToLine(size_t byteOffset, float column, bool isExtend
     const size_t target = clampToGrapheme(byteOffset);
     const bool hasMoved = setSelectionRange(isExtending ? selection_.anchorByte : target, target);
 
-    verticalMotion_ = VerticalMotion{.column = column, .selection = selection_, .eventCount = mostRecentEventCount_};
+    goalColumn_ = column;
 
     return hasMoved;
 }
 
-std::optional<float> EditorModel::goalColumn() const {
-    if (!verticalMotion_.has_value() || verticalMotion_->eventCount != mostRecentEventCount_ ||
-        verticalMotion_->selection.anchorByte != selection_.anchorByte ||
-        verticalMotion_->selection.caretByte != selection_.caretByte) {
-        return std::nullopt;
-    }
-
-    return verticalMotion_->column;
-}
+std::optional<float> EditorModel::goalColumn() const { return goalColumn_; }
 
 bool EditorModel::setSelectionRange(size_t anchorByte, size_t caretByte) {
     const EditorSelection clamped{.anchorByte = clampToGrapheme(anchorByte), .caretByte = clampToGrapheme(caretByte)};
@@ -364,6 +356,7 @@ bool EditorModel::setSelectionRange(size_t anchorByte, size_t caretByte) {
     }
 
     selection_ = clamped;
+    goalColumn_.reset();
 
     return true;
 }
@@ -443,6 +436,8 @@ bool EditorModel::reconcileProps(const std::string& propsText, int propsMostRece
 }
 
 void EditorModel::resegment() {
+    goalColumn_.reset();
+
     segments_ = segmenter_ ? segmenter_(text_) : segmentUtf8CodePoints(text_);
 
     // The contract on `TextSegments` is what every offset in this class relies on, and the production segmenter

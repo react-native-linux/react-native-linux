@@ -285,6 +285,11 @@ TEST(EditorModelTest, TheColumnOfAVerticalMoveEndsWithAnythingElseThatMovesTheCa
 
     model.moveCaretToLine(1, 7.0F, false);
     model.setSelectionRange(0, 1);
+    model.setSelectionRange(1, 1);
+    EXPECT_FALSE(model.goalColumn().has_value());
+
+    model.moveCaretToLine(1, 7.0F, false);
+    model.reconcileProps("abd", model.mostRecentEventCount());
     EXPECT_FALSE(model.goalColumn().has_value());
 
     model.moveCaretToLine(1, 7.0F, false);

@@ -66,6 +66,17 @@ facebook::react::AttributedString makeAttributedString(const TextInputProps& pro
     return attributedString;
 }
 
+/** What the field draws and is measured against. React's own value keeps the styles of its nested texts. */
+facebook::react::AttributedString drawnAttributedString(const TextInputShadowNode& shadowNode,
+                                                        const std::string& displayed) {
+    const facebook::react::TextInputState& stateData = shadowNode.getStateData();
+    // An empty one has no attributes to measure with.
+    const bool isReactTreeText = !displayed.empty() && stateData.reactTreeAttributedString.getString() == displayed;
+
+    return isReactTreeText ? stateData.reactTreeAttributedString
+                           : makeAttributedString(shadowNode.getConcreteProps(), displayed);
+}
+
 CaretMotion horizontalMotion(const std::string& key, bool isWordMotion) {
     if (key == kLeftKey) {
         return isWordMotion ? CaretMotion::WordLeft : CaretMotion::Left;
@@ -394,8 +405,8 @@ void TextInputController::placeCaretAtPoint(TextInputField& field, const faceboo
     const facebook::react::Point localPoint{.x = surfacePoint.x - box.origin.x + field.scrollOffsetX,
                                             .y = surfacePoint.y - box.origin.y + field.scrollOffsetY};
     const TextInputProps& props = field.shadowNode->getConcreteProps();
-    const size_t utf16Index = utf16IndexAtPoint(makeAttributedString(props, displayed), props.paragraphAttributes,
-                                                layoutWidthOf(field, box), localPoint);
+    const size_t utf16Index = utf16IndexAtPoint(drawnAttributedString(*field.shadowNode, displayed),
+                                                props.paragraphAttributes, layoutWidthOf(field, box), localPoint);
     const size_t byteOffset = field.editor.byteForDisplayOffset(utf8OffsetForUtf16Index(displayed, utf16Index));
 
     field.editor.setSelectionRange(isExtending ? field.editor.selection().anchorByte : byteOffset, byteOffset);
@@ -416,7 +427,7 @@ void TextInputController::moveCaretVertically(TextInputField& field, bool isDown
     const size_t caretUtf16 =
         utf16LengthOfUtf8(displayed, field.editor.displayOffsetForByte(field.editor.selection().caretByte));
     const LineMove move =
-        moveByLine(makeAttributedString(props, displayed), props.paragraphAttributes,
+        moveByLine(drawnAttributedString(*field.shadowNode, displayed), props.paragraphAttributes,
                    layoutWidthOf(field, contentBox(*field.shadowNode)), caretUtf16, field.editor.goalColumn(), isDown);
 
     field.editor.moveCaretToLine(field.editor.byteForDisplayOffset(utf8OffsetForUtf16Index(displayed, move.caretUtf16)),
@@ -627,9 +638,6 @@ void TextInputController::publish(TextInputField& field) {
     const int eventCount = field.editor.mostRecentEventCount();
     const bool isStateCurrent = stateData.attributedStringBox.getValue().getString() == displayed &&
                                 stateData.mostRecentEventCount == eventCount;
-    // React's own value keeps the styles of its nested texts. An empty one has no attributes to measure with.
-    const bool isReactTreeText = !displayed.empty() && stateData.reactTreeAttributedString.getString() == displayed;
-
     if (!isStateCurrent && (field.writtenEventCount != eventCount || field.writtenSecure != props.secureTextEntry)) {
         writeState(field);
         field.writtenEventCount = eventCount;
@@ -654,7 +662,7 @@ void TextInputController::publish(TextInputField& field) {
         .scrollOffsetY = field.scrollOffsetY,
         .isCaretVisible = isFocused && isWindowActive_ && isCaretVisible_,
         .text = std::make_shared<const facebook::react::AttributedString>(
-            isReactTreeText ? stateData.reactTreeAttributedString : makeAttributedString(props, displayed))};
+            drawnAttributedString(*field.shadowNode, displayed))};
 
 #ifdef RNL_ENABLE_TEXT_GEOMETRY
     const facebook::react::Rect box = contentBox(*field.shadowNode);

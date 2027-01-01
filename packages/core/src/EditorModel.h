@@ -255,13 +255,7 @@ private:
     void collapseCaretTo(size_t byteOffset);
     void clampSelection();
 
-    struct VerticalMotion {
-        float column;
-        EditorSelection selection;
-        int eventCount;
-    };
-
-    std::optional<VerticalMotion> verticalMotion_;
+    std::optional<float> goalColumn_;
     TextSegmenter segmenter_;
     TextSegments segments_{.graphemeStarts = {0}, .wordStarts = {0}};
     std::string text_;

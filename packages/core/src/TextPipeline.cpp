@@ -668,6 +668,20 @@ std::vector<skia::textlayout::TextBox> rangeBoxes(skia::textlayout::Paragraph& p
 }
 
 /**
+ * The boxes of the whole grapheme at an offset. SkParagraph has none for a part of one, such as half of a surrogate
+ * pair.
+ */
+std::vector<skia::textlayout::TextBox> graphemeBoxes(skia::textlayout::Paragraph& paragraph, size_t offsetUtf16) {
+    skia::textlayout::Paragraph::GlyphInfo glyph;
+
+    if (!paragraph.getGlyphInfoAtUTF16Offset(offsetUtf16, &glyph)) {
+        return {};
+    }
+
+    return rangeBoxes(paragraph, glyph.fGraphemeClusterTextRange.start, glyph.fGraphemeClusterTextRange.end);
+}
+
+/**
  * The caret as a one-point-wide rectangle on the line it sits on.
  *
  * It is measured from the glyph after it, so it inherits that line's height rather than a constant — which is
@@ -675,8 +689,24 @@ std::vector<skia::textlayout::TextBox> rangeBoxes(skia::textlayout::Paragraph& p
  * is no glyph after it, so the glyph before it supplies the line and the caret goes on its trailing edge; an
  * empty field has neither, and only then is a height invented.
  */
-facebook::react::Rect caretRectangle(skia::textlayout::Paragraph& paragraph, size_t caretUtf16, float emptyHeight) {
-    const std::vector<skia::textlayout::TextBox> following = rangeBoxes(paragraph, caretUtf16, caretUtf16 + 1);
+facebook::react::Rect caretRectangle(skia::textlayout::Paragraph& paragraph, size_t caretUtf16, float emptyHeight,
+                                     bool isOnEmptyLastLine) {
+    // A line break that ends the text has its box on the line before the empty one the caret is on. A
+    // right-aligned empty line starts on the box's right edge, where the caret would be clipped.
+    if (isOnEmptyLastLine) {
+        std::vector<skia::textlayout::LineMetrics> lines;
+
+        paragraph.getLineMetrics(lines);
+
+        const skia::textlayout::LineMetrics& line = lines.back();
+        const float left = std::min(static_cast<float>(line.fLeft), paragraph.getMaxWidth() - kCaretWidth);
+
+        return facebook::react::Rect{
+            .origin = facebook::react::Point{.x = left, .y = static_cast<float>(line.fBaseline - line.fAscent)},
+            .size = facebook::react::Size{.width = kCaretWidth, .height = static_cast<float>(line.fHeight)}};
+    }
+
+    const std::vector<skia::textlayout::TextBox> following = graphemeBoxes(paragraph, caretUtf16);
 
     // A caret sits at the edge its neighbouring character starts or ends at, and which edge that is depends on the
     // character's direction: the start of a right-to-left character is its right edge (#72 item 4).
@@ -690,24 +720,10 @@ facebook::react::Rect caretRectangle(skia::textlayout::Paragraph& paragraph, siz
     }
 
     const std::vector<skia::textlayout::TextBox> preceding =
-        caretUtf16 == 0 ? std::vector<skia::textlayout::TextBox>{} : rangeBoxes(paragraph, caretUtf16 - 1, caretUtf16);
+        caretUtf16 == 0 ? std::vector<skia::textlayout::TextBox>{} : graphemeBoxes(paragraph, caretUtf16 - 1);
 
     if (!preceding.empty()) {
         const skia::textlayout::TextBox& box = preceding.back();
-        std::vector<skia::textlayout::LineMetrics> lines;
-
-        paragraph.getLineMetrics(lines);
-
-        // A line break that ends the text belongs to the line before the empty one the caret is on.
-        if (!lines.empty() && box.rect.centerY() < lines.back().fBaseline - lines.back().fAscent) {
-            return facebook::react::Rect{
-                .origin =
-                    facebook::react::Point{.x = static_cast<float>(lines.back().fLeft),
-                                           .y = static_cast<float>(lines.back().fBaseline - lines.back().fAscent)},
-                .size =
-                    facebook::react::Size{.width = kCaretWidth, .height = static_cast<float>(lines.back().fHeight)}};
-        }
-
         const float endEdge = box.direction == skia::textlayout::TextDirection::kRtl ? box.rect.fLeft : box.rect.fRight;
 
         return facebook::react::Rect{.origin = facebook::react::Point{.x = endEdge, .y = box.rect.fTop},
@@ -716,6 +732,12 @@ facebook::react::Rect caretRectangle(skia::textlayout::Paragraph& paragraph, siz
 
     return facebook::react::Rect{.origin = facebook::react::Point{.x = 0, .y = 0},
                                  .size = facebook::react::Size{.width = kCaretWidth, .height = emptyHeight}};
+}
+
+bool isOnEmptyLastLine(const facebook::react::AttributedString& attributedString, size_t caretUtf16) {
+    const std::string text = attributedString.getString();
+
+    return text.ends_with('\n') && caretUtf16 >= utf16LengthOfUtf8(text, text.size());
 }
 
 /**
@@ -1155,7 +1177,8 @@ EditorGeometry measureEditorGeometry(const facebook::react::AttributedString& at
                                   : resolvedFontSize(attributedString.getBaseTextAttributes()) * kEmptyLineHeightRatio;
 
     return EditorGeometry{
-        .caret = caretRectangle(*paragraph, request.caretUtf16, emptyHeight),
+        .caret = caretRectangle(*paragraph, request.caretUtf16, emptyHeight,
+                                isOnEmptyLastLine(attributedString, request.caretUtf16)),
         .selection = toRects(rangeBoxes(*paragraph, request.selectionBeginUtf16, request.selectionEndUtf16)),
         .composition = toRects(rangeBoxes(*paragraph, request.compositionBeginUtf16, request.compositionEndUtf16)),
         .contentWidth = contentWidth,
@@ -1183,16 +1206,14 @@ LineMove moveByLine(const facebook::react::AttributedString& attributedString,
 
     paragraph->getLineMetrics(lines);
 
+    // SkParagraph names no row for the end of the text, which is on the last one, and an empty text has no rows.
     const auto lineOf = [&](size_t offset) {
-        const facebook::react::Rect caret = caretRectangle(*paragraph, offset, 0.0F);
-        const double middle = caret.origin.y + (caret.size.height / 2.0F);
-        const auto line = std::ranges::find_if(lines, [middle](const skia::textlayout::LineMetrics& candidate) {
-            return middle < candidate.fBaseline + candidate.fDescent;
-        });
+        const int line = paragraph->getLineNumberAtUTF16Offset(offset);
 
-        return static_cast<size_t>(std::distance(lines.begin(), line));
+        return line < 0 ? std::max<size_t>(lines.size(), 1) - 1 : static_cast<size_t>(line);
     };
-    const float aimed = column.value_or(static_cast<float>(caretRectangle(*paragraph, caretUtf16, 0.0F).origin.x));
+    const float aimed = column.value_or(static_cast<float>(
+        caretRectangle(*paragraph, caretUtf16, 0.0F, isOnEmptyLastLine(attributedString, caretUtf16)).origin.x));
     const size_t current = lineOf(caretUtf16);
 
     if (isDown ? current + 1 >= lines.size() : current == 0) {
