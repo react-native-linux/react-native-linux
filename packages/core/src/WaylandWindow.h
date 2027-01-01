@@ -139,7 +139,7 @@ struct WindowIdentity {
  */
 class WaylandWindow final {
 public:
-    WaylandWindow(const WindowIdentity& identity, WindowSize initialSize);
+    WaylandWindow(const WindowIdentity& identity, WindowSize initialSize, bool logFrames = false);
     WaylandWindow(const WaylandWindow&) = delete;
     WaylandWindow(WaylandWindow&&) = delete;
     WaylandWindow& operator=(const WaylandWindow&) = delete;
@@ -258,13 +258,13 @@ public:
     bool isAwaitingEmptyCommit() const noexcept;
     bool isPresentationSupported() const noexcept;
 
-    /**
-     * One `wp_presentation_feedback` outcome, in the order the compositor delivered it: the presented frame, or
-     * `std::nullopt` for a `discarded` content update. The frame journal (#345) needs the order, not just the
-     * counts — a presented frame followed by a discarded one is a closed interval and then a discontinuity, and
-     * charging the discontinuity first would throw away the presentation's latency and its hang.
-     */
-    using PresentationEvent = std::optional<FrameTiming::Frame>;
+    struct PresentationEvent {
+        uint32_t feedbackId;
+        std::optional<FrameTiming::Frame> frame; // Empty for a discarded update.
+    };
+
+    /** The frame log's feedback request since the last drain, absent for bufferless commits. */
+    std::optional<uint32_t> requestedFeedbackId() const noexcept { return requestedFeedbackId_; }
 
     /** The feedback events recorded since the last call, in the order the compositor reported them. */
     std::vector<PresentationEvent> takePresentationEvents();
@@ -472,6 +472,8 @@ private:
     wl_callback* frameCallback_{nullptr};
     bool isCallbackOfEmptyCommit_{false};
     FrameTiming frameTiming_;
+    bool logFrames_;
+    std::optional<uint32_t> requestedFeedbackId_;
     std::vector<PresentationEvent> presentationEvents_;
     std::optional<uint32_t> presentationClockId_;
     WindowSize size_;

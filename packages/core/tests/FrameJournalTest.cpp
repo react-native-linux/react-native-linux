@@ -15,13 +15,19 @@ constexpr uint64_t kTotalHangThreshold = 33 * kMillisecond;
 
 FrameJournal buildJournal() { return FrameJournal(kPaintHangThreshold, kTotalHangThreshold); }
 
+std::optional<FrameJournal::ClosedFrame> submitAndResolve(FrameJournal& journal,
+                                                          std::optional<uint64_t> presentedNanoseconds) {
+    journal.recordSubmitted(1);
+    return journal.recordFeedback(1, presentedNanoseconds);
+}
+
 /**
  * Opens an interval at `damageAtNanoseconds` and closes it at `presentedAtNanoseconds`, the input cases' tail.
  */
 FrameJournal::ClosedFrame closeOneInterval(FrameJournal& journal, uint64_t damageAtNanoseconds,
                                            uint64_t presentedAtNanoseconds) {
     journal.recordDamage(damageAtNanoseconds);
-    const std::optional<FrameJournal::ClosedFrame> closed = journal.recordPresented(presentedAtNanoseconds);
+    const std::optional<FrameJournal::ClosedFrame> closed = submitAndResolve(journal, presentedAtNanoseconds);
 
     EXPECT_TRUE(closed.has_value());
 
@@ -41,7 +47,7 @@ TEST(FrameJournalTest, AnEmptyJournalSummarisesToZeroes) {
 TEST(FrameJournalTest, APresentWithNothingDirtyIsAnIdleBoundaryWithNoSample) {
     FrameJournal journal = buildJournal();
 
-    const std::optional<FrameJournal::ClosedFrame> closed = journal.recordPresented(5 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> closed = submitAndResolve(journal, 5 * kMillisecond);
 
     EXPECT_FALSE(closed.has_value());
     EXPECT_EQ(journal.summarise().frames, 0U);
@@ -51,7 +57,7 @@ TEST(FrameJournalTest, ASingleInvalidationProducesOneDirtyAt) {
     FrameJournal journal = buildJournal();
 
     journal.recordDamage(1 * kMillisecond);
-    const std::optional<FrameJournal::ClosedFrame> closed = journal.recordPresented(9 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> closed = submitAndResolve(journal, 9 * kMillisecond);
 
     ASSERT_TRUE(closed.has_value());
     EXPECT_EQ(closed->dirtyToPresentNanoseconds, 8U * kMillisecond);
@@ -68,7 +74,7 @@ TEST(FrameJournalTest, CoalescedInvalidationsProduceOneDirtyAtFromTheFirst) {
     journal.recordDamage(3 * kMillisecond);
     EXPECT_EQ(journal.pendingInvalidations(), 3U);
 
-    const std::optional<FrameJournal::ClosedFrame> closed = journal.recordPresented(9 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> closed = submitAndResolve(journal, 9 * kMillisecond);
 
     ASSERT_TRUE(closed.has_value());
     // From the first damage (1 ms), not the last (3 ms): coalescing must not move dirtyAt.
@@ -76,45 +82,148 @@ TEST(FrameJournalTest, CoalescedInvalidationsProduceOneDirtyAtFromTheFirst) {
     EXPECT_EQ(journal.pendingInvalidations(), 0U);
 }
 
+void submitOverlappingFrames(FrameJournal& journal) {
+    journal.recordInput(2, 1);
+    journal.recordDamage(2);
+    journal.recordPaintStart(3);
+    journal.recordPaintEnd(5);
+    journal.recordSubmitted(44);
+
+    journal.recordInput(3, 6);
+    journal.recordDamage(8);
+    journal.recordPaintStart(9);
+    journal.recordPaintEnd(12);
+    journal.recordSubmitted(17);
+}
+
+TEST(FrameJournalTest, AnEarlyPaintKeepsItsOwnDirtyEdgePaintSpanAndInput) {
+    FrameJournal journal = buildJournal();
+    submitOverlappingFrames(journal);
+
+    const auto first = journal.recordFeedback(44, 16);
+    const auto second = journal.recordFeedback(17, 26);
+
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->dirtyToPresentNanoseconds, 14U);
+    EXPECT_EQ(first->paintNanoseconds, 2U);
+    EXPECT_EQ(first->inputToPresentNanoseconds, 15U);
+    EXPECT_EQ(first->inputEvents, 2U);
+    ASSERT_TRUE(second);
+    EXPECT_EQ(second->dirtyToPresentNanoseconds, 18U);
+    EXPECT_EQ(second->paintNanoseconds, 3U);
+    EXPECT_EQ(second->inputToPresentNanoseconds, 20U);
+    EXPECT_EQ(second->inputEvents, 3U);
+    EXPECT_EQ(journal.summarise().frames, 2U);
+}
+
+TEST(FrameJournalTest, FeedbackCanArriveInReverseOrder) {
+    FrameJournal journal = buildJournal();
+    submitOverlappingFrames(journal);
+
+    const auto second = journal.recordFeedback(17, 26);
+    const auto first = journal.recordFeedback(44, 16);
+    ASSERT_TRUE(second);
+    EXPECT_EQ(second->dirtyToPresentNanoseconds, 18U);
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->dirtyToPresentNanoseconds, 14U);
+    EXPECT_FALSE(journal.recordFeedback(44, 16));
+}
+
+TEST(FrameJournalTest, DiscardDropsOnlyTheMatchingIntervalAndItsInput) {
+    FrameJournal journal = buildJournal();
+    submitOverlappingFrames(journal);
+    journal.recordInput(4, 13);
+
+    EXPECT_FALSE(journal.recordFeedback(44, std::nullopt));
+    EXPECT_FALSE(journal.recordFeedback(44, 16));
+    const auto second = journal.recordFeedback(17, 26);
+    ASSERT_TRUE(second);
+    EXPECT_EQ(second->dirtyToPresentNanoseconds, 18U);
+    EXPECT_EQ(second->paintNanoseconds, 3U);
+    EXPECT_EQ(second->inputToPresentNanoseconds, 20U);
+    EXPECT_EQ(second->inputEvents, 3U);
+    const auto third = closeOneInterval(journal, 27, 30);
+    EXPECT_EQ(third.inputEvents, 4U);
+    EXPECT_EQ(third.inputToPresentNanoseconds, 17U);
+    EXPECT_EQ(journal.summarise().frames, 2U);
+}
+
+TEST(FrameJournalTest, StartupAndCleanFeedbackCannotCloseDamageWaitingForASuccessfulAcquire) {
+    FrameJournal journal = buildJournal();
+    journal.recordSubmitted(2);
+    journal.recordInput(1, 1);
+    journal.recordDamage(2);
+    EXPECT_FALSE(journal.recordFeedback(99, 3));
+    EXPECT_FALSE(journal.recordFeedback(2, 4));
+    journal.recordDamage(5);
+    EXPECT_EQ(journal.pendingInvalidations(), 2U);
+    journal.recordPaintStart(6);
+    journal.recordPaintEnd(8);
+    journal.recordSubmitted(3);
+    journal.recordSubmitted(4);
+    EXPECT_FALSE(journal.recordFeedback(4, 9));
+    EXPECT_FALSE(journal.recordFeedback(98, std::nullopt));
+    const auto frame = journal.recordFeedback(3, 11);
+    ASSERT_TRUE(frame);
+    EXPECT_EQ(frame->dirtyToPresentNanoseconds, 9U);
+    EXPECT_EQ(frame->inputToPresentNanoseconds, 10U);
+    EXPECT_EQ(frame->paintNanoseconds, 2U);
+}
+
+TEST(FrameJournalTest, PendingLimitExpiresTheOldestSubmissionAndIgnoresItsLateFeedback) {
+    FrameJournal journal = buildJournal();
+    for (uint32_t id = 1; id <= FrameJournal::kMaxPendingFrames + 1; ++id) {
+        journal.recordDamage(id);
+        journal.recordSubmitted(id);
+    }
+    EXPECT_FALSE(journal.recordFeedback(1, 100));
+    for (uint32_t id = 2; id <= FrameJournal::kMaxPendingFrames + 1; ++id) {
+        const auto frame = journal.recordFeedback(id, 100);
+        ASSERT_TRUE(frame);
+        EXPECT_EQ(frame->dirtyToPresentNanoseconds, 100U - id);
+    }
+    EXPECT_EQ(journal.summarise().frames, FrameJournal::kMaxPendingFrames);
+}
+
 TEST(FrameJournalTest, ClosingAnIntervalStartsTheNextOneClean) {
     FrameJournal journal = buildJournal();
 
     journal.recordDamage(1 * kMillisecond);
-    journal.recordPresented(9 * kMillisecond);
+    submitAndResolve(journal, 9 * kMillisecond);
 
-    const std::optional<FrameJournal::ClosedFrame> secondClose = journal.recordPresented(20 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> secondClose = submitAndResolve(journal, 20 * kMillisecond);
 
     EXPECT_FALSE(secondClose.has_value());
 }
 
-TEST(FrameJournalTest, ADiscontinuityAbandonsTheOpenIntervalWithoutASample) {
+TEST(FrameJournalTest, ADiscardAbandonsTheSubmittedIntervalWithoutASample) {
     FrameJournal journal = buildJournal();
 
     journal.recordDamage(1 * kMillisecond);
-    journal.recordDiscontinuity();
+    EXPECT_FALSE(submitAndResolve(journal, std::nullopt).has_value());
 
-    const std::optional<FrameJournal::ClosedFrame> closed = journal.recordPresented(9 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> closed = submitAndResolve(journal, 9 * kMillisecond);
 
     EXPECT_FALSE(closed.has_value());
     EXPECT_EQ(journal.pendingInvalidations(), 0U);
 }
 
-TEST(FrameJournalTest, ADiscontinuityWithNoOpenIntervalIsANoOp) {
+TEST(FrameJournalTest, ADiscardWithoutDamageIsANoOp) {
     FrameJournal journal = buildJournal();
 
-    journal.recordDiscontinuity();
+    EXPECT_FALSE(submitAndResolve(journal, std::nullopt).has_value());
 
     EXPECT_EQ(journal.pendingInvalidations(), 0U);
 }
 
-TEST(FrameJournalTest, AFreshIntervalAfterADiscontinuityIsTimedFromItsOwnDirtyAt) {
+TEST(FrameJournalTest, AFreshIntervalAfterADiscardIsTimedFromItsOwnDirtyAt) {
     FrameJournal journal = buildJournal();
 
     journal.recordDamage(1 * kMillisecond);
-    journal.recordDiscontinuity();
+    EXPECT_FALSE(submitAndResolve(journal, std::nullopt).has_value());
 
     journal.recordDamage(10 * kMillisecond);
-    const std::optional<FrameJournal::ClosedFrame> closed = journal.recordPresented(15 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> closed = submitAndResolve(journal, 15 * kMillisecond);
 
     ASSERT_TRUE(closed.has_value());
     EXPECT_EQ(closed->dirtyToPresentNanoseconds, 5U * kMillisecond);
@@ -127,7 +236,7 @@ TEST(FrameJournalTest, PaintTimestampsWithNoOpenIntervalAreANoOp) {
     journal.recordPaintEnd(2 * kMillisecond);
 
     journal.recordDamage(3 * kMillisecond);
-    const std::optional<FrameJournal::ClosedFrame> closed = journal.recordPresented(4 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> closed = submitAndResolve(journal, 4 * kMillisecond);
 
     ASSERT_TRUE(closed.has_value());
     EXPECT_FALSE(closed->paintNanoseconds.has_value());
@@ -142,8 +251,8 @@ TEST(FrameJournalTest, AnUnmatchedPaintTimestampCarriesNoPaintSpan) {
     endOnly.recordDamage(1 * kMillisecond);
     endOnly.recordPaintEnd(2 * kMillisecond);
 
-    const std::optional<FrameJournal::ClosedFrame> closedFromStartOnly = startOnly.recordPresented(9 * kMillisecond);
-    const std::optional<FrameJournal::ClosedFrame> closedFromEndOnly = endOnly.recordPresented(9 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> closedFromStartOnly = submitAndResolve(startOnly, 9 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> closedFromEndOnly = submitAndResolve(endOnly, 9 * kMillisecond);
 
     ASSERT_TRUE(closedFromStartOnly.has_value());
     ASSERT_TRUE(closedFromEndOnly.has_value());
@@ -157,7 +266,7 @@ TEST(FrameJournalTest, AClosedFrameCarriesThePaintSpan) {
     journal.recordDamage(1 * kMillisecond);
     journal.recordPaintStart(2 * kMillisecond);
     journal.recordPaintEnd(5 * kMillisecond);
-    const std::optional<FrameJournal::ClosedFrame> closed = journal.recordPresented(9 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> closed = submitAndResolve(journal, 9 * kMillisecond);
 
     ASSERT_TRUE(closed.has_value());
     ASSERT_TRUE(closed->paintNanoseconds.has_value());
@@ -171,7 +280,7 @@ TEST(FrameJournalTest, APaintPastItsOwnThresholdHangsEvenUnderTheTotalBudget) {
     journal.recordPaintStart(1 * kMillisecond);
     journal.recordPaintEnd(1 * kMillisecond + kPaintHangThreshold + kMillisecond);
     const std::optional<FrameJournal::ClosedFrame> closed =
-        journal.recordPresented(1 * kMillisecond + kPaintHangThreshold + 2 * kMillisecond);
+        submitAndResolve(journal, 1 * kMillisecond + kPaintHangThreshold + 2 * kMillisecond);
 
     ASSERT_TRUE(closed.has_value());
     ASSERT_TRUE(closed->paintNanoseconds.has_value());
@@ -187,7 +296,7 @@ TEST(FrameJournalTest, ATotalPastItsOwnThresholdHangsEvenWithAShortPaint) {
     journal.recordPaintStart(kTotalHangThreshold);
     journal.recordPaintEnd(kTotalHangThreshold + kMillisecond);
     const std::optional<FrameJournal::ClosedFrame> closed =
-        journal.recordPresented(kTotalHangThreshold + 2 * kMillisecond);
+        submitAndResolve(journal, kTotalHangThreshold + 2 * kMillisecond);
 
     ASSERT_TRUE(closed.has_value());
     ASSERT_TRUE(closed->paintNanoseconds.has_value());
@@ -202,7 +311,7 @@ TEST(FrameJournalTest, NeitherThresholdCrossedIsNotAHang) {
     journal.recordDamage(0);
     journal.recordPaintStart(1 * kMillisecond);
     journal.recordPaintEnd(2 * kMillisecond);
-    const std::optional<FrameJournal::ClosedFrame> closed = journal.recordPresented(3 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> closed = submitAndResolve(journal, 3 * kMillisecond);
 
     ASSERT_TRUE(closed.has_value());
     EXPECT_FALSE(closed->isHang);
@@ -216,11 +325,11 @@ TEST(FrameJournalTest, PercentilesAndTheHangCountAccumulateOverMultipleClosedFra
         const uint64_t base = index * 100 * kMillisecond;
 
         journal.recordDamage(base);
-        journal.recordPresented(base + (index + 1) * kMillisecond);
+        submitAndResolve(journal, base + (index + 1) * kMillisecond);
     }
 
     journal.recordDamage(400 * kMillisecond);
-    journal.recordPresented(400 * kMillisecond + kTotalHangThreshold + kMillisecond);
+    submitAndResolve(journal, 400 * kMillisecond + kTotalHangThreshold + kMillisecond);
 
     const FrameJournal::Summary summary = journal.summarise();
 
@@ -236,7 +345,7 @@ TEST(FrameJournalTest, TheSampleRingKeepsOnlyTheMostRecentIntervals) {
         const uint64_t base = index * 100 * kMillisecond;
 
         journal.recordDamage(base);
-        journal.recordPresented(base + (index + 1) * kMillisecond);
+        submitAndResolve(journal, base + (index + 1) * kMillisecond);
     }
 
     const FrameJournal::Summary summary = journal.summarise();
@@ -282,7 +391,7 @@ TEST(FrameJournalTest, ATotalExactlyOnTheThresholdIsAHang) {
 
     journal.recordDamage(1 * kMillisecond);
     const std::optional<FrameJournal::ClosedFrame> closed =
-        journal.recordPresented(1 * kMillisecond + kTotalHangThreshold);
+        submitAndResolve(journal, 1 * kMillisecond + kTotalHangThreshold);
 
     ASSERT_TRUE(closed.has_value());
     EXPECT_EQ(closed->dirtyToPresentNanoseconds, kTotalHangThreshold);
@@ -296,7 +405,7 @@ TEST(FrameJournalTest, APaintExactlyOnTheThresholdIsAHang) {
     journal.recordPaintStart(1 * kMillisecond);
     journal.recordPaintEnd(1 * kMillisecond + kPaintHangThreshold);
     const std::optional<FrameJournal::ClosedFrame> closed =
-        journal.recordPresented(1 * kMillisecond + kPaintHangThreshold + kMillisecond);
+        submitAndResolve(journal, 1 * kMillisecond + kPaintHangThreshold + kMillisecond);
 
     ASSERT_TRUE(closed.has_value());
     EXPECT_EQ(closed->paintNanoseconds.value(), kPaintHangThreshold);
@@ -308,9 +417,9 @@ TEST(FrameJournalTest, AZeroSampleCapacityIsClampedToOneRatherThanPoppingAnEmpty
     FrameJournal journal(kPaintHangThreshold, kTotalHangThreshold, 0);
 
     journal.recordDamage(0);
-    journal.recordPresented(1 * kMillisecond);
+    submitAndResolve(journal, 1 * kMillisecond);
     journal.recordDamage(100 * kMillisecond);
-    journal.recordPresented(100 * kMillisecond + 2 * kMillisecond);
+    submitAndResolve(journal, 100 * kMillisecond + 2 * kMillisecond);
 
     const FrameJournal::Summary summary = journal.summarise();
 
@@ -376,13 +485,13 @@ TEST(FrameJournalTest, InputArrivingAfterTheDirtyEdgeIsChargedToTheNextFrame) {
     journal.recordInput(1);
     journal.recordDamage(1 * kMillisecond);
     journal.recordInput(1);
-    const std::optional<FrameJournal::ClosedFrame> firstClosed = journal.recordPresented(9 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> firstClosed = submitAndResolve(journal, 9 * kMillisecond);
 
     ASSERT_TRUE(firstClosed.has_value());
     EXPECT_EQ(firstClosed->inputEvents, 1U);
 
     journal.recordDamage(20 * kMillisecond);
-    const std::optional<FrameJournal::ClosedFrame> secondClosed = journal.recordPresented(25 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> secondClosed = submitAndResolve(journal, 25 * kMillisecond);
 
     ASSERT_TRUE(secondClosed.has_value());
     EXPECT_EQ(secondClosed->inputEvents, 1U);
@@ -393,7 +502,7 @@ TEST(FrameJournalTest, AnIdlePresentLeavesUnansweredInputChargedToTheNextInterva
     FrameJournal journal = buildJournal();
 
     journal.recordInput(1);
-    EXPECT_FALSE(journal.recordPresented(9 * kMillisecond).has_value());
+    EXPECT_FALSE(submitAndResolve(journal, 9 * kMillisecond).has_value());
     EXPECT_EQ(closeOneInterval(journal, 20 * kMillisecond, 25 * kMillisecond).inputEvents, 1U);
 }
 
@@ -404,7 +513,7 @@ TEST(FrameJournalTest, InputChargedToAnAbandonedIntervalIsNotRechargedToTheNextO
 
     journal.recordInput(1);
     journal.recordDamage(1 * kMillisecond);
-    journal.recordDiscontinuity();
+    EXPECT_FALSE(submitAndResolve(journal, std::nullopt).has_value());
 
     EXPECT_EQ(closeOneInterval(journal, 10 * kMillisecond, 15 * kMillisecond).inputEvents, 0U);
 }
@@ -440,16 +549,17 @@ TEST(FrameJournalTest, AFrameThatAnsweredTimedInputNamesTheLatencyInItsLine) {
               "\"hang\":false}");
 }
 
-// The drain order `WindowMain::writeFrameLines` applies: a presented frame followed by a discarded content update
-// keeps the presentation's sample and its hang, which charging the discontinuity first would have thrown away.
 TEST(FrameJournalTest, APresentedThenDiscardedPairKeepsThePresentationsRecord) {
     FrameJournal journal = buildJournal();
 
     journal.recordDamage(0);
-    const std::optional<FrameJournal::ClosedFrame> closed = journal.recordPresented(kTotalHangThreshold);
-    journal.recordDiscontinuity();
+    journal.recordSubmitted(1);
+    journal.recordDamage(10 * kMillisecond);
+    journal.recordSubmitted(2);
+    const auto closed = journal.recordFeedback(1, kTotalHangThreshold);
+    EXPECT_FALSE(journal.recordFeedback(2, std::nullopt));
     journal.recordDamage(100 * kMillisecond);
-    const std::optional<FrameJournal::ClosedFrame> next = journal.recordPresented(105 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> next = submitAndResolve(journal, 105 * kMillisecond);
 
     ASSERT_TRUE(closed.has_value());
     EXPECT_TRUE(closed->isHang);
@@ -467,7 +577,7 @@ TEST(FrameJournalTest, DamageRecordedAfterACleanFrameTickStillOpensThatFramesInt
     journal.recordDamage(2 * kMillisecond);
     journal.recordPaintStart(3 * kMillisecond);
     journal.recordPaintEnd(4 * kMillisecond);
-    const std::optional<FrameJournal::ClosedFrame> closed = journal.recordPresented(10 * kMillisecond);
+    const std::optional<FrameJournal::ClosedFrame> closed = submitAndResolve(journal, 10 * kMillisecond);
 
     ASSERT_TRUE(closed.has_value());
     EXPECT_EQ(closed->dirtyToPresentNanoseconds, 8U * kMillisecond);
@@ -481,7 +591,7 @@ TEST(FrameJournalTest, APresentedTimeInsideTheClockSkewClampsToZeroRatherThanWra
     FrameJournal journal = buildJournal();
 
     journal.recordDamage(1'000'000'000);
-    const std::optional<FrameJournal::ClosedFrame> closed = journal.recordPresented(999'999'980);
+    const std::optional<FrameJournal::ClosedFrame> closed = submitAndResolve(journal, 999'999'980);
 
     ASSERT_TRUE(closed.has_value());
     EXPECT_EQ(closed->dirtyToPresentNanoseconds, 0U);
