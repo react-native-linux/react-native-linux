@@ -573,6 +573,19 @@ TEST_F(ProgrammaticFocusRingTest, AnExplicitFocusVisibleStillWins) {
     EXPECT_FALSE(drawsFocusRing(kInvokerTag));
 }
 
+TEST_F(ProgrammaticFocusRingTest, OptionsInTheCommandHelpersListCount) {
+    dispatcher_->dispatch({keyPress("a")});
+    dispatcher_->dispatchCommands({{.tag = kInvokerTag,
+                                    .name = "focus",
+                                    .args = folly::dynamic::array(folly::dynamic::object("focusVisible", false))}});
+
+    EXPECT_FALSE(drawsFocusRing(kInvokerTag));
+
+    dispatcher_->dispatchCommands({{.tag = kFirstButtonTag, .name = "focus", .args = folly::dynamic::array()}});
+
+    EXPECT_TRUE(drawsFocusRing(kFirstButtonTag));
+}
+
 TEST_F(ProgrammaticFocusRingTest, TabAfterwardsDrawsTheRing) {
     dispatcher_->dispatch({press(700, 500)});
     focus(kInvokerTag);
