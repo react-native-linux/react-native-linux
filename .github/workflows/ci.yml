@@ -953,6 +953,9 @@ jobs:
         name: Build rnl_window
         run: cmake --build build/dev --target rnl_window
 
+      - name: Check the dependency floor lock
+        run: bun run dependency-floor:check
+
       - name: Test WebGPU runtime teardown
         run: |
           cmake --build build/dev --target rnl_core_hermes_tests

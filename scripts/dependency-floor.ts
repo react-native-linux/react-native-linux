@@ -20,12 +20,22 @@ interface ComputedFloor {
   readonly arch: readonly string[];
   readonly binary: string;
   readonly debian: string;
+  readonly distribution: string;
   readonly symbolFloor: {
     readonly cxxabi: string | null;
     readonly glibc: string | null;
     readonly glibcxx: string | null;
   };
 }
+
+/** The distribution the binary was built on, as `ubuntu 24.04` or `arch`: the floor holds for no older one. */
+const buildDistribution = (): string => {
+  const release = readFileSync("/etc/os-release", "utf8");
+
+  return ["ID", "VERSION_ID"]
+    .flatMap((key) => new RegExp(`^${key}="?(?<value>[^"\\n]*)"?$`, "mu").exec(release)?.groups?.["value"] ?? [])
+    .join(" ");
+};
 
 const computedFloorFromBinary = (binaryPath: string): ComputedFloor => {
   const readelfArguments = ["-V", "-d"];
@@ -36,6 +46,7 @@ const computedFloorFromBinary = (binaryPath: string): ComputedFloor => {
     arch: archDependencyList(floor),
     binary: path.basename(binaryPath),
     debian: debianDependencyLine(floor),
+    distribution: buildDistribution(),
     symbolFloor: floor.symbolFloor,
   };
 };

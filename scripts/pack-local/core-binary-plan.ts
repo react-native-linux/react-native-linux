@@ -1,4 +1,5 @@
 import path from "node:path";
+import { sonameStem } from "@react-native-linux/cli/dependency-floor.ts";
 
 interface StagedCopy {
   readonly from: string;
@@ -25,16 +26,13 @@ const parseResolvedLibraries = (lddOutput: string): ReadonlyMap<string, string> 
     }),
   );
 
-/** `libfmt.so.12` and `libfmt.so.10` are one library at two host versions; `libfmt.so` is what they share. */
-const sonameStem = (name: string): string => name.replace(/\.so(?:\.\d+)*$/u, ".so");
-
 /**
  * What `bun run pack:local` copies into `packages/core/bin`: the release `rnl_window`, every library the dependency
  * floor names as shipped payload rather than a host dependency (#357), taken from wherever `ldd` resolved it for
  * this build and found again through the binary's `$ORIGIN` runpath, and the vendored fonts. `portable.marker`,
  * written beside them, is what makes `ResourceResolver` read the fonts from there (#361). A shipped library is
  * matched by its name up to `.so`, because the soname version is the host's: the floor names Arch's `libfmt.so.12`
- * and ubuntu-24.04 links `libfmt.so.10`. One that `ldd` did not resolve at all fails the plan by name.
+ * and ubuntu-24.04 links `libfmt.so.9`. One that `ldd` did not resolve at all fails the plan by name.
  */
 const planCoreBinary = ({
   binaryPath,

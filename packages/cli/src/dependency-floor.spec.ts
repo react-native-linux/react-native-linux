@@ -106,8 +106,8 @@ describe("computeDependencyFloor", () => {
     expect(computeDependencyFloor(output).dependencies).toHaveLength(resolvedDependencyCount);
   });
 
-  it("skips the family-constrained libraries, whose package the table already names", () => {
-    const output = `${neededSection}\n (NEEDED)             Shared library: [libatomic.so.1]\n`;
+  it("ships a library whatever soname version the host linked", () => {
+    const output = `${neededSection}\n (NEEDED)             Shared library: [libfmt.so.9]\n`;
 
     expect(computeDependencyFloor(output).dependencies).toHaveLength(resolvedDependencyCount);
   });

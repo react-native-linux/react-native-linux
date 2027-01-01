@@ -2,19 +2,24 @@
   "arch": [
     "vulkan-icd-loader",
     "systemd-libs",
-    "freetype2",
+    "curl",
+    "sqlite",
+    "openssl",
+    "icu",
+    "gcc-libs",
     "fontconfig",
+    "freetype2",
     "wayland",
-    "glibc>=2.44",
     "libxkbcommon",
     "libwebp",
-    "gcc-libs"
+    "glibc>=2.39"
   ],
   "binary": "rnl_window",
-  "debian": "libvulkan1, libsystemd0, libfreetype6, libfontconfig1, libwayland-client0, libc6 (>= 2.44), libxkbcommon0, libwebp7, libstdc++6 (>= 13.2), libgcc-s1",
+  "debian": "libvulkan1, libsystemd0, libcurl4t64, libsqlite3-0, libssl3t64, libicu74, libatomic1, libfontconfig1, libfreetype6, libwayland-client0, libxkbcommon0, libwebp7, libstdc++6 (>= 13.2), libc6 (>= 2.39), libgcc-s1",
+  "distribution": "ubuntu 24.04",
   "symbolFloor": {
     "cxxabi": "1.3.13",
-    "glibc": "2.44",
+    "glibc": "2.39",
     "glibcxx": "3.4.32"
   }
 }
