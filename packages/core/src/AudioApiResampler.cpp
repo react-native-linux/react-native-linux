@@ -39,7 +39,6 @@ AudioApiResampler::AudioApiResampler(DecoderPtr source, int sampleRate)
     totalPcmFrames_ = scaleRounded(source_->getTotalPcmFrameCount(), sourceRate_, rate);
     block_.resize(std::size_t{kBlockFrames} * static_cast<std::size_t>(outputChannels_));
     input_ = std::make_unique<audioapi::AudioBuffer>(kBlockFrames, outputChannels_, static_cast<float>(sourceRate_));
-    edgeFrame_.reserve(static_cast<std::size_t>(outputChannels_));
 }
 
 DecoderResult AudioApiResampler::restartAt(std::uint64_t frame) {
