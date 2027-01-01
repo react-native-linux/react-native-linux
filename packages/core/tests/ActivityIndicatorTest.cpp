@@ -237,7 +237,7 @@ TEST(ActivityIndicatorSceneTest, ATranslucentAncestorFadesTheArcsAsALayerRatherT
 
     EXPECT_EQ(kActivityIndicatorDefaultColorArgb >> 24U, 0xFFU);
     EXPECT_EQ(indicatorOf(scene.snapshot(), 3).colorArgb >> 24U, 0xFFU);
-    EXPECT_EQ(scene.snapshot().front().opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(scene.snapshot().front()), std::vector<float>{0.5F});
 }
 
 } // namespace

@@ -202,7 +202,13 @@ protected:
     std::vector<float> boxLayers() const {
         for (const auto& primitive : mountingManager_.snapshotScene()) {
             if (primitive.tag == kBoxTag) {
-                return primitive.opensLayers;
+                std::vector<float> opacities;
+
+                for (const react_native_linux::SceneOpacityLayer& layer : primitive.opensLayers) {
+                    opacities.push_back(layer.opacity);
+                }
+
+                return opacities;
             }
         }
 

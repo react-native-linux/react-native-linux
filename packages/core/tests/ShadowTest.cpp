@@ -150,7 +150,7 @@ TEST(ShadowResolutionTest, ATranslucentNodePaintsItsShadowInsideItsOpacityLayer)
 
     ASSERT_EQ(snapshot.size(), 1U);
     EXPECT_EQ(snapshot[0].shadows[0].colorArgb, 0xFFCC3333U);
-    EXPECT_EQ(snapshot[0].opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot[0]), std::vector<float>{0.5F});
 }
 
 Rect boundsOf(const SceneDamage& damage) {

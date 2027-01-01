@@ -835,9 +835,10 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
     for (const ScenePrimitive& primitive : scene) {
         // #105: a translucent subtree is one layer, composited once at its alpha, as React Native does.
         for (size_t layer = 0; layer < primitive.opensLayers.size(); ++layer) {
-            const float opacity = primitive.opensLayers[layer];
+            const auto& [opacity, bounds] = primitive.opensLayers[layer];
             if (layer >= primitive.backdropLayers) {
-                canvas.saveLayerAlphaf(nullptr, opacity);
+                const SkRect layerBounds = toSkRect(bounds);
+                canvas.saveLayerAlphaf(&layerBounds, opacity);
                 continue;
             }
             SkPaint crossfade;
