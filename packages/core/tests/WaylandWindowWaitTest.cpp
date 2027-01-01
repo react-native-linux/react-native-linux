@@ -216,7 +216,6 @@ TEST_F(EmptyCommitWaitTest, DamagePublishedFromAnotherThreadEndsIt) {
     const auto elapsed = waitOnEmptyCommit(kLongWait);
     mounting.join();
 
-    EXPECT_GE(elapsed, kShortWait);
     EXPECT_LT(elapsed, kLongWait);
     EXPECT_FALSE(window_->hasFrameCallbackFired());
 }

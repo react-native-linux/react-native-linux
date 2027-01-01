@@ -439,6 +439,12 @@ bool ReactHost::isReloadRequested() const {
     return turboModuleRegistry_->isReloadRequested();
 }
 
+void ReactHost::runUIJobs() {
+    react_native_assert(std::this_thread::get_id() == owningThread_);
+
+    turboModuleRegistry_->worklets().runUIJobs();
+}
+
 void ReactHost::dispatchAnimationFrames(std::chrono::steady_clock::time_point now) {
     react_native_assert(std::this_thread::get_id() == owningThread_);
 

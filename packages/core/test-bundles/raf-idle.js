@@ -20,7 +20,7 @@
 // assertion rather than a screenshot.
 //
 // The scenario also moves the pointer meanwhile: neither a loop that changes nothing (#1005) nor input may run it
-// ahead of the display, so the ninety ticks up to tick 120 take at least 1200ms of a 60 Hz output.
+// ahead of the display, so the ninety ticks up to tick 120 take at least 1400ms of a 60 Hz output.
 //
 // Tick 120 changes the color. The frame that shows it ends the span without a presented frame that `minIdleGapMs`
 // measures, so an idle tick that presents fails the scenario.
@@ -48,7 +48,7 @@ fabric.completeRoot(surfaceId, rootChildren);
 
 const TICK_REPORT_INTERVAL = 30;
 const RECOLOR_TICK = 120;
-const SHORTEST_NINETY_TICKS_MS = 1200;
+const SHORTEST_NINETY_TICKS_MS = 1400;
 
 let tickCount = 0;
 let firstReportTimestamp = 0;

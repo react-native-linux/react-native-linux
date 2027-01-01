@@ -673,9 +673,10 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   **An empty commit's wait ends early (#1005).** No frame is on its way after a commit without a buffer, so damage and
   input end its wait, and what is ready is painted within the same refresh. Every other `FrameWake` signal still waits
   for the callback, or a `requestAnimationFrame` loop that changes nothing would run ahead of the display. For the same
-  reason such an early turn dispatches no animation frame, and `--frames` does not count it. Painting arms the
-  painted frame's own callback, so at most one painted frame is in flight. `EmptyCommitWaitTest` proves the wait
-  against a fake compositor and `raf-idle` proves the rate.
+  reason such an early turn dispatches no `requestAnimationFrame` callbacks. It does run the queued `runOnUI` jobs and
+  the animations, which belong to what it paints, and `--frames` does not count it. Painting arms the painted frame's
+  own callback, so at most one painted frame is in flight. `EmptyCommitWaitTest` proves the wait against a fake
+  compositor, `raf-idle` proves the rate and `early-paint` the latency.
 - `onFallbackTimeout(now, hasPendingWork)`. An idle occluded window with a static picture must not spin the GPU on
   every fallback wakeup; a window with something still moving must not stall just because nothing sent it a
   callback.

@@ -366,41 +366,26 @@ pkg_check_modules(RNL_WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
 pkg_get_variable(RNL_WAYLAND_SCANNER wayland-scanner wayland_scanner)
 pkg_get_variable(RNL_WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
 set(RNL_TEXT_INPUT_XML ${RNL_WAYLAND_PROTOCOLS_DIR}/unstable/text-input/text-input-unstable-v3.xml)
-rnl_add_text_input_protocol()
+rnl_add_wayland_protocol(rnl_text_input ${RNL_TEXT_INPUT_XML})
 target_sources(rnl_core_tests PRIVATE WaylandSeatTest.cpp ../src/WaylandSeat.cpp ../src/TextInputClient.cpp)
 target_link_libraries(rnl_core_tests PRIVATE rnl_text_input PkgConfig::RNL_WAYLAND_SERVER)
 target_sources(rnl_core_tests PRIVATE KeymapLayoutTest.cpp)
 target_link_libraries(rnl_core_tests PRIVATE PkgConfig::RNL_TEST_XKBCOMMON)
 
 # #1005: the real window's wait, against a fake compositor on a socket pair.
-set(RNL_WINDOW_PROTOCOL_DIR ${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols)
-file(MAKE_DIRECTORY ${RNL_WINDOW_PROTOCOL_DIR})
-add_library(rnl_window_protocols STATIC)
-
 foreach(xml
+        unstable/xdg-decoration/xdg-decoration-unstable-v1
         stable/xdg-shell/xdg-shell
         stable/presentation-time/presentation-time
         stable/viewporter/viewporter
         staging/fractional-scale/fractional-scale-v1
-        staging/xdg-activation/xdg-activation-v1
-        unstable/xdg-decoration/xdg-decoration-unstable-v1)
+        staging/xdg-activation/xdg-activation-v1)
     get_filename_component(name ${xml} NAME)
-    set(protocol ${RNL_WINDOW_PROTOCOL_DIR}/${name})
-    set(source ${RNL_WAYLAND_PROTOCOLS_DIR}/${xml}.xml)
-    add_custom_command(
-        OUTPUT ${protocol}-client-protocol.h ${protocol}-server-protocol.h ${protocol}-protocol.c
-        COMMAND ${RNL_WAYLAND_SCANNER} client-header ${source} ${protocol}-client-protocol.h
-        COMMAND ${RNL_WAYLAND_SCANNER} server-header ${source} ${protocol}-server-protocol.h
-        COMMAND ${RNL_WAYLAND_SCANNER} private-code ${source} ${protocol}-protocol.c
-        DEPENDS ${source}
-        VERBATIM)
-    target_sources(rnl_window_protocols
-        PRIVATE ${protocol}-protocol.c ${protocol}-client-protocol.h ${protocol}-server-protocol.h)
+    rnl_add_wayland_protocol(rnl_test_${name} ${RNL_WAYLAND_PROTOCOLS_DIR}/${xml}.xml)
+    target_link_libraries(rnl_core_tests PRIVATE rnl_test_${name})
 endforeach()
 
-target_include_directories(rnl_window_protocols PUBLIC ${RNL_WINDOW_PROTOCOL_DIR})
-target_link_libraries(rnl_window_protocols PUBLIC PkgConfig::RNL_WAYLAND_CLIENT)
-target_link_libraries(rnl_core_tests PRIVATE rnl_window_protocols)
+target_link_libraries(rnl_test_xdg-decoration-unstable-v1 PUBLIC rnl_test_xdg-shell)
 target_sources(rnl_core_tests PRIVATE WaylandWindowWaitTest.cpp ../src/WaylandWindow.cpp ../src/WaylandClipboard.cpp)
 
 # #23: the SQLite store behind AsyncStorage, against files in the test's temporary directory; #72's I18nManager

@@ -12,6 +12,7 @@ import { findIdleGapFailures, findIdleWaitFailures } from "./idle-gap.ts";
 
 import { PNG } from "pngjs";
 import type { Scenario } from "./scenario.ts";
+import { findFrameRecordFailures } from "./frame-records.ts";
 import { findOccludedFallbackFailures } from "./occluded-fallback.ts";
 import { gradeAutomation } from "./automation.ts";
 import path from "node:path";
@@ -90,6 +91,7 @@ const gradeFrameTiming = (scenario: Scenario, frameLogPath: string): Grade => {
   return {
     failures: [
       ...findFrameBudgetFailures({ budget: scenario.frameBudget, frameLogPath, journalSummary, summary }),
+      ...findFrameRecordFailures(frameLogText, scenario.frameBudget),
       ...inputTraceFailures,
     ],
     notes,

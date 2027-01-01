@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { findFrameBudgetFailures, parseFrameLogSummary } from "./frame-log.ts";
+import { findFrameRecordFailures } from "./frame-records.ts";
 import { parseScenario } from "./scenario.ts";
 
 /**
- * `frameBudget.maxHangs` (#345), `frameBudget.p50Ms` (#20) and the optional `p95Ms`/`minFrames` (#703), split from `scenario.spec.ts` and `frame-log.spec.ts`
+ * `frameBudget.maxHangs` (#345), `frameBudget.p50Ms` (#20), the optional `p95Ms`/`minFrames` (#703) and the per-frame
+ * budgets of #1005, split from `scenario.spec.ts` and `frame-log.spec.ts`
  * rather than added to them: those files already sit at the repository's line-count ceiling. See *Frame journal* and
  * *At 120 Hz* in docs/cpp-toolchain.md.
  */
@@ -109,5 +111,45 @@ describe("frameBudget without p95Ms or minFrames", () => {
         summary,
       }),
     ).toEqual([]);
+  });
+});
+
+describe("frameBudget per-frame lines", () => {
+  const budget = { maxHangs: null, maxJournalledFrames: null };
+  const frameLogText = [
+    '{"seq":0,"presentedNs":1000,"refreshNs":0,"flags":0}',
+    '{"seq":0,"presentedNs":2000,"refreshNs":0,"flags":0,"frameNs":16600000}',
+    '{"journal":true,"dirtyToPresentNs":9000000,"inputEvents":2,"inputToPresentNs":30000000}',
+    '{"journal":true,"dirtyToPresentNs":9000000}',
+    '{"journal":true,"dirtyToPresentNs":9000000,"inputEvents":1,"inputToPresentNs":9000000}',
+    '{"journal":true,"dirtyToPresentNs":9000000,"inputEvents":1,"inputToPresentNs":12000000}',
+    "",
+  ].join("\n");
+
+  it("parses both budgets", () => {
+    const frameBudget = { minFrameTimes: 1, p50InputToPresentMs: BUDGET_P50_MS };
+
+    expect(parseScenario({ ...validScenario, frameBudget }, "fixture.json").frameBudget).toEqual({
+      ...budget,
+      ...frameBudget,
+    });
+  });
+
+  it("passes a run inside both and one that asks for neither", () => {
+    expect(findFrameRecordFailures(frameLogText, { ...budget, minFrameTimes: 1, p50InputToPresentMs: 12 })).toEqual([]);
+    expect(findFrameRecordFailures("", budget)).toEqual([]);
+  });
+
+  it("reports a slow median and too few frame times", () => {
+    expect(findFrameRecordFailures(frameLogText, { ...budget, minFrameTimes: 2, p50InputToPresentMs: 11 })).toEqual([
+      "p50 input to present is 12.00 ms, the budget is 11 ms",
+      "only 1 frames have a frame time, the budget needs at least 2",
+    ]);
+  });
+
+  it("fails a run in which no frame answered input", () => {
+    expect(findFrameRecordFailures("", { ...budget, p50InputToPresentMs: 12 })).toEqual([
+      "p50 input to present is Infinity ms, the budget is 12 ms",
+    ]);
   });
 });

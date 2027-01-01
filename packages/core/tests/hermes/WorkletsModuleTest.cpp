@@ -1,5 +1,6 @@
 #include "WorkletsModule.h"
 
+#include "LinuxUIScheduler.h"
 #include "ReactHost.h"
 
 #include <atomic>
@@ -9,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
+#include <thread>
 #include <worklets/WorkletRuntime/WorkletRuntime.h>
 
 namespace react_native_linux {
@@ -218,6 +220,23 @@ TEST(WorkletsModuleTest, UIRuntimeAnimationFramesFireOnTheNextTickWithItsTimesta
     reactHost.dispatchAnimationFrames(kSecondTick);
     EXPECT_EQ(evaluateOnWorkletRuntime(*uiRuntime, "globalThis.frames"), "[1000,1016]");
     EXPECT_FALSE(reactHost.worklets().hasPendingWork());
+}
+
+/** #1005: a turn early in the refresh runs the queued `runOnUI` jobs with what it paints, and no animation frame. */
+TEST(WorkletsModuleTest, UIJobsRunWithoutAnAnimationFrame) {
+    ReactHost reactHost;
+
+    startWorklets(reactHost);
+    const auto uiRuntime = reactHost.worklets().uiWorkletRuntime();
+    ASSERT_NE(uiRuntime, nullptr);
+    evaluateOnWorkletRuntime(*uiRuntime, kRequestTwoFrames);
+    int runs = 0;
+    std::thread([&reactHost, &runs] { reactHost.worklets().uiScheduler()->scheduleOnUI([&runs] { ++runs; }); }).join();
+
+    reactHost.runUIJobs();
+
+    EXPECT_EQ(runs, 1);
+    EXPECT_EQ(evaluateOnWorkletRuntime(*uiRuntime, "globalThis.frames"), "[]");
 }
 
 /** #136, run under ASan and TSan: an instance torn down with a worklet frame still pending leaves nothing behind. */

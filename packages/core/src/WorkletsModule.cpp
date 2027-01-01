@@ -77,8 +77,10 @@ void LinuxWorkletsModule::start() {
     }
 }
 
+void LinuxWorkletsModule::runUIJobs() { uiScheduler_->triggerUI(); }
+
 void LinuxWorkletsModule::tick(std::chrono::steady_clock::time_point now) {
-    uiScheduler_->triggerUI();
+    runUIJobs();
     animationFrames_.dispatchFrame(std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
 }
 

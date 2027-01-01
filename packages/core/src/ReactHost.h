@@ -199,6 +199,8 @@ public:
      * The same frame ticks worklets (#136) here, on the frame thread itself, because that is worklets' UI thread.
      */
     void dispatchAnimationFrames(std::chrono::steady_clock::time_point now);
+    /** The part of that frame's work a turn early in the refresh runs too (#1005): the queued `runOnUI` jobs. */
+    void runUIJobs();
 
     /**
      * Whether a `requestAnimationFrame` callback or worklets' frame work is outstanding, for the frame clock's

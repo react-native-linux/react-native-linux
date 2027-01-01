@@ -127,8 +127,11 @@ public:
      */
     void deliverToplevelState(const ToplevelState& state);
 
-    /** Delegates to `FabricHost::tickAnimations` once per drawn frame. */
-    void tickAnimations(std::chrono::steady_clock::time_point now);
+    /**
+     * Runs the frame's UI work and `FabricHost::tickAnimations` before each paint. An early turn (#1005) leaves the
+     * `requestAnimationFrame` callbacks to the refresh; the animations are driven by elapsed time and run in it too.
+     */
+    void tickAnimations(std::chrono::steady_clock::time_point now, bool isEarlyTurn);
 
     /**
      * Feeds one `WaylandWindow::waitForRedraw` outcome to the frame clock and returns its draw decision. `source`

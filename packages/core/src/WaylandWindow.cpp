@@ -370,8 +370,9 @@ void WaylandWindow::requestPresentationFeedback() {
 
 void WaylandWindow::commitWithoutBuffer() {
     // The last frame is still on its way, and its own callback is armed. A commit now would discard its feedback.
+    // An outstanding empty commit is marked by its callback, or by the loop when the callback does not come in time.
     if (frameCallback_ != nullptr) {
-        hasSkippedFrame_ = true;
+        hasSkippedFrame_ = hasSkippedFrame_ || !isCallbackOfEmptyCommit_;
 
         return;
     }

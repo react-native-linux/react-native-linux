@@ -1482,7 +1482,7 @@ int main(int argc, char** argv) {
             uint32_t injectedFaultCount = 0;
             uint64_t idleWaits = 0;
             bool hasSleptOut = false;
-            std::chrono::steady_clock::time_point lastAnimationTick{};
+            std::chrono::steady_clock::time_point pacedDeadline{};
 
             if (parsedArguments.frameLogPath.has_value()) {
                 frameLog.emplace(parsedArguments.frameLogPath.value());
@@ -1561,9 +1561,13 @@ int main(int argc, char** argv) {
                     serveAutomation(automation, renderer, session.has_value() ? &session.value() : nullptr);
                 }
 
+                // An empty commit's wait ended early (#1005): what the paced turn waits for has not come yet.
+                const bool isEarlyTurn =
+                    window.isAwaitingEmptyCommit() && std::chrono::steady_clock::now() < pacedDeadline;
+
                 // Never while an automation capture is armed: the two would name the same pending path and one
                 // picture would be written to the other's file.
-                const bool isCaptureFrame = !automation.pendingScreenshotPath.has_value() &&
+                const bool isCaptureFrame = !isEarlyTurn && !automation.pendingScreenshotPath.has_value() &&
                                             isCaptureFrameReached(parsedArguments, elapsedFrames);
 
                 if (isCaptureFrame) {
@@ -1626,7 +1630,6 @@ int main(int argc, char** argv) {
                 }
 
                 bool presented = false;
-                bool isEarlyTurn = false;
                 bool skipped = false;
                 bool isCanvasBusy = false;
 
@@ -1695,13 +1698,6 @@ int main(int argc, char** argv) {
                                                        : react_native_linux::FrameClock::Source::Timer;
                     const std::chrono::steady_clock::time_point frameTime = std::chrono::steady_clock::now();
                     const react_native_linux::FrameClock::Tick tick = session->recordFrameTick(frameSource, frameTime);
-                    // A turn that an empty commit's wait let through early leaves the animation frame to its callback,
-                    // or requestAnimationFrame would run ahead of the display. The clock stands in for a callback the
-                    // compositor withholds.
-                    isEarlyTurn = window.isAwaitingEmptyCommit() &&
-                                  frameTime - lastAnimationTick <
-                                      react_native_linux::FrameClock::pacingPeriod(true, window.refreshInterval());
-
 #ifndef NDEBUG
                     if (hasSleptOut && tick.shouldDraw && !isWakeSignalled &&
                         !react_native_linux::FrameWake::shared().isSignalled()) {
@@ -1721,17 +1717,18 @@ int main(int argc, char** argv) {
                     skipped = !tick.shouldDraw && !renderer.hasPendingCapture() &&
                               !window.hasContentUpdateDiscarded() && !hasResized && !chrome.isRepaintNeeded;
 
-                    if (skipped) {
+                    // An early turn says nothing about the display's pace. A paced one that finds the empty callback
+                    // still outstanding has waited out refreshes with nothing shown, as a skipped one has.
+                    if (!isEarlyTurn && (skipped || window.isAwaitingEmptyCommit())) {
                         window.skipFrame();
-                    } else {
+                    }
+
+                    if (!skipped) {
                         // The animation backend is driven by the same instant the frame clock measured, and before
                         // the scene is taken, so a mutation this frame produces is in the snapshot it paints. A
                         // running animation is also pending work, so a fallback timeout keeps drawing it when the
                         // compositor withholds callbacks. See *Animation choreographer* in docs/cpp-toolchain.md.
-                        if (!isEarlyTurn) {
-                            session->tickAnimations(frameTime);
-                            lastAnimationTick = frameTime;
-                        }
+                        session->tickAnimations(frameTime, isEarlyTurn);
 
                         // The scene and the damage that describes it have to come out of the mounting manager
                         // together, under one lock: a transaction landing between them would leave damage this scene
@@ -1842,10 +1839,12 @@ int main(int argc, char** argv) {
 
                         // A commit without a buffer has no frame on its way (#1005), so input and what is ready to
                         // paint need not wait for its callback. Any other wake still does.
-                        std::vector<int> emptyCommitWakes;
+                        const int frameWake = react_native_linux::FrameWake::shared().descriptor();
+                        const bool isAwaitingEmptyCommit = session.has_value() && window.isAwaitingEmptyCommit();
 
-                        if (session.has_value() && window.isAwaitingEmptyCommit()) {
-                            emptyCommitWakes.push_back(react_native_linux::FrameWake::shared().descriptor());
+                        // An early turn that painted nothing waits out what is left of the paced turn's wait.
+                        if (!isEarlyTurn || !isAwaitingEmptyCommit) {
+                            pacedDeadline = fallbackNow + fallbackInterval;
                         }
 
                         const auto isReadyToPaint = [&session] {
@@ -1854,8 +1853,8 @@ int main(int argc, char** argv) {
                             return session->hasPendingDamage();
                         };
 
-                        if (!window.waitForRedraw(fallbackInterval, std::move(injection), emptyCommitWakes,
-                                                  isReadyToPaint)) {
+                        if (!window.waitForRedraw(pacedDeadline - fallbackNow, std::move(injection),
+                                                  {&frameWake, isAwaitingEmptyCommit ? 1U : 0U}, isReadyToPaint)) {
                             break;
                         }
 
