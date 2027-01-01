@@ -3,6 +3,7 @@ import type { ComponentRef, RefObject } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme } from "react-native";
 import { alertKeyboard, removeAlertRequest, responseValue, visualButtonOrder } from "./alertRequests.ts";
 import { useRef, useState } from "react";
+import { dispatchCommand } from "react-native/Libraries/ReactNative/RendererProxy";
 
 const palettes = {
   dark: {
@@ -105,8 +106,8 @@ const escape = (card: Card): void => {
 const focusInitial = (card: Card): void => {
   if (card.keyboard.initialFocus.kind === "field") {
     card.fieldTarget.current?.focus();
-  } else {
-    card.viewTarget.current?.focus();
+  } else if (card.viewTarget.current !== null) {
+    dispatchCommand(card.viewTarget.current, "focus", { focusVisible: true });
   }
 };
 

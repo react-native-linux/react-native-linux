@@ -6205,7 +6205,8 @@ a node Tab or `focus()` reaches inside a `<ScrollView>` is revealed rather than 
   `FocusModel::focusTagWithVisibility`. One that does not follows the browsers' `:focus-visible` rule (#1066):
   the ring is drawn when the focused node shows one or the last input was a key, and not after a click or a touch
   or before any input; a `<TextInput>` always draws it. A lone Shift, Ctrl, Alt or Super press is not a key here, so
-  switching windows from the keyboard draws none. react-native-windows reads the previous focus state the same way.
+  switching windows from the keyboard draws none. react-native-windows reads the previous focus state the same way. The
+  platform's own `Alert` names `focusVisible`, because Enter presses the button it focuses.
   `preventScroll: true` is the one thing that suppresses the scroll-into-view below; `blur()` and `isFocused()`
   remain deferred.
 - **Scroll-into-view.** Every focus change that lands on a node inside a `<ScrollView>` reveals it, unless the
