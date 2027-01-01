@@ -26,7 +26,7 @@ namespace react_native_linux {
  * wall-clock time since the last tick that actually drew, so an animation driven only by the fallback advances at the
  * right rate instead of stalling or jumping when it resumes. The first callback to arrive after one or more
  * fallback-driven ticks is flagged `resumed`, exactly once, so a caller that cares can tell a real resume from an
- * ordinary vsync-paced callback.
+ * ordinary vsync-paced callback. A turn that an empty commit's wait let through early (#1005) is a fallback tick.
  */
 class FrameClock final {
 public:

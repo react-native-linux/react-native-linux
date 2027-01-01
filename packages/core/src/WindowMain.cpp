@@ -1482,6 +1482,7 @@ int main(int argc, char** argv) {
             uint32_t injectedFaultCount = 0;
             uint64_t idleWaits = 0;
             bool hasSleptOut = false;
+            std::chrono::steady_clock::time_point lastAnimationTick{};
 
             if (parsedArguments.frameLogPath.has_value()) {
                 frameLog.emplace(parsedArguments.frameLogPath.value());
@@ -1625,6 +1626,7 @@ int main(int argc, char** argv) {
                 }
 
                 bool presented = false;
+                bool isEarlyTurn = false;
                 bool skipped = false;
                 bool isCanvasBusy = false;
 
@@ -1693,6 +1695,12 @@ int main(int argc, char** argv) {
                                                        : react_native_linux::FrameClock::Source::Timer;
                     const std::chrono::steady_clock::time_point frameTime = std::chrono::steady_clock::now();
                     const react_native_linux::FrameClock::Tick tick = session->recordFrameTick(frameSource, frameTime);
+                    // A turn that an empty commit's wait let through early leaves the animation frame to its callback,
+                    // or requestAnimationFrame would run ahead of the display. The clock stands in for a callback the
+                    // compositor withholds.
+                    isEarlyTurn = window.isAwaitingEmptyCommit() &&
+                                  frameTime - lastAnimationTick <
+                                      react_native_linux::FrameClock::pacingPeriod(true, window.refreshInterval());
 
 #ifndef NDEBUG
                     if (hasSleptOut && tick.shouldDraw && !isWakeSignalled &&
@@ -1720,7 +1728,10 @@ int main(int argc, char** argv) {
                         // the scene is taken, so a mutation this frame produces is in the snapshot it paints. A
                         // running animation is also pending work, so a fallback timeout keeps drawing it when the
                         // compositor withholds callbacks. See *Animation choreographer* in docs/cpp-toolchain.md.
-                        session->tickAnimations(frameTime);
+                        if (!isEarlyTurn) {
+                            session->tickAnimations(frameTime);
+                            lastAnimationTick = frameTime;
+                        }
 
                         // The scene and the damage that describes it have to come out of the mounting manager
                         // together, under one lock: a transaction landing between them would leave damage this scene
@@ -1780,7 +1791,8 @@ int main(int argc, char** argv) {
                 announceFirstPresentedFrameOnce(window, presented, firstPresentedFrameAnnounced, ladderPath,
                                                 broughtUp.record);
 
-                if (presented || skipped) {
+                // `--frames` counts the display's frames, and an early turn is no frame of its own.
+                if ((presented || skipped) && !isEarlyTurn) {
                     ++elapsedFrames;
                 }
 
@@ -1828,7 +1840,22 @@ int main(int argc, char** argv) {
                     if (!isIdle) {
                         hasSleptOut = false;
 
-                        if (!window.waitForRedraw(fallbackInterval, std::move(injection))) {
+                        // A commit without a buffer has no frame on its way (#1005), so input and what is ready to
+                        // paint need not wait for its callback. Any other wake still does.
+                        std::vector<int> emptyCommitWakes;
+
+                        if (session.has_value() && window.isAwaitingEmptyCommit()) {
+                            emptyCommitWakes.push_back(react_native_linux::FrameWake::shared().descriptor());
+                        }
+
+                        const auto isReadyToPaint = [&session] {
+                            react_native_linux::FrameWake::shared().drain();
+
+                            return session->hasPendingDamage();
+                        };
+
+                        if (!window.waitForRedraw(fallbackInterval, std::move(injection), emptyCommitWakes,
+                                                  isReadyToPaint)) {
                             break;
                         }
 

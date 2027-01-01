@@ -350,6 +350,7 @@ void WaylandWindow::requestFrameCallback() {
     destroyFrameCallback();
 
     frameCallbackFired_ = false;
+    isCallbackOfEmptyCommit_ = false;
     frameCallback_ = wl_surface_frame(surface_);
     wl_callback_add_listener(frameCallback_, &kFrameCallbackListener, this);
 }
@@ -368,15 +369,20 @@ void WaylandWindow::requestPresentationFeedback() {
 }
 
 void WaylandWindow::commitWithoutBuffer() {
-    hasSkippedFrame_ = true;
-
     // The last frame is still on its way, and its own callback is armed. A commit now would discard its feedback.
     if (frameCallback_ != nullptr) {
+        hasSkippedFrame_ = true;
+
         return;
     }
 
     requestFrameCallback();
+    isCallbackOfEmptyCommit_ = true;
     wl_surface_commit(surface_);
+}
+
+bool WaylandWindow::isAwaitingEmptyCommit() const noexcept {
+    return frameCallback_ != nullptr && isCallbackOfEmptyCommit_;
 }
 
 bool WaylandWindow::isPresentationSupported() const noexcept { return presentation_ != nullptr; }
@@ -405,7 +411,7 @@ std::optional<std::chrono::nanoseconds> WaylandWindow::refreshInterval() const {
 bool WaylandWindow::hasPresentedFirstFrame() const noexcept { return presentedFirstFrame_; }
 
 bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std::optional<WaitInjection> injection,
-                                  std::span<const int> wakeDescriptors) {
+                                  std::span<const int> wakeDescriptors, const std::function<bool()>& isWakeWanted) {
     const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + fallbackTimeout;
 
     if (clipboard_ != nullptr) {
@@ -413,10 +419,10 @@ bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std:
     }
 
     const ToplevelState stateAtEntry = toplevelState_;
-    const bool isIdle = !wakeDescriptors.empty();
+    const bool isWakeable = !wakeDescriptors.empty();
     bool isWoken = false;
 
-    while (!closed_ && !isWoken && !frameCallbackFired_ && !hasInputEndingIdleWait(isIdle) &&
+    while (!closed_ && !isWoken && !frameCallbackFired_ && !hasInputEndingWait(isWakeable) &&
            toplevelState_ == stateAtEntry) {
         const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
 
@@ -432,7 +438,7 @@ bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std:
         const bool hasArrived = dispatchWithTimeout(
             (injection.has_value() ? std::min(deadline, injection->due) : deadline) - now, wakeDescriptors);
 
-        isWoken = isIdle && hasArrived;
+        isWoken = isWakeable && hasArrived && (!isWakeWanted || isWakeWanted());
     }
 
     return !closed_;
@@ -440,8 +446,8 @@ bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std:
 
 bool WaylandWindow::isKeyHeld() const noexcept { return seat_ != nullptr && seat_->isKeyHeld(); }
 
-bool WaylandWindow::hasInputEndingIdleWait(bool isIdle) const noexcept {
-    return (isIdle || frameCallback_ == nullptr) && seat_ != nullptr && seat_->hasPendingEvents();
+bool WaylandWindow::hasInputEndingWait(bool isWakeable) const noexcept {
+    return (isWakeable || frameCallback_ == nullptr) && seat_ != nullptr && seat_->hasPendingEvents();
 }
 
 bool WaylandWindow::reportPendingDisplayError() {
@@ -786,6 +792,9 @@ void WaylandWindow::handleFrameDone(void* data, wl_callback* callback, uint32_t 
     wl_callback_destroy(callback);
     window->frameCallback_ = nullptr;
     window->frameCallbackFired_ = true;
+    // An empty commit's callback means a refresh went by with nothing painted. A frame that replaces the empty commit
+    // before this is that refresh's own, so its interval is a frame time (#1005).
+    window->hasSkippedFrame_ = window->hasSkippedFrame_ || window->isCallbackOfEmptyCommit_;
 
     // The readiness signal of #373 degrades to this callback only when the compositor advertises no
     // wp_presentation: with it bound, handleFeedbackPresented is the more precise signal, because a frame

@@ -107,6 +107,8 @@ public:
 
     /** `FabricHost::needsEveryFrame` and `FabricHost::millisecondsUntilCaretBlink`: what bounds that sleep. */
     bool needsEveryFrame() const;
+    /** Whether a mount, or anything else, has damaged the scene since the last frame was taken. */
+    bool hasPendingDamage() const;
     std::optional<double> millisecondsUntilCaretBlink() const;
 
     /** The desktop portal's connection, for the same sleep to wait on; -1 when there is none. */

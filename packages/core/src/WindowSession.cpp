@@ -188,6 +188,8 @@ void WindowSession::recordIdleWait(std::chrono::nanoseconds framePeriod) {
 
 bool WindowSession::needsEveryFrame() const { return fabricHost_->needsEveryFrame(); }
 
+bool WindowSession::hasPendingDamage() const { return fabricHost_->hasPendingDamage(); }
+
 std::optional<double> WindowSession::millisecondsUntilCaretBlink() const {
     return fabricHost_->millisecondsUntilCaretBlink();
 }
