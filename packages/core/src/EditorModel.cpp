@@ -301,6 +301,8 @@ bool EditorModel::deleteForward() {
 bool EditorModel::moveCaret(CaretMotion motion, bool isExtending) {
     const bool isHorizontalStep = motion == CaretMotion::Left || motion == CaretMotion::Right;
 
+    verticalMotion_.reset();
+
     // An arrow key with a selection collapses it to the edge it points at instead of stepping from the caret,
     // which is what every desktop toolkit does and what makes a misaimed Shift+Left recoverable.
     if (!isExtending && isHorizontalStep && hasSelection()) {
@@ -328,6 +330,30 @@ bool EditorModel::moveCaret(CaretMotion motion, bool isExtending) {
     collapseCaretTo(target);
 
     return true;
+}
+
+bool EditorModel::moveCaretToLine(size_t byteOffset, float column, bool isExtending) {
+    // An input method that is composing owns the arrows.
+    if (isComposing_) {
+        return false;
+    }
+
+    const size_t target = clampToGrapheme(byteOffset);
+    const bool hasMoved = setSelectionRange(isExtending ? selection_.anchorByte : target, target);
+
+    verticalMotion_ = VerticalMotion{.column = column, .selection = selection_, .eventCount = mostRecentEventCount_};
+
+    return hasMoved;
+}
+
+std::optional<float> EditorModel::goalColumn() const {
+    if (!verticalMotion_.has_value() || verticalMotion_->eventCount != mostRecentEventCount_ ||
+        verticalMotion_->selection.anchorByte != selection_.anchorByte ||
+        verticalMotion_->selection.caretByte != selection_.caretByte) {
+        return std::nullopt;
+    }
+
+    return verticalMotion_->column;
 }
 
 bool EditorModel::setSelectionRange(size_t anchorByte, size_t caretByte) {

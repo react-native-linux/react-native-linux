@@ -60,7 +60,7 @@ const writeDraft = async (session: Session): Promise<void> => {
   const empty = await checkDraft(session, "composer-empty", PLACEHOLDER);
   session.input.send([...click(empty), "type alpha", ...LINE_BREAK, "type gamma"]);
   await checkDraft(session, "composer-lines", "alpha\ngamma");
-  session.input.send([...press("Home"), ...press("Left"), ...LINE_BREAK, "type beta"]);
+  session.input.send([...press("Up"), ...press("End"), ...LINE_BREAK, "type beta"]);
   await checkDraft(session, "composer-middle", DRAFT);
   session.input.send([...chord("Control_L", "a"), ...chord("Control_L", "c"), ...press("Right"), "sleep 300"]);
   session.input.send(chord("Control_L", "v"));

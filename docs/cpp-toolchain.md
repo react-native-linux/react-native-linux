@@ -7351,9 +7351,9 @@ what is left in them needs a `UIManager` and a committed tree, and `--type` is t
   clipboard through `RNCClipboard` (`getString`, `setString`, `hasString`; #23). Middle-click paste of the
   primary selection is still #60's.
 - **Undo and redo.** No stack, and Ctrl+Z is deliberately left unconsumed so the absence is visible.
-- **Vertical caret motion.** Up and Down do not move by line: that needs line geometry rather than the grapheme
-  and word boundaries the editing model has. A multiline field scrolls to keep the caret visible now, so what is
-  missing is the motion, not the window.
+- **Visual lines for Home and End.** They go to the ends of the line between line breaks, not of the wrapped row
+  (#1092). Up and Down do move by row: `moveByLine` asks the laid-out paragraph, and `EditorModel` keeps the
+  column over shorter rows until something else moves the caret.
 - **Bidi caret placement.** The paragraph direction is hardcoded left-to-right, as *Text* already records, so a
   caret in a right-to-left run is placed by visual order and not by logical order. It lands with
   `writingDirection`.

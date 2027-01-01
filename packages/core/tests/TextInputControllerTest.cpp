@@ -283,6 +283,13 @@ TEST_F(TextInputControllerTest, EnterOnAMultilineFieldInsertsANewlineAndKeepsFoc
     EXPECT_EQ(result, TextInputKeyResult::Consumed);
 }
 
+TEST_F(TextInputControllerTest, AMultilineFieldKeepsUpAndDownToItself) {
+    commitTextInput(folly::dynamic::object("multiline", true));
+
+    EXPECT_EQ(controller_->handleKey(key("ArrowUp")), TextInputKeyResult::Consumed);
+    EXPECT_EQ(controller_->handleKey(key("ArrowDown", {.shift = true})), TextInputKeyResult::Consumed);
+}
+
 TEST_F(TextInputControllerTest, OnlyEditableFieldsReportArrowsAndEscapeWithoutChangingKeyRouting) {
     for (const bool editable : {true, false}) {
         SCOPED_TRACE(editable);
