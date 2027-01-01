@@ -56,7 +56,7 @@ const compareLock = (computed: ComputedFloor): number => {
   }
 
   process.stderr.write(
-    `the dependency floor changed — a toolchain bump moved it. Review the diff and re-run with ${UPDATE_FLAG}:\n` +
+    `the dependency floor changed: a linked library or the toolchain moved it. Review the diff and re-run with ${UPDATE_FLAG}:\n` +
       `locked:    ${JSON.stringify(locked)}\n` +
       `computed:  ${JSON.stringify(computed)}\n`,
   );

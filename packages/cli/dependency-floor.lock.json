@@ -1,5 +1,5 @@
 {
-  "debian": "libvulkan1, libsystemd0, libcurl4t64, libsqlite3-0, libssl3t64, libicu74, libatomic1, libfontconfig1, libfreetype6, libpipewire-0.3-0t64, libwayland-client0, libxkbcommon0, libwebp7, libstdc++6 (>= 13.2), libc6 (>= 2.39), libgcc-s1",
+  "debian": "libvulkan1, libsystemd0, libcurl4t64, libsqlite3-0, libssl3t64, libicu74, libatomic1, libfontconfig1, libfreetype6, libfdk-aac2, libpipewire-0.3-0t64, libwayland-client0, libxkbcommon0, libwebp7, libstdc++6 (>= 13.2), libc6 (>= 2.39), libgcc-s1",
   "distribution": "ubuntu 24.04",
   "binary": "rnl_window",
   "symbolFloor": {
