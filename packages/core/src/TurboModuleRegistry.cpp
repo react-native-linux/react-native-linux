@@ -38,6 +38,10 @@
 #include <NitroModules/InstallNitro.hpp>
 #endif
 
+#ifdef RNL_ENABLE_AUDIO_API
+#include "AudioApiModule.h"
+#endif
+
 #ifdef RNL_ENABLE_OP_SQLITE
 #include "OpSQLiteModule.h"
 #endif
@@ -1504,6 +1508,11 @@ TurboModuleRegistry::TurboModuleRegistry(
     moduleFactories_.emplace("OPSQLite", [module = opSQLiteModule_]() { return module; });
 #endif
 
+#ifdef RNL_ENABLE_AUDIO_API
+    audioApiModule_ = std::make_shared<AudioApiModule>(jsInvoker);
+    moduleFactories_.emplace("AudioAPIModule", [module = audioApiModule_]() { return module; });
+#endif
+
 #ifdef RNL_ENABLE_WEBGPU
     webGPUModule_ = std::make_shared<WebGPUModule>(jsInvoker);
     moduleFactories_.emplace("WebGPUModule", [module = webGPUModule_]() { return module; });
@@ -1524,6 +1533,9 @@ TurboModuleRegistry::~TurboModuleRegistry() noexcept {
 #endif
 #ifdef RNL_ENABLE_OP_SQLITE
     opSQLiteModule_->invalidate();
+#endif
+#ifdef RNL_ENABLE_AUDIO_API
+    audioApiModule_->invalidate();
 #endif
 #ifdef RNL_ENABLE_WEBGPU
     webGPUModule_->invalidate();

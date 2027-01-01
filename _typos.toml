@@ -10,6 +10,8 @@ extend-exclude = [
 [default.extend-identifiers]
 KEY_102ND = "KEY_102ND"
 HelXlo = "HelXlo"
+# A field of PipeWire's spa_buffer.
+datas = "datas"
 
 [default.extend-words]
 collapsable = "collapsable"

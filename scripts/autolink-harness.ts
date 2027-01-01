@@ -23,6 +23,7 @@ const JSON_INDENTATION = 2;
 const FAILURE_EXIT_STATUS = 1;
 const HARNESS_LIBRARIES = [
   "@op-engineering/op-sqlite",
+  "react-native-audio-api",
   "react-native-document-scanner-plugin",
   "react-native-nitro-modules",
   "react-native-safe-area-context",

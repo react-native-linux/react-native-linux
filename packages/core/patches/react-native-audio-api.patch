@@ -1,0 +1,238 @@
+--- a/audioapi/core/AudioContext.cpp
++++ b/audioapi/core/AudioContext.cpp
+@@ -130,7 +130,8 @@
+     return false;
+   }
+ 
+-  if (getState() != ContextState::SUSPENDED) {
++  // getState() answers SUSPENDED while the player waits for its output, which still has to be told to suspend.
++  if (state_.load(std::memory_order_acquire) != ContextState::SUSPENDED) {
+     audioPlayer_->suspend();
+     waitForRenderQuiescence();
+ 
+--- a/audioapi/core/OfflineAudioContext.cpp
++++ b/audioapi/core/OfflineAudioContext.cpp
+@@ -56,6 +56,10 @@
+   // Control-message body: no locking. Serialized by `scheduleAudioEvent`
+   // (sync under `driverMutex_`, or drained on the offline render thread which
+   // already holds `driverMutex_` around `processGraph`).
++  if (refuseAfterShutdown(*promise)) {
++    return;
++  }
++
+   if (!renderingStarted_ || getState() == ContextState::CLOSED) {
+     promise->reject(
+         "Cannot resume an offline audio context that is not started or already closed.");
+@@ -74,6 +78,10 @@
+     double when,
+     const std::shared_ptr<ContextStateResolver> &promise) {
+   // Control-message body: no locking (see `resume`).
++  if (refuseAfterShutdown(*promise)) {
++    return false;
++  }
++
+   auto frame = static_cast<size_t>(when * getSampleRate());
+   frame = RENDER_QUANTUM_SIZE * ((frame + RENDER_QUANTUM_SIZE - 1) / RENDER_QUANTUM_SIZE);
+ 
+@@ -102,6 +110,8 @@
+     renderThread_.join();
+   }
+ 
++  // Before the thread runs, or a resume() right behind this one would join it while holding the mutex it needs.
++  setState(ContextState::RUNNING);
+   renderThread_ = std::thread([this, resumePromise = resumePromise]() mutable {
+     if (resumePromise != nullptr) {
+       resumePromise->resolve();
+@@ -147,12 +157,21 @@
+     if (stopRendering_.load(std::memory_order_acquire)) {
+       return;
+     }
++    {
++      // Nothing consumes the graph's queues any more, and they block the garbage collector once full.
++      std::scoped_lock lock(driverMutex_);
++      getGraph()->enableProducerSelfDrain();
++    }
+     resultPromise_->resolve(resultBuffer_);
+     resultPromise_.reset();
+   });
+ }
+ 
+ void OfflineAudioContext::startRendering(const std::shared_ptr<ContextRenderResolver> &promise) {
++  if (refuseAfterShutdown(*promise)) {
++    return;
++  }
++
+   if (renderingStarted_) {
+     promise->reject("Offline audio rendering has already started.");
+     return;
+@@ -163,6 +182,31 @@
+   renderAudio(nullptr);
+ }
+ 
++bool OfflineAudioContext::refuseAfterShutdown(const ContextPromiseResolver &promise) const {
++  const bool stopped = stopRendering_.load(std::memory_order_acquire);
++  if (stopped) {
++    promise.reject("The offline audio context was shut down.");
++  }
++  return stopped;
++}
++
++void OfflineAudioContext::shutdown() {
++  {
++    std::scoped_lock lock(driverMutex_);
++    stopRendering_.store(true, std::memory_order_release);
++  }
++  if (renderThread_.joinable()) {
++    renderThread_.join();
++  }
++
++  std::unordered_map<size_t, std::shared_ptr<ContextStateResolver>> suspends;
++  std::shared_ptr<ContextRenderResolver> result;
++  std::scoped_lock lock(driverMutex_);
++  getGraph()->enableProducerSelfDrain();
++  suspends.swap(scheduledSuspends_);
++  result.swap(resultPromise_);
++}
++
+ std::shared_ptr<ConvolverThreadPool> OfflineAudioContext::getConvolverThreadPool() {
+   return nullptr;
+ }
+--- a/audioapi/core/OfflineAudioContext.h
++++ b/audioapi/core/OfflineAudioContext.h
+@@ -26,6 +26,11 @@
+   bool suspend(double when, const std::shared_ptr<ContextStateResolver> &promise);
+   void startRendering(const std::shared_ptr<ContextRenderResolver> &promise);
+ 
++  /// @brief Ends rendering for good and releases the promises this context stores, which own it in turn.
++  /// Operations still queued on the promise lane are refused afterwards.
++  /// @note Call before the runtime goes, and never from the render thread.
++  void shutdown();
++
+   /// @brief Always null, so convolver tails are computed inline on the render thread.
+   std::shared_ptr<ConvolverThreadPool> getConvolverThreadPool() override;
+ 
+@@ -45,6 +50,7 @@
+   std::thread renderThread_;
+   std::atomic<bool> stopRendering_{false};
+ 
++  bool refuseAfterShutdown(const ContextPromiseResolver &promise) const;
+   void renderAudio(const std::shared_ptr<ContextStateResolver> &resumePromise);
+ 
+   bool isDriverRunning() const override;
+--- a/audioapi/core/utils/Locker.h
++++ b/audioapi/core/utils/Locker.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <mutex>
++#include <utility>
+ 
+ namespace audioapi {
+ 
+@@ -43,7 +44,7 @@
+ 
+   void unlock() {
+     if (lockPtr_ != nullptr) {
+-      lockPtr_->unlock();
++      std::exchange(lockPtr_, nullptr)->unlock();
+     }
+   }
+ 
+--- a/audioapi/decoding/AudioDecoding.cpp
++++ b/audioapi/decoding/AudioDecoding.cpp
+@@ -50,7 +50,8 @@
+ 
+ // Container durations are estimates, trusted only up to this length so a
+ // corrupt header cannot force a huge allocation. Longer files grow past it.
+-constexpr float MAX_TRUSTED_ESTIMATE_SECONDS = 30.0F * 60.0F;
++// In samples of all channels (128 MB), so that no header can multiply it.
++constexpr size_t MAX_TRUSTED_ESTIMATE_SAMPLES = 1U << 25U;
+ // Headroom over the estimate (1/64 ≈ 1.6%) for encoder padding and priming.
+ constexpr size_t ESTIMATE_HEADROOM_DIVISOR = 64;
+ // Capacity growth once the estimate is exceeded: x1.5.
+@@ -60,9 +61,8 @@
+ // allocation stays); more than that is worth an exact-size copy.
+ constexpr size_t IN_PLACE_TRIM_SLACK_DIVISOR = 8;
+ 
+-size_t initialDecodeCapacity(size_t estimatedFrames, float sampleRate, size_t chunkFrames) {
+-  const auto maxTrustedEstimate =
+-      static_cast<size_t>(std::max(1.0F, sampleRate) * MAX_TRUSTED_ESTIMATE_SECONDS);
++size_t initialDecodeCapacity(size_t estimatedFrames, int channels, size_t chunkFrames) {
++  const size_t maxTrustedEstimate = MAX_TRUSTED_ESTIMATE_SAMPLES / static_cast<size_t>(channels);
+   const size_t trustedEstimate = std::min(estimatedFrames, maxTrustedEstimate);
+   return trustedEstimate + trustedEstimate / ESTIMATE_HEADROOM_DIVISOR + chunkFrames;
+ }
+@@ -80,7 +80,7 @@
+   const auto outputSampleRate = static_cast<float>(decoder.outputSampleRate());
+ 
+   const size_t initialCapacity =
+-      initialDecodeCapacity(decoder.getTotalPcmFrameCount(), outputSampleRate, chunkFrames);
++      initialDecodeCapacity(decoder.getTotalPcmFrameCount(), channels, chunkFrames);
+   auto audioBuffer = std::make_shared<AudioBuffer>(initialCapacity, channels, outputSampleRate);
+ 
+   std::vector<float> chunk(chunkFrames * static_cast<size_t>(channels));
+--- a/audioapi/decoding/DecoderFactory.cpp
++++ b/audioapi/decoding/DecoderFactory.cpp
+@@ -1,3 +1,4 @@
++#include <audioapi/core/utils/Constants.h>
+ #include <audioapi/decoding/DecoderFactory.h>
+ #include <audioapi/decoding/OSDecoding.h>
+ #include <audioapi/decoding/backends/MiniAudioDecoder.h>
+@@ -47,6 +48,9 @@
+     decoder->close();
+     return Err(opened.unwrap_err());
+   }
++  if (decoder->outputChannels() > MAX_CHANNEL_COUNT) {
++    return Err("DecoderFactory: too many channels");
++  }
+   return Ok(DecoderPtr(std::move(decoder)));
+ }
+ 
+--- a/audioapi/decoding/backends/MiniAudioDecoder.cpp
++++ b/audioapi/decoding/backends/MiniAudioDecoder.cpp
+@@ -75,6 +75,8 @@
+   decoder_ = std::make_unique<ma_decoder>();
+   const ma_result result = ma_decoder_init_file(source.path.c_str(), &config, decoder_.get());
+   if (result != MA_SUCCESS) {
++    // miniaudio has cleaned up a failed decoder, and a second time closes its file twice.
++    decoder_.reset();
+     teardownDecoder();
+     return Err("MiniAudioDecoder::open failed: " + parseMiniAudioError(result));
+   }
+@@ -104,6 +106,7 @@
+   const ma_result result =
+       ma_decoder_init_memory(memoryCopy_.data(), memoryCopy_.size(), &config, decoder_.get());
+   if (result != MA_SUCCESS) {
++    decoder_.reset();
+     teardownDecoder();
+     return Err("MiniAudioDecoder::open failed: " + parseMiniAudioError(result));
+   }
+--- a/audioapi/jsi/JsiPromise.cpp
++++ b/audioapi/jsi/JsiPromise.cpp
+@@ -4,6 +4,7 @@
+ #include <fbjni/fbjni.h>
+ #endif
+ 
++#include <exception>
+ #include <memory>
+ #include <string>
+ #include <utility>
+@@ -106,7 +107,17 @@
+   // which breaks fbjni lookups (e.g. NativeFileInfo during recorder start).
+   facebook::jni::ThreadScope::WithClassLoader([&]() { resolver = function(); });
+ #else
+-  resolver = function();
++  try {
++    resolver = function();
++  } catch (const std::exception &error) {
++    resolver = [message = std::string(error.what())](jsi::Runtime &) {
++      return message;
++    };
++  } catch (...) {
++    resolver = [](jsi::Runtime &) {
++      return std::string("Unknown native error");
++    };
++  }
+ #endif
+   callInvoker->invokeAsync(
+       [resolver = std::move(resolver), reject = std::move(reject), resolve = std::move(resolve)](

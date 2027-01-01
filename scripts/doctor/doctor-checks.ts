@@ -170,6 +170,14 @@ const doctorChecks: readonly DoctorCheck[] = [
     why: "RNL_ENABLE_SKIA probes pkg-config for libwebp, which decodes the WebP pictures the vendored Skia cannot.",
   },
   {
+    name: "PipeWire",
+    probe: { kind: "pkg-config", moduleName: "libpipewire-0.3" },
+    remedy: { arch: "sudo pacman -S --needed libpipewire", ubuntu: "sudo apt-get install -y libpipewire-0.3-dev" },
+    required: false,
+    tier: "window",
+    why: "Only an application that links react-native-audio-api needs it; packages/core/CMakeLists.txt plays its sound through libpipewire-0.3.",
+  },
+  {
     name: "Wayland client",
     probe: { kind: "pkg-config", moduleName: "wayland-client" },
     remedy: { arch: "sudo pacman -S --needed wayland", ubuntu: "sudo apt-get install -y libwayland-dev" },
