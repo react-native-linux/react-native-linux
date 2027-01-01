@@ -8586,6 +8586,16 @@ also makes it probe again, but only while it still has shared images to release.
 The canvas destroys a presented texture once it needs it neither for copying nor for that replay. Work submitted with it
 later fails with a validation error, as in a browser. Copies still running on the GPU finish first.
 
+[Vulkan device loss](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device)
+poisons the shared image's pixels even on the surviving device. Drawing directly into that image would leave
+no independent pixels to replay for a canvas that draws only once.
+
+In the [4K test on a Radeon 890M](https://github.com/react-native-linux/react-native-linux/issues/1082), copying a
+compressible solid colour took a median of 1.17 ms. Before the switch to a black clear under a full-window opaque
+image, clearing the window background and drawing the uncompressed shared image took 2.54 ms together. The opaque
+draw used one nearest-neighbour sample per pixel, with no second draw or colour conversion. How much compression
+contributed to the difference is unknown.
+
 A Worklets worker can own the device and present every frame; the `webgpu-worker` scenario covers drawing, resizing and
 a reload while its GPU work is pending. In [Bundle Mode](https://docs.swmansion.com/react-native-worklets/docs/0.13/bundleMode/setup/):
 

@@ -774,6 +774,23 @@ void paintPrimitive(SkCanvas& canvas, const ScenePrimitive& primitive, Paragraph
     }
 }
 
+bool imageCoversCanvas(const SkCanvas& canvas, const SkMatrix& baseMatrix, const ScenePrimitive& primitive) {
+    if (!primitive.image || !primitive.clips.empty() || !primitive.opensLayers.empty() ||
+        primitive.backdropSigma != 0 || !toSkMatrix(primitive.matrix).isIdentity() || !baseMatrix.isScaleTranslate() ||
+        baseMatrix.getScaleX() <= 0 || baseMatrix.getScaleY() <= 0) {
+        return false;
+    }
+
+    const auto& image = *primitive.image;
+    const auto* pixels = static_cast<const SkImage*>(image.pixels.get());
+    const SkIRect bounds = SkIRect::MakeSize(canvas.getBaseLayerSize());
+    return pixels && pixels->isOpaque() && image.opacity == 1 && image.resizeMode == SceneImageResizeMode::Stretch &&
+           SkColorGetA(image.tintColorArgb) == 0 && image.blurRadius == 0 && !hasCapInsets(image.capInsets) &&
+           toSkRRect(roundedBorderBox(primitive.frame, primitive.borderRadii)).isRect() && canvas.isClipRect() &&
+           canvas.getDeviceClipBounds() == bounds &&
+           baseMatrix.mapRect(toSkRect(primitive.frame)) == SkRect::Make(bounds);
+}
+
 } // namespace
 
 /**
@@ -830,7 +847,13 @@ void paintScene(SkCanvas& canvas, const SceneSnapshot& scene, const SceneDamage&
         clipToDamage(canvas, expandBackdropDamage(scene, damage));
     }
 
-    canvas.clear(isBackgroundTransparent ? SK_ColorTRANSPARENT : kSceneBackgroundColor);
+    if (isBackgroundTransparent) {
+        canvas.clear(SK_ColorTRANSPARENT);
+    } else if (!scene.empty() && imageCoversCanvas(canvas, baseMatrix, scene.front())) {
+        canvas.clear(SK_ColorBLACK);
+    } else {
+        canvas.clear(kSceneBackgroundColor);
+    }
 
     for (const ScenePrimitive& primitive : scene) {
         // #105: a translucent subtree is one layer, composited once at its alpha, as React Native does.
