@@ -552,6 +552,12 @@ TEST_F(ProgrammaticFocusRingTest, AKeyAsTheLastInputDrawsTheRing) {
     EXPECT_TRUE(ringsAfterFocusing(kFirstButtonTag));
 }
 
+TEST_F(ProgrammaticFocusRingTest, ALoneModifierAfterAClickDrawsNoRing) {
+    dispatcher_->dispatch({press(700, 500), keyPress("Shift"), keyPress("Control"), keyPress("Alt"), keyPress("Meta")});
+
+    EXPECT_FALSE(ringsAfterFocusing(kFirstButtonTag));
+}
+
 TEST_F(ProgrammaticFocusRingTest, TheRingOfTheFocusedViewCarriesOver) {
     dispatcher_->dispatchCommands(
         {{.tag = kInvokerTag, .name = "focus", .args = folly::dynamic::object("focusVisible", true)}});

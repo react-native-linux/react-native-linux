@@ -39,6 +39,8 @@
 namespace react_native_linux {
 
 namespace {
+bool isModifierKey(std::string_view key) { return key == "Shift" || key == "Control" || key == "Alt" || key == "Meta"; }
+
 /** The content purpose as the `[rnl-ime]` trace spells it, which is what an e2e scenario asserts on. */
 std::string_view describeContentPurpose(TextInputContentPurpose contentPurpose) {
     switch (contentPurpose) {
@@ -431,8 +433,9 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
     syncFocusables();
 
     for (const InputEvent& event : events) {
-        // A release, a motion or a wheel says nothing new about what the user is holding.
-        if (event.kind == InputEventKind::KeyPress) {
+        // A release, a motion or a wheel says nothing new about what the user is holding. Nor does a modifier press:
+        // the Super or Alt of a window switch arrives alone from someone who is using the mouse.
+        if (event.kind == InputEventKind::KeyPress && !isModifierKey(event.key)) {
             focusModel_.noteInput(FocusOrigin::Keyboard);
         } else if (event.kind == InputEventKind::PointerButtonPress || event.kind == InputEventKind::TouchDown) {
             focusModel_.noteInput(FocusOrigin::Pointer);
