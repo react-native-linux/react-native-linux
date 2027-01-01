@@ -3251,7 +3251,8 @@ two acquisition paths.
 
 The compiler is `clang-18`, Ubuntu 24.04's default clang, and not the clang 22 the fix ledgers below were written
 against. Newer clang is stricter than older clang, not laxer, so the ledger entries are a superset of what 18
-needs; the libstdc++ include-hygiene workarounds are keyed to the standard library, which is libstdc++ 13 here.
+needs; the libstdc++ include-hygiene workarounds are keyed to the standard library, which is libstdc++ 14 on the CI runner
+image, where clang picks the newest GCC installed, and 13 on a stock Ubuntu 24.04.
 Two packages exist only because Debian splits them out of `clang`: `libclang-rt-18-dev` carries the ASan, UBSan
 and TSan runtimes, without which the sanitizer presets fail at link, and `clang-tools-18` carries
 `clang-scan-deps`, which CMake demands if any subproject resets `CMP0155` to `OLD` and re-enables C++20 module
@@ -9878,8 +9879,8 @@ What the shipped binary demands of the machine it lands on is read off the ELF, 
 (`.dynamic`), and `packages/cli/src/dependency-floor.ts` turns that into the floor — the `GLIBC_*`/`GLIBCXX_*`/
 `CXXABI_*` maxima per family, and every needed library resolved to a host package per target distribution. It is
 pure over the tool's text output, so the fixture in its spec is the same text `readelf` prints, at 100%.
-`libc.so.6` and `libm.so.6` resolve to one `libc6`; the vendored Hermes, JSI, double-conversion and fmt are
-payload the package ships and are not dependencies; anything else fails by name — `namcap` reads a `PKGBUILD`,
+`libc.so.6` and `libm.so.6` resolve to one `libc6`; Hermes, JSI, double-conversion and fmt are payload the package
+ships, at whatever soname version the host linked, and are not dependencies; anything else fails by name — `namcap` reads a `PKGBUILD`,
 not a binary, and a missing `Depends` entry is a `dlopen` failure on a user's machine, not a build error.
 
 The constraints spell differently per format: the `.deb` `Depends:` value constrains `libc6 (>= glibc-floor)`
@@ -9891,10 +9892,13 @@ names — a rolling release has no meaningful per-symbol epoch.
 `bun run dependency-floor:check` recomputes the floor from `build/dev/bin/rnl_window` and compares it against the
 checked-in `packages/cli/dependency-floor.lock.json`; `--update` rewrites the lock. The lock is the review
 artifact: a toolchain bump that silently raises the floor shows up as a reviewed diff, not as a user report.
-The floor is set by the build host and cannot be lowered afterwards — the machine that builds release artifacts
-must be the oldest distribution support is claimed for (the checked-in lock is an Arch build floor, which is
-why its `glibc>=2.44` is so high; a release built on an older baseline lowers it deliberately, in a reviewed
-lock change). Still open on the issue: the per-distribution clean-container install-and-launch gate, which
+The `window` job runs the check on the binary it builds, so a change that links a new library updates the table and
+the lock in the same pull request. The floor is set by the build host and cannot be lowered afterwards — the machine
+that builds release artifacts must be the oldest distribution support is claimed for. Sonames are exact, so a lock
+holds for one distribution: it names it, Ubuntu 24.04, and carries only that distribution's dependency list. A build
+host with a new ICU or OpenSSL soname needs a table row before `--update`. To rewrite the lock, build `rnl_window` as
+the `window` job does, with `libstdc++-14-dev` installed as on its runner, and run
+`bun run dependency-floor:check --update`. Still open on the issue: the per-distribution clean-container install-and-launch gate, which
 shares the container-matrix decision with #349 and #356's e2e.
 
 ## Known hazards
