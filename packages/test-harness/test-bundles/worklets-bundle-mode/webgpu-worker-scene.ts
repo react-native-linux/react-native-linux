@@ -1,6 +1,6 @@
 import type { RNCanvasContext } from "react-native-webgpu";
 import { getRuntimeKind } from "react-native-worklets";
-import { checkFramePacing } from "../webgpu-pacing.ts";
+import { reportFramePacing } from "../webgpu-pacing.ts";
 
 type Report = (line: string) => void;
 
@@ -38,7 +38,7 @@ export const startScene = async (context: RNCanvasContext, report: Report): Prom
   const { canvas } = context;
   canvas.width = 160;
   canvas.height = 120;
-  await checkFramePacing(device, context);
+  await reportFramePacing(device, context);
   let drawnSize = "";
 
   const drawFrame = (): void => {

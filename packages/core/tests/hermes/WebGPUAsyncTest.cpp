@@ -10,6 +10,7 @@
 #include "SurfaceRegistry.h"
 #include "WebGPUReadback.h"
 #include "WebGPUSharedImage.h"
+#include "api/GPUCanvasContext.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
@@ -298,26 +299,42 @@ TEST_F(WebGPUAsyncTestDevice, FramePacingIsLocalToThePresentingRuntimeAndDropsRe
     auto main = facebook::hermes::makeHermesRuntime();
     auto worker = facebook::hermes::makeHermesRuntime();
     auto pending = webGPUFramePending(*main);
+    auto surface = std::make_shared<rnwgpu::SurfaceInfo>(nullptr, 1, 1);
+    canvas = surface->readback;
+    auto context = std::make_shared<rnwgpu::GPUCanvasContext>(nullptr, surface, 1, 1);
+    worker->global().setProperty(*worker, "__RUNTIME_KIND", 3);
+    worker->global().setProperty(*worker, "context", rnwgpu::GPUCanvasContext::create(*worker, context));
+    const auto present = [&] {
+        worker->evaluateJavaScript(std::make_shared<jsi::StringBuffer>("context.present()"), "worker.js");
+    };
     watch();
-    submit();
-    canvas->pace(*worker);
+    present();
     constexpr auto name = "__rnlWebGPUFramePending";
     EXPECT_FALSE(worker->global().hasProperty(*worker, name));
-    submit();
-    canvas->pace(*worker);
+    beginReadback();
+    offerShared(1);
+    present();
     const auto workerPending = [&] {
         return worker->global().getPropertyAsFunction(*worker, name).call(*worker).getBool();
     };
     EXPECT_TRUE(workerPending());
     EXPECT_FALSE(pending());
+    publish(false);
+    EXPECT_EQ(scheduled, 1);
+    EXPECT_FALSE(workerPending());
+    present();
+    EXPECT_EQ(submitted, std::vector<int>{1});
+    submit();
+    present();
     canvas->pace(*main);
     EXPECT_TRUE(pending());
     auto first = canvas;
     canvas = std::make_shared<WebGPUReadback>();
+    surface->readback = canvas;
     watch();
     submit();
     submit();
-    canvas->pace(*worker);
+    present();
     first->attach({});
     EXPECT_TRUE(workerPending());
     EXPECT_FALSE(pending());

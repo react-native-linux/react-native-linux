@@ -272,10 +272,9 @@ TEST_F(WebGPUReadbackTest, FailedAcquirePrefersNewerOwedFrameAndDiscardsPendingC
     frames_.at(1).failAcquire = true;
     EXPECT_TRUE(canvas_.full());
     pollShared();
-    EXPECT_TRUE(canvas_.full());
+    EXPECT_FALSE(canvas_.full());
     ASSERT_EQ(scheduled_, 1);
     retry();
-    EXPECT_FALSE(canvas_.full());
     frames_.at(2).ready = true;
     frames_.at(3).ready = true;
     pollShared();
@@ -412,7 +411,7 @@ TEST_F(WebGPUReadbackTest, AFrameStartsOnceTheGpuHasFinishedTheFrameBeforeTheLas
     EXPECT_FALSE(canvas_.full());
 }
 
-TEST_F(WebGPUReadbackTest, AFrameOwedWhileAllImagesAreBorrowedDefersTheNextDrawUntilCopied) {
+TEST_F(WebGPUReadbackTest, AFrameOwedWhileAllImagesAreBorrowedDefersTheNextDrawUntilOneIsReleased) {
     mount();
     for (int value = 1; value <= 3; ++value) {
         presentShared(value);
@@ -426,9 +425,8 @@ TEST_F(WebGPUReadbackTest, AFrameOwedWhileAllImagesAreBorrowedDefersTheNextDrawU
     frames_.at(1).acquired = true;
     frames_.at(1).released = true;
     pollShared();
-    EXPECT_TRUE(canvas_.full());
-    retry();
     EXPECT_FALSE(canvas_.full());
+    retry();
     EXPECT_EQ(submitted_, (std::vector<int>{1, 2, 3, 4}));
 }
 
@@ -501,11 +499,23 @@ TEST_F(WebGPUReadbackTest, ReconfigureRetiresOwedButKeepsBusyUntilOldMapComplete
     EXPECT_TRUE(canvas_.full());
     EXPECT_EQ(submitted_, std::vector<int>{10});
     complete();
-    EXPECT_TRUE(canvas_.full());
+    EXPECT_FALSE(canvas_.full());
     EXPECT_TRUE(displayed_.empty());
     retry();
-    EXPECT_FALSE(canvas_.full());
     EXPECT_EQ(displayed_, std::vector<int>{30});
+}
+
+TEST_F(WebGPUReadbackTest, CompletedMapLetsTheNextPresentSubmitBeforeTheRetryRuns) {
+    mount();
+    present(10);
+    present(20);
+    EXPECT_TRUE(canvas_.full());
+    complete();
+    ASSERT_EQ(scheduled_, 1);
+    EXPECT_FALSE(canvas_.full());
+    present(30, true);
+    EXPECT_EQ(submitted_, (std::vector<int>{10, 30}));
+    EXPECT_EQ(displayed_, (std::vector<int>{10, 30}));
 }
 
 TEST_F(WebGPUReadbackTest, FailedMapRetriesLatestAndDelayedRetryDoesNotOverwriteNewerPresent) {
@@ -514,9 +524,8 @@ TEST_F(WebGPUReadbackTest, FailedMapRetriesLatestAndDelayedRetryDoesNotOverwrite
     present(20);
     EXPECT_TRUE(canvas_.full());
     complete(false);
-    EXPECT_TRUE(canvas_.full());
-    present(30, true);
     EXPECT_FALSE(canvas_.full());
+    present(30, true);
     retry();
     EXPECT_EQ(displayed_, std::vector<int>{30});
     EXPECT_EQ(submitted_, (std::vector<int>{10, 30}));

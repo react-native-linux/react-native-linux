@@ -77,7 +77,8 @@ public:
 
     bool full() {
         std::unique_lock lock(mutex_, std::try_to_lock);
-        return !lock || (publish_ && (owed_ || shared_.pending.size() + bool(submitting_) >= 2));
+        return !lock ||
+               (publish_ && ((owed_ && !canSubmit()) || shared_.pending.size() + bool(submitting_) + bool(owed_) >= 2));
     }
 
     void poll() {

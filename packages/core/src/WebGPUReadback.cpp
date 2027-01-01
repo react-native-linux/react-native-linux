@@ -22,16 +22,18 @@ using rnwgpu::async::RuntimeContext;
 using PendingCanvases = std::set<std::weak_ptr<WebGPUReadback>, std::owner_less<>>;
 constexpr facebook::jsi::UUID kPendingCanvases(0x10f2d743, 0x4ab3, 0x4255, 0xaaf1, 0x6c293a459cb4ULL);
 
+static bool hasPendingCanvases(PendingCanvases& canvases) {
+    std::erase_if(canvases, [](const auto& weak) {
+        auto canvas = weak.lock();
+        return !canvas || !canvas->full();
+    });
+    return !canvases.empty();
+}
+
 std::function<bool()> webGPUFramePending(facebook::jsi::Runtime& runtime) {
     auto canvases = std::make_shared<PendingCanvases>();
     runtime.setRuntimeData(kPendingCanvases, canvases);
-    return [canvases] {
-        std::erase_if(*canvases, [](const auto& weak) {
-            auto canvas = weak.lock();
-            return !canvas || !canvas->full();
-        });
-        return !canvases->empty();
-    };
+    return [canvases] { return hasPendingCanvases(*canvases); };
 }
 
 void WebGPUReadback::pace(facebook::jsi::Runtime& runtime) {
@@ -47,7 +49,9 @@ void WebGPUReadback::pace(facebook::jsi::Runtime& runtime) {
                     return facebook::jsi::Value(pending());
                 }));
     }
-    std::static_pointer_cast<PendingCanvases>(runtime.getRuntimeData(kPendingCanvases))->insert(weak_from_this());
+    auto canvases = std::static_pointer_cast<PendingCanvases>(runtime.getRuntimeData(kPendingCanvases));
+    hasPendingCanvases(*canvases);
+    canvases->insert(weak_from_this());
 }
 
 #ifdef RNL_ENABLE_WEBGPU_SHARING

@@ -1,10 +1,11 @@
 import { createLinuxResolveRequest, withLinuxWorklets } from "./metro-config.ts";
 import { createRequire, stripTypeScriptTypes } from "node:module";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { paceFrameScheduler, resolveWorkletsModule } from "./metro-worklets.ts";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { hash } from "node:crypto";
 import path from "node:path";
+import { resolveWorkletsModule } from "./metro-worklets.ts";
 import { runInNewContext } from "node:vm";
 import { tmpdir } from "node:os";
 
@@ -13,6 +14,8 @@ const worker = "src/runLoop/workletRuntime/requestAnimationFramePolyfill.ts";
 const relay = "dist/native/relay.js";
 const generated = ".worklets/14229324454719.js";
 const manifest = createRequire(import.meta.url).resolve("react-native-worklets/package.json");
+const kitManifest = fileURLToPath(import.meta.resolve("@typegpu/kit/package.json"));
+const installedRelay = path.join(path.dirname(kitManifest), relay);
 const stockScheduler = readFileSync(path.join(path.dirname(manifest), scheduler), "utf8");
 const generatedSource = "export default function worklet() {}";
 const resolve = createLinuxResolveRequest(() => false);
@@ -99,9 +102,7 @@ describe("createLinuxResolveRequest for Worklets", () => {
 
 it.each([
   [worker, "0.13.1"],
-  [worker, "0.14.0"],
   [relay, "0.1.0"],
-  [relay, "0.2.0"],
 ])("warns once and keeps unrecognised %s on %s", (name, version) => {
   const filePath = workletsFile(name, version, generatedSource);
   const warn = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -110,6 +111,17 @@ it.each([
   expect(resolveFile(filePath, "linux")).toStrictEqual(original);
   expect(resolveFile(filePath, "linux")).toStrictEqual(original);
   expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(filePath));
+});
+
+it.each([
+  [worker, "0.13.0", path.join(path.dirname(manifest), worker)],
+  [relay, "0.2.0", installedRelay],
+])("adapts identical %s on %s without warning", (name, version, installed) => {
+  const filePath = workletsFile(name, version, readFileSync(installed, "utf8"));
+  const warn = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  onTestFinished(() => warn.mockRestore());
+  expect(resolveWorkletsModule(filePath)?.source).toContain("__rnlWebGPUFramePending");
+  expect(warn).not.toHaveBeenCalled();
 });
 
 const initialTime = 10;
@@ -156,32 +168,9 @@ it.each([worker, scheduler])("defers %s without losing cancellation or ordering"
   expect(results).toStrictEqual([...before, "resume", "first 20", "second 20"]);
 });
 
-const installedRelay = createRequire(import.meta.url)
-  .resolve.paths("@typegpu/kit")
-  ?.map((directory) => path.join(directory, "@typegpu/kit", relay))
-  .find((file) => existsSync(file));
-
-const relayFrame = (): string => {
-  if (typeof installedRelay !== "string") {
-    return paceFrameScheduler(
-      `function fire(waiting, running, stopped, request, time) {
-      const { callback, id } = waiting.value;
-      if (!stopped.getDirty() && id === request) callback?.(time);
-      running.setDirty(false);
-    }`,
-      true,
-    );
-  }
-  const source = resolveWorkletsModule(installedRelay)?.source;
-  if (typeof source !== "string") {
-    throw new TypeError("Unrecognised installed TypeGPU Kit relay");
-  }
-  return source.slice(source.indexOf("function fire("), source.indexOf("function start("));
-};
-
-const relayKind = typeof installedRelay === "string" ? "installed Kit relay" : "relay fragment";
-it.each(["resume", "cancel", "replace", "stop"])(`${relayKind} releases the request once after %s`, (action) => {
-  const source = `${relayFrame()}
+it.each(["resume", "cancel", "replace", "stop"])("Kit relay releases the request once after %s", (action) => {
+  const adapted = resolveWorkletsModule(installedRelay)?.source ?? "";
+  const source = `${adapted.slice(adapted.indexOf("function fire("), adapted.indexOf("function start("))}
   const value = { callback: time => results.push("frame " + time), id: 1 };
   const running = { setDirty: active => results.push("running " + active) };
   let stopped = false;

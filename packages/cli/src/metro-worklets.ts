@@ -11,7 +11,9 @@ const schedulerHashes = new Set([
 ]);
 const workerPath =
   /[/\\]react-native-worklets[/\\]src[/\\]runLoop[/\\]workletRuntime[/\\]requestAnimationFramePolyfill\.ts$/u;
+const workerHash = "cf45c918567fe895032085c0268c1780f82f9636e4e5dd0253aedce49f7d73b9";
 const relayPath = /[/\\]@typegpu[/\\]kit[/\\]dist[/\\]native[/\\]relay\.js$/u;
+const relayHash = "f2000018bb3101232f2e4d1fb5ca70c3b1dfde01a3b7e1538d88db7ab43aae9d";
 const pending = "globalThis.__rnlWebGPUFramePending?.()";
 
 const defer = `if (${pending} && !stopped.getDirty() && waiting.value.id === request && waiting.value.callback) {
@@ -20,16 +22,11 @@ const defer = `if (${pending} && !stopped.getDirty() && waiting.value.id === req
   }`;
 const retry = `if (${pending}) { setTimeout(flushAnimationFrame, timeoutInterval); return; }`;
 
-const paceFrameScheduler = (stock: string, relay: boolean): string =>
-  relay
-    ? stock.replace("const { callback, id } = waiting.value;", `${defer}\n  $&`)
-    : stock.replace("function flushAnimationFrame() {", `$&\n    ${retry}`);
-
 const warnedSchedulers = new Set<string>();
-const unrecognisedScheduler = (filePath: string, version: string): null => {
+const unrecognisedScheduler = (filePath: string): null => {
   if (!warnedSchedulers.has(filePath)) {
     warnedSchedulers.add(filePath);
-    process.stderr.write(`WebGPU frame pacing disabled for unrecognised scheduler ${filePath} (${version}).\n`);
+    process.stderr.write(`WebGPU frame pacing disabled for unrecognised scheduler ${filePath}.\n`);
   }
   return null;
 };
@@ -39,17 +36,14 @@ const resolveFrameScheduler = (filePath: string): VirtualResolution | null => {
   if (!relay && !workerPath.test(filePath)) {
     return null;
   }
-  const { version }: { readonly version: string } = createRequire(filePath)(
-    relay ? "../../package.json" : "../../../package.json",
-  );
-  const expected = relay
-    ? "f2000018bb3101232f2e4d1fb5ca70c3b1dfde01a3b7e1538d88db7ab43aae9d"
-    : "cf45c918567fe895032085c0268c1780f82f9636e4e5dd0253aedce49f7d73b9";
   const stock = readFileSync(filePath, "utf8");
-  if (version !== (relay ? "0.1.0" : "0.13.1") || hash("sha256", stock) !== expected) {
-    return unrecognisedScheduler(filePath, version);
+  if (hash("sha256", stock) !== (relay ? relayHash : workerHash)) {
+    return unrecognisedScheduler(filePath);
   }
-  return { source: paceFrameScheduler(stock, relay), type: "virtualModule", virtualPath: filePath };
+  const source = relay
+    ? stock.replace("const { callback, id } = waiting.value;", `${defer}\n  $&`)
+    : stock.replace("function flushAnimationFrame() {", `$&\n    ${retry}`);
+  return { source, type: "virtualModule", virtualPath: filePath };
 };
 
 // Backport https://github.com/software-mansion/react-native-reanimated/pull/11237 for Worklets 0.13.
@@ -123,4 +117,4 @@ const withLinuxWorklets =
       : result;
   };
 
-export { type SourceFileResolution, paceFrameScheduler, resolveWorkletsModule, withLinuxWorklets };
+export { type SourceFileResolution, resolveWorkletsModule, withLinuxWorklets };
