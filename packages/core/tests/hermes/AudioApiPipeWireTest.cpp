@@ -63,7 +63,8 @@ private:
 class AudioApiPipeWireTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        if (std::system("command -v dbus-daemon pipewire wireplumber pw-record pw-cli > /dev/null") != 0) {
+        if (std::system("for tool in dbus-daemon pipewire wireplumber pw-record pw-cli pw-metadata; do "
+                        "command -v $tool > /dev/null || exit 1; done") != 0) {
             GTEST_SKIP() << "dbus-daemon, pipewire, wireplumber and their tools are not installed";
         }
         std::string pattern = (std::filesystem::temp_directory_path() / "rnl-audio-XXXXXX").string();

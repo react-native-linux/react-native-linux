@@ -168,15 +168,32 @@ TEST(AudioApiModuleTest, DecodesAWaveFile) {
               "[2400,1,true,4800,true]");
 }
 
-TEST(AudioApiModuleTest, RejectsAFileItCannotDecode) {
-    const std::string path = ::testing::TempDir() + "rnl-audio-undecodable.m4a";
-    std::ofstream(path) << std::string(4096, 'x');
+TEST(AudioApiModuleTest, RejectsSoundItCannotDecode) {
+    const std::filesystem::path directory = std::filesystem::path(::testing::TempDir()) / "rnl-undecodable";
+    std::filesystem::create_directories(directory);
+    std::ofstream(directory / "empty.wav").flush();
+    std::ofstream(directory / "junk.m4a") << std::string(4096, 'x');
 
-    EXPECT_EQ(probe("module.install(); const decoder = createAudioDecoder(); report(() => "
-                    "settled(decoder.decodeWithFilePath('" +
-                    path + "', 48000)));"),
-              "\"rejected: Cannot decode file: unsupported or invalid audio format\"");
-    std::filesystem::remove(path);
+    EXPECT_EQ(probe(std::string(kWave) + "const directory = '" + directory.string() + "';" + R"JAVASCRIPT(
+const manyChannels = wave(2400);
+new DataView(manyChannels.buffer).setUint16(22, 33, true);
+new DataView(manyChannels.buffer).setUint16(32, 66, true);
+const inputs = {
+  missing: () => decoder.decodeWithFilePath(directory + '/missing.wav', 48000),
+  directory: () => decoder.decodeWithFilePath(directory, 48000),
+  empty: () => decoder.decodeWithFilePath(directory + '/empty.wav', 48000),
+  junk: () => decoder.decodeWithFilePath(directory + '/junk.m4a', 48000),
+  headerOnly: () => decoder.decodeWithMemoryBlock(wave(2400).slice(0, 44), 48000),
+  manyChannels: () => decoder.decodeWithMemoryBlock(manyChannels, 48000),
+  brokenBase64: () => decoder.decodeWithPCMInBase64('%%%', 48000, 1, true),
+  shortBase64: () => decoder.decodeWithPCMInBase64('A', 48000, 1, true),
+};
+report(async () => {
+  const answers = await Promise.all(Object.entries(inputs).map(async ([name, decode]) => [name, await settled(decode())]));
+  return answers.filter(([, answer]) => !String(answer).startsWith('rejected: ')).map(([name]) => name);
+});)JAVASCRIPT"),
+              "[]");
+    std::filesystem::remove_all(directory);
 }
 
 struct ReloadCase {

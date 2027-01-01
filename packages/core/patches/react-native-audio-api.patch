@@ -138,6 +138,56 @@
      }
    }
  
+--- a/audioapi/decoding/AudioDecoding.cpp
++++ b/audioapi/decoding/AudioDecoding.cpp
+@@ -50,7 +50,8 @@
+ 
+ // Container durations are estimates, trusted only up to this length so a
+ // corrupt header cannot force a huge allocation. Longer files grow past it.
+-constexpr float MAX_TRUSTED_ESTIMATE_SECONDS = 30.0F * 60.0F;
++// In samples of all channels (128 MB), so that no header can multiply it.
++constexpr size_t MAX_TRUSTED_ESTIMATE_SAMPLES = 1U << 25U;
+ // Headroom over the estimate (1/64 ≈ 1.6%) for encoder padding and priming.
+ constexpr size_t ESTIMATE_HEADROOM_DIVISOR = 64;
+ // Capacity growth once the estimate is exceeded: x1.5.
+@@ -60,9 +61,8 @@
+ // allocation stays); more than that is worth an exact-size copy.
+ constexpr size_t IN_PLACE_TRIM_SLACK_DIVISOR = 8;
+ 
+-size_t initialDecodeCapacity(size_t estimatedFrames, float sampleRate, size_t chunkFrames) {
+-  const auto maxTrustedEstimate =
+-      static_cast<size_t>(std::max(1.0F, sampleRate) * MAX_TRUSTED_ESTIMATE_SECONDS);
++size_t initialDecodeCapacity(size_t estimatedFrames, int channels, size_t chunkFrames) {
++  const size_t maxTrustedEstimate = MAX_TRUSTED_ESTIMATE_SAMPLES / static_cast<size_t>(channels);
+   const size_t trustedEstimate = std::min(estimatedFrames, maxTrustedEstimate);
+   return trustedEstimate + trustedEstimate / ESTIMATE_HEADROOM_DIVISOR + chunkFrames;
+ }
+@@ -80,7 +80,7 @@
+   const auto outputSampleRate = static_cast<float>(decoder.outputSampleRate());
+ 
+   const size_t initialCapacity =
+-      initialDecodeCapacity(decoder.getTotalPcmFrameCount(), outputSampleRate, chunkFrames);
++      initialDecodeCapacity(decoder.getTotalPcmFrameCount(), channels, chunkFrames);
+   auto audioBuffer = std::make_shared<AudioBuffer>(initialCapacity, channels, outputSampleRate);
+ 
+   std::vector<float> chunk(chunkFrames * static_cast<size_t>(channels));
+--- a/audioapi/decoding/DecoderFactory.cpp
++++ b/audioapi/decoding/DecoderFactory.cpp
+@@ -1,3 +1,4 @@
++#include <audioapi/core/utils/Constants.h>
+ #include <audioapi/decoding/DecoderFactory.h>
+ #include <audioapi/decoding/OSDecoding.h>
+ #include <audioapi/decoding/backends/MiniAudioDecoder.h>
+@@ -47,6 +48,9 @@
+     decoder->close();
+     return Err(opened.unwrap_err());
+   }
++  if (decoder->outputChannels() > MAX_CHANNEL_COUNT) {
++    return Err("DecoderFactory: too many channels");
++  }
+   return Ok(DecoderPtr(std::move(decoder)));
+ }
+ 
 --- a/audioapi/decoding/backends/MiniAudioDecoder.cpp
 +++ b/audioapi/decoding/backends/MiniAudioDecoder.cpp
 @@ -75,6 +75,8 @@
@@ -157,3 +207,32 @@
      teardownDecoder();
      return Err("MiniAudioDecoder::open failed: " + parseMiniAudioError(result));
    }
+--- a/audioapi/jsi/JsiPromise.cpp
++++ b/audioapi/jsi/JsiPromise.cpp
+@@ -4,6 +4,7 @@
+ #include <fbjni/fbjni.h>
+ #endif
+ 
++#include <exception>
+ #include <memory>
+ #include <string>
+ #include <utility>
+@@ -106,7 +107,17 @@
+   // which breaks fbjni lookups (e.g. NativeFileInfo during recorder start).
+   facebook::jni::ThreadScope::WithClassLoader([&]() { resolver = function(); });
+ #else
+-  resolver = function();
++  try {
++    resolver = function();
++  } catch (const std::exception &error) {
++    resolver = [message = std::string(error.what())](jsi::Runtime &) {
++      return message;
++    };
++  } catch (...) {
++    resolver = [](jsi::Runtime &) {
++      return std::string("Unknown native error");
++    };
++  }
+ #endif
+   callInvoker->invokeAsync(
+       [resolver = std::move(resolver), reject = std::move(reject), resolve = std::move(resolve)](
