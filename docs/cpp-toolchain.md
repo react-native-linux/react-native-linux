@@ -325,10 +325,8 @@ what puts it on `ListErrors` as well as the trace:
 ```
 
 It returns the classified outcome rather than a bare "did this close" bool, so `WaylandWindow::dispatchWithTimeout`
-can act on `Retry` instead of merely not closing on it: a `Retry` from `wl_display_flush` polls the display fd for
-`POLLOUT`, bounded by the same timeout the read side polls `POLLIN` with, and retries the flush — rather than
-falling through to a read poll that would leave the pending request unsent — and gives up (without closing) if
-that poll times out.
+can act on `Retry` instead of merely not closing on it: a `Retry` from `wl_display_flush` adds `POLLOUT` to the one
+poll that also watches for events and wakes, and the next call flushes the rest.
 
 `--inject-protocol-error` and `--inject-protocol-error-after-frame` are the fault-injection hooks this needed to
 prove end to end: both acknowledge the initial `xdg_surface.configure` a second time with a serial no `configure`
