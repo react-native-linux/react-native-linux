@@ -20,14 +20,11 @@ namespace react_native_linux {
  */
 class AudioApiDecoder final : public audioapi::decoding::OsDecoderBase {
 public:
-    /** What kind of file it is, by its first bytes. Empty for one that is miniaudio's to try. */
-    static std::string recognises(const audioapi::decoding::LocalFileSource& source);
-    static std::string recognises(const audioapi::decoding::EncodedMemorySource& source);
-
     AudioApiDecoder() = default;
     ~AudioApiDecoder() override;
     DELETE_COPY_AND_MOVE(AudioApiDecoder);
 
+    /** The error is empty for what is miniaudio's to try. */
     audioapi::decoding::DecoderResult open(const audioapi::decoding::LocalFileSource& source);
     audioapi::decoding::DecoderResult open(const audioapi::decoding::EncodedMemorySource& source);
 
@@ -39,7 +36,7 @@ private:
         void operator()(AAC_DECODER_INSTANCE* decoder) const noexcept;
     };
 
-    std::string openInput(const std::string& kind, AudioInput input, std::uint64_t size);
+    audioapi::decoding::DecoderResult openInput(AudioInput input, std::uint64_t size);
     std::string prepare(Mp4Audio audio);
     bool decodeUnit(const Mp4Unit& unit);
     bool decodeNext();

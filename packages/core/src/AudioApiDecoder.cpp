@@ -24,12 +24,11 @@ using audioapi::decoding::LocalFileSource;
 
 static_assert(sizeof(INT_PCM) == sizeof(std::int16_t));
 
-constexpr std::size_t kMaximumUnitSize = 8192;
 constexpr std::size_t kMaximumSamplesPerUnit = std::size_t{8} * 2048;
 constexpr std::size_t kUnitsBeforeSeekTarget = 2;
 constexpr int kUsac = 42;
-constexpr const char* kSpecialFile = "directory or device";
 constexpr const char* kMp4 = "MP4";
+constexpr const char* kOutOfMemory = "Cannot decode: out of memory";
 
 std::shared_ptr<const int> openFile(const std::string& path) {
     return {new int(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK)), [](const int* file) {
@@ -52,6 +51,7 @@ bool readFully(int file, std::uint64_t offset, std::span<std::uint8_t> destinati
     return true;
 }
 
+/** Empty for what is miniaudio's to try. */
 std::string kindOf(std::string_view start) {
     if (start.size() >= 8 && start.substr(4, 4) == "ftyp") {
         return kMp4;
@@ -69,34 +69,7 @@ std::string kindOf(std::string_view start) {
     return {};
 }
 
-DecoderResult resultOf(const std::string& problem) {
-    if (problem.empty()) {
-        return Ok(audioapi::None);
-    }
-    return Err(problem);
-}
-
 } // namespace
-
-std::string AudioApiDecoder::recognises(const LocalFileSource& source) {
-    const std::shared_ptr<const int> file = openFile(source.path);
-
-    struct stat status {};
-
-    if (*file < 0 || ::fstat(*file, &status) != 0) {
-        return {};
-    }
-    if (!S_ISREG(status.st_mode)) {
-        return kSpecialFile;
-    }
-    std::array<char, 8> start{};
-    const ssize_t count = ::pread(*file, start.data(), start.size(), 0);
-    return kindOf({start.data(), static_cast<std::size_t>(std::max<ssize_t>(count, 0))});
-}
-
-std::string AudioApiDecoder::recognises(const EncodedMemorySource& source) {
-    return kindOf({reinterpret_cast<const char*>(source.data.data()), source.data.size()});
-}
 
 AudioApiDecoder::~AudioApiDecoder() { close(); }
 
@@ -110,26 +83,28 @@ void AudioApiDecoder::releaseImpl() {
     units_ = {};
 }
 
-DecoderResult AudioApiDecoder::open(const LocalFileSource& source) {
+DecoderResult AudioApiDecoder::open(const LocalFileSource& source) try {
     const std::shared_ptr<const int> file = openFile(source.path);
 
     struct stat status {};
 
     if (*file < 0 || ::fstat(*file, &status) != 0) {
-        return Err("Cannot open the file");
+        return Err(std::string());
     }
-    return resultOf(openInput(
-        recognises(source),
-        [file](std::uint64_t offset, std::span<std::uint8_t> destination) {
-            return readFully(*file, offset, destination);
-        },
-        static_cast<std::uint64_t>(status.st_size)));
+    if (!S_ISREG(status.st_mode)) {
+        return Err("Cannot decode this on Linux: directory or device");
+    }
+    return openInput([file](std::uint64_t offset,
+                            std::span<std::uint8_t> destination) { return readFully(*file, offset, destination); },
+                     static_cast<std::uint64_t>(status.st_size));
+} catch (const std::bad_alloc&) {
+
+    return Err(kOutOfMemory);
 }
 
-DecoderResult AudioApiDecoder::open(const EncodedMemorySource& source) {
+DecoderResult AudioApiDecoder::open(const EncodedMemorySource& source) try {
     const auto data = std::make_shared<const std::vector<std::uint8_t>>(source.data);
-    return resultOf(openInput(
-        recognises(source),
+    return openInput(
         [data](std::uint64_t offset, std::span<std::uint8_t> destination) {
             if (offset > data->size() || destination.size() > data->size() - offset) {
                 return false;
@@ -137,28 +112,34 @@ DecoderResult AudioApiDecoder::open(const EncodedMemorySource& source) {
             std::memcpy(destination.data(), data->data() + offset, destination.size());
             return true;
         },
-        data->size()));
+        data->size());
+} catch (const std::bad_alloc&) {
+
+    return Err(kOutOfMemory);
 }
 
-std::string AudioApiDecoder::openInput(const std::string& kind, AudioInput input, std::uint64_t size) {
+DecoderResult AudioApiDecoder::openInput(AudioInput input, std::uint64_t size) {
     close();
-    if (kind != kMp4) {
-        return "Cannot decode this on Linux: " + kind;
+    std::string start(std::min<std::uint64_t>(size, 8), '\0');
+    if (!input(0, {reinterpret_cast<std::uint8_t*>(start.data()), start.size()})) {
+        return Err(std::string());
     }
-    try {
-        std::variant<Mp4Audio, std::string> audio = readMp4Audio(input, size);
-        if (const std::string* problem = std::get_if<std::string>(&audio)) {
-            return "Cannot decode: " + *problem;
-        }
-        input_ = std::move(input);
-        encoded_.resize(kMaximumUnitSize);
-        decoded_.resize(kMaximumSamplesPerUnit);
-        const std::string problem = prepare(std::get<Mp4Audio>(std::move(audio)));
-        open_ = problem.empty();
-        return problem;
-    } catch (const std::bad_alloc&) {
-        return "Cannot decode: out of memory";
+    if (const std::string kind = kindOf(start); kind != kMp4) {
+        return Err(kind.empty() ? kind : "Cannot decode this on Linux: " + kind);
     }
+    std::variant<Mp4Audio, std::string> audio = readMp4Audio(input, size);
+    if (const std::string* problem = std::get_if<std::string>(&audio)) {
+        return Err("Cannot decode: " + *problem);
+    }
+    input_ = std::move(input);
+    encoded_.resize(kMaximumUnitSize);
+    decoded_.resize(kMaximumSamplesPerUnit);
+    std::string problem = prepare(std::get<Mp4Audio>(std::move(audio)));
+    open_ = problem.empty();
+    if (!open_) {
+        return Err(std::move(problem));
+    }
+    return Ok(audioapi::None);
 }
 
 /** Decodes up to the first good unit, because only the decoder's output says the rate and the channels. */
@@ -175,6 +156,8 @@ std::string AudioApiDecoder::prepare(Mp4Audio audio) {
         return "Cannot decode: xHE-AAC";
     }
     ::aacDecoder_SetParam(decoder_.get(), AAC_PCM_LIMITER_ENABLE, 0);
+    // By default it changes the loudness of files that carry one, which can clip without the limiter.
+    ::aacDecoder_SetParam(decoder_.get(), AAC_DRC_REFERENCE_LEVEL, -1);
     // The default method delays the sound by a frame.
     ::aacDecoder_SetParam(decoder_.get(), AAC_CONCEAL_METHOD, 1);
 
@@ -192,12 +175,13 @@ std::string AudioApiDecoder::prepare(Mp4Audio audio) {
     drainedUnits_ = (stream.outputDelay + framesPerUnit_ - 1) / framesPerUnit_ + 1;
 
     const auto rate = static_cast<std::uint32_t>(outputSampleRate_);
-    start_ = scaleRounded(audio.skip.ticks, audio.skip.timescale, rate) + stream.outputDelay;
-    const std::uint64_t end = units_.size() * framesPerUnit_ + stream.outputDelay;
-    if (start_ >= end) {
+    const std::uint64_t skipped = scaleRounded(audio.skip.ticks, audio.skip.timescale, rate);
+    const std::uint64_t decoded = units_.size() * framesPerUnit_;
+    if (skipped >= decoded) {
         return "Cannot decode: MP4 file without sound";
     }
-    totalPcmFrames_ = std::min(scaleRounded(audio.length.ticks, audio.length.timescale, rate), end - start_);
+    start_ = skipped + stream.outputDelay;
+    totalPcmFrames_ = std::min(scaleRounded(audio.length.ticks, audio.length.timescale, rate), decoded - skipped);
     restartAt(0);
     return {};
 }

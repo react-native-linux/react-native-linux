@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <functional>
 #include <gtest/gtest.h>
+#include <new>
 
 namespace react_native_linux {
 namespace {
@@ -185,6 +186,10 @@ const Case kTimes[] = {
      std::string("0/44100 5000/44100") + kUnits},
     {"EmptyMetadata", [](File& file) { file.tags = box("udta", box("meta", u32(0))); },
      std::string("0/44100 5000/44100") + kUnits},
+    {"QuickTimeMetadata", [](File& file) { file.tags = box("udta", box("meta", box("hdlr", std::string(25, '\0')))); },
+     std::string("0/44100 5000/44100") + kUnits},
+    {"DamagedUserData", [](File& file) { file.tags = box("udta", u32(500) + "meta"); },
+     std::string("0/44100 5000/44100") + kUnits},
     {"MoreTimesThanUnits",
      [](File& file) { file.times = table("stts", {u32(4) + u32(1000), u32(0xFFFFFFFF) + u32(10)}); },
      std::string("0/44100 4010/44100") + kUnits},
@@ -193,6 +198,8 @@ const Case kTimes[] = {
 
 const Case kStructures[] = {
     {"LongOffsets", [](File& file) { file.offsets = table("co64", {number(16, 8), number(36, 8), number(56, 8)}); },
+     std::string("0/44100 5000/44100") + kUnits},
+    {"Mpeg2", [](File& file) { file.descriptions = table("stsd", {soundEntry(esds(0x67))}); },
      std::string("0/44100 5000/44100") + kUnits},
     {"OneSizeForAll", [](File& file) { file.sizes = box("stsz", u32(0) + u32(10) + u32(5)); },
      std::string("0/44100 5000/44100") + kUnits},
@@ -318,6 +325,12 @@ TEST(AudioApiMp4IndexTest, ReportsInputThatCannotBeRead) {
     }
 }
 
+TEST(AudioApiMp4IndexTest, ReportsThatTheMemoryIsFull) {
+    const auto result =
+        readMp4Audio([](std::uint64_t, std::span<std::uint8_t>) -> bool { throw std::bad_alloc(); }, 100);
+    EXPECT_EQ(std::get<std::string>(result), "out of memory");
+}
+
 TEST(AudioApiMp4IndexTest, SurvivesEveryChangedByteOfTheIndex) {
     File file;
     file.edits = box("edts", table("elst", {edit(50, 1024)}));
@@ -342,6 +355,7 @@ TEST(AudioApiMp4IndexTest, ScalesWithoutOverflow) {
     EXPECT_EQ(scaleRounded(8821, 44100, 48000), 9601U);
     EXPECT_EQ(scaleRounded(1, 2, 1), 1U);
     EXPECT_EQ(scaleRounded(1, 3, 1), 0U);
+    EXPECT_EQ(scaleRounded(UINT64_MAX, 1, 2), UINT64_MAX);
     EXPECT_EQ(scaleRounded(UINT64_MAX / 768000, 768000, 768000), UINT64_MAX / 768000);
 }
 

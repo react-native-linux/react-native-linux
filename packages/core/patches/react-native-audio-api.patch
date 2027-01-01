@@ -121,10 +121,11 @@
    bool isDriverRunning() const override;
 --- a/audioapi/core/sources/AudioFileSourceNode.cpp
 +++ b/audioapi/core/sources/AudioFileSourceNode.cpp
-@@ -43,17 +43,6 @@
+@@ -42,17 +42,6 @@
+           static_cast<int>(context->getSampleRate() * ON_BUFFERING_STATE_DEBOUNCE_INTERVAL)) {
    decoderState_->playbackRate.store(options.playbackRate, std::memory_order_release);
    decoderState_->preservesPitch.store(options.preservesPitch, std::memory_order_release);
- 
+-
 -  const bool useFilePath = !options.filePath.empty();
 -  const bool useData = !options.data.empty();
 -  const bool useUrl = !options.sourceUrl.empty();
@@ -135,10 +136,29 @@
 -        "AudioFileSourceNode requires a file path, remote URL, or memory data to initialize");
 -    return;
 -  }
--
+ 
    if (!initDecoder(context, options)) {
      return;
+@@ -215,7 +204,7 @@
    }
+ 
+   DecoderData drop;
+-  while (frameReceiver_->try_receive(drop) == ResponseStatus::SUCCESS) {}
++  while (readNextFrameChunk(drop)) {}
+ }
+ 
+ void AudioFileSourceNode::handlePitchPreservationModeChanged() {
+@@ -430,8 +419,9 @@
+   } else {
+     seconds = std::max(0.0, seconds);
+   }
+-  decoderState_->pendingOffloadedSeeks.fetch_add(1, std::memory_order_acq_rel);
++  // Counted once sent, so that the daemon finds every seek it reads in the count.
+   commandSender_.send(SeekRequest{seconds});
++  decoderState_->pendingOffloadedSeeks.fetch_add(1, std::memory_order_acq_rel);
+ }
+ 
+ bool AudioFileSourceNode::readNextFrameChunk(DecoderData &outData) {
 --- a/audioapi/core/utils/Locker.h
 +++ b/audioapi/core/utils/Locker.h
 @@ -1,6 +1,7 @@
@@ -242,7 +262,7 @@
  #include <audioapi/decoding/DecoderFactory.h>
  #include <audioapi/decoding/OSDecoding.h>
  #include <audioapi/decoding/backends/MiniAudioDecoder.h>
-@@ -47,19 +49,21 @@
+@@ -47,19 +49,22 @@
      decoder->close();
      return Err(opened.unwrap_err());
    }
@@ -257,9 +277,10 @@
 -#if RN_AUDIO_API_HAS_OS_DECODER
 -  if (auto result = createAndOpen<os_decoder::Decoder>(source); result.is_ok()) {
 -    return result;
-+  if (!os_decoder::Decoder::recognises(source).empty()) {
-+    return react_native_linux::atSampleRate(
-+        createAndOpen<os_decoder::Decoder>(source), source.sampleRate);
++  // Its error is empty for a source that is not its to decode.
++  if (auto result = createAndOpen<os_decoder::Decoder>(source);
++      result.is_ok() || !result.unwrap_err().empty()) {
++    return react_native_linux::atSampleRate(std::move(result), source.sampleRate);
    }
 -#endif
  
@@ -286,18 +307,38 @@
  #endif
 --- a/audioapi/decoding/SeekDecoderDaemon.cpp
 +++ b/audioapi/decoding/SeekDecoderDaemon.cpp
-@@ -69,17 +69,18 @@
-   bool seekSucceeded =
-       decoder_ && decoder_->isOpen() && decoder_->seekToTime(latestReq.seconds).is_ok();
+@@ -53,33 +53,30 @@
+   SeekRequest seekReq;
+   SeekRequest latestReq;
+   bool seekHappened = false;
+-  int drainedCount = 0;
++  // Not the number received: a full pipe drops the oldest seeks.
++  const int sentCount = sharedState_->pendingOffloadedSeeks.load(std::memory_order_acquire);
  
--  // Always release the gate — we consumed the commands regardless of seek outcome
+   // Fast-drain the command SPSC pipe to grab ONLY the final target position
+   while (commandReceiver_.try_receive(seekReq) == ResponseStatus::SUCCESS) {
+     latestReq = seekReq;
+     seekHappened = true;
+-    drainedCount++;
+   }
+ 
+-  if (!seekHappened) {
+-    return std::nullopt;
+-  }
++  const bool seekSucceeded = seekHappened && decoder_ && decoder_->isOpen() &&
++      decoder_->seekToTime(latestReq.seconds).is_ok();
+ 
+-  bool seekSucceeded =
+-      decoder_ && decoder_->isOpen() && decoder_->seekToTime(latestReq.seconds).is_ok();
 +  // Drain stale pre-seek frames out of the pipe so old audio doesn't play
 +  DecoderData drop;
 +  while (seekSucceeded && frameReceiverForDrain_->try_receive(drop) == ResponseStatus::SUCCESS) {}
-+
+ 
+-  // Always release the gate — we consumed the commands regardless of seek outcome
+-  sharedState_->pendingOffloadedSeeks.fetch_sub(drainedCount, std::memory_order_release);
 +  // Always release the gate — we consumed the commands regardless of seek outcome.
 +  // Only now, because an open gate lets the audio thread receive.
-   sharedState_->pendingOffloadedSeeks.fetch_sub(drainedCount, std::memory_order_release);
++  sharedState_->pendingOffloadedSeeks.fetch_sub(sentCount, std::memory_order_release);
  
    if (!seekSucceeded) {
      return std::nullopt;

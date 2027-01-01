@@ -1,3 +1,5 @@
+#include "AudioApiResampler.h"
+
 #include <algorithm>
 #include <audioapi/decoding/AudioDecoding.h>
 #include <audioapi/decoding/DecoderFactory.h>
@@ -6,6 +8,7 @@
 #include <gtest/gtest.h>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if !__has_feature(address_sanitizer) && !__has_feature(thread_sanitizer)
@@ -23,7 +26,7 @@ using audioapi::decoding::LocalFileSource;
 using Samples = std::vector<float>;
 
 /**
- * The sounds are made by `fixtures.py` in docs/cpp-toolchain.md. "noise" repeats nowhere, so it matches itself at one
+ * scripts/make-test-audio.ts makes the sounds. "noise" repeats nowhere, so it matches itself at one
  * position only.
  */
 std::string asset(const std::string& name) { return std::string(RNL_TEST_ASSET_DIR "/rnl-test-") + name; }
@@ -109,7 +112,7 @@ bool isRefusedHeAac(const std::string& name) {
 
 TEST_P(AudioApiPositionTest, StartsAndEndsWithTheOriginal) {
     if (isRefusedHeAac(GetParam())) {
-        return;
+        GTEST_SKIP() << "the installed fdk-aac is built without HE-AAC";
     }
     for (const int rate : {0, 44100, 48000}) {
         const std::size_t length = rate == 48000 ? 9600 : 8820;
@@ -197,7 +200,7 @@ INSTANTIATE_TEST_SUITE_P(Formats, AudioApiSeekTest,
 /** Its treble may come back later than its bass, so only the position is exact. */
 TEST(AudioApiDecoderTest, SeeksInHeAac) {
     if (isRefusedHeAac("noise-he.m4a")) {
-        return;
+        GTEST_SKIP() << "the installed fdk-aac is built without HE-AAC";
     }
     const DecoderPtr decoder = open("noise-he.m4a", 0);
     ASSERT_TRUE(decoder->seekToTime(4410 / 44100.0).is_ok());
@@ -268,9 +271,16 @@ std::vector<std::uint8_t> flacWithOneHertz() {
     return bytes;
 }
 
-std::vector<std::uint8_t> waveWithOneHertz() {
-    std::string wave("RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\1\0\1\0\1\0\0\0\2\0\0\0\2\0\x10\0data\4\0\0\0\1\1\1\1", 48);
-    return text(wave);
+std::string littleEndian(std::uint32_t value) {
+    return {static_cast<char>(value), static_cast<char>(value >> 8U), static_cast<char>(value >> 16U),
+            static_cast<char>(value >> 24U)};
+}
+
+/** Mono, 8 bits. */
+std::vector<std::uint8_t> wave(std::uint32_t rate, std::uint32_t claimedFrames, std::size_t frames) {
+    using std::string_literals::operator""s;
+    return text("RIFF"s + littleEndian(36 + claimedFrames) + "WAVEfmt \x10\0\0\0\1\0\1\0"s + littleEndian(rate) +
+                littleEndian(rate) + "\1\0\x08\0data"s + littleEndian(claimedFrames) + std::string(frames, '\x90'));
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -281,7 +291,7 @@ INSTANTIATE_TEST_SUITE_P(
         RefusedCase{"Adts", text("\xFF\xF1 and more"), "Cannot decode this on Linux: ADTS"},
         RefusedCase{"Alac", replaced("noise.m4a", "mp4a", "alac"), "Cannot decode: MP4 sound of type alac"},
         RefusedCase{"Encrypted", replaced("noise.m4a", "mp4a", "enca"), "Cannot decode: MP4 sound of type enca"},
-        RefusedCase{"WaveOfOneHertz", waveWithOneHertz(), "Cannot decode: a sample rate of 1 Hz"},
+        RefusedCase{"WaveOfOneHertz", wave(1, 4, 4), "Cannot decode: a sample rate of 1 Hz"},
         RefusedCase{"FlacOfOneHertz", flacWithOneHertz(), "Cannot decode: a sample rate of 1 Hz"},
         RefusedCase{"Junk", text(std::string(4096, 'x')),
                     "Cannot decode encoded memory: unsupported or invalid audio format"}),
@@ -290,13 +300,67 @@ INSTANTIATE_TEST_SUITE_P(
 #ifdef RNL_IS_FAST
 /** 350 seconds at 3 kHz are a megabyte, and a gigabyte at 768 kHz. That takes the sanitizers too long. */
 TEST(AudioApiDecoderTest, RefusesToFillTheMemory) {
-    std::string wave("RIFF\0\0\0\0WAVEfmt \x10\0\0\0\1\0\1\0\xB8\x0B\0\0\xB8\x0B\0\0\1\0\x08\0data\xF0\x05\x10\0", 44);
-    wave.append(0x1005F0, '\x80');
-    const auto result = audioapi::audiodecoding::decodeWithMemoryBlock(wave.data(), wave.size(), 768000);
+    const std::vector<std::uint8_t> sound = wave(3000, 0x1005F0, 0x1005F0);
+    const auto result = audioapi::audiodecoding::decodeWithMemoryBlock(sound.data(), sound.size(), 768000);
     ASSERT_TRUE(result.is_err());
     EXPECT_EQ(result.unwrap_err(), "Cannot decode: too long to decode into memory");
 }
 #endif
+
+TEST(AudioApiDecoderTest, EndsWhereAShortenedWaveEnds) {
+    const auto read = [](std::size_t frames) {
+        const DecoderPtr decoder =
+            audioapi::decoding::createDecoder(EncodedMemorySource{wave(24000, 1000, frames), 48000}).unwrap();
+        return std::pair{readAll(*decoder).size(), readAll(*decoder).size()};
+    };
+    EXPECT_EQ(read(600), (std::pair<std::size_t, std::size_t>{1200, 0}));
+    EXPECT_EQ(read(0), (std::pair<std::size_t, std::size_t>{0, 0}));
+}
+
+/** Seeks once, when the resampler starts. */
+class SourceThatSeeksOnce final : public audioapi::decoding::AudioDecoderBackend {
+public:
+    SourceThatSeeksOnce() {
+        outputChannels_ = 1;
+        outputSampleRate_ = 24000;
+        totalPcmFrames_ = 24000;
+    }
+
+    std::size_t readPcmFrames(float* interleaved, std::size_t frameCount) override {
+        std::fill_n(interleaved, frameCount, 0.5F);
+        return frameCount;
+    }
+
+    audioapi::decoding::DecoderResult seekToTime(double /*seconds*/) override {
+        if (std::exchange(hasSeeked_, true)) {
+            return audioapi::Err("gone");
+        }
+        return audioapi::Ok(audioapi::None);
+    }
+
+    void close() override {}
+
+    [[nodiscard]] bool isOpen() const override { return true; }
+
+private:
+    bool hasSeeked_{false};
+};
+
+/** An open decoder without sound is at its end, which a file source ends with. A closed one it would ask forever. */
+TEST(AudioApiDecoderTest, IsSilentButOpenAfterAFailedSeek) {
+    const DecoderPtr decoder =
+        atSampleRate(audioapi::Ok(DecoderPtr(std::make_unique<SourceThatSeeksOnce>())), 48000).unwrap();
+    Samples samples(1000);
+    ASSERT_EQ(decoder->readPcmFrames(samples.data(), samples.size()), samples.size());
+    EXPECT_TRUE(decoder->seekToTime(0.5).is_err());
+    EXPECT_EQ(decoder->readPcmFrames(samples.data(), samples.size()), 0U);
+    EXPECT_TRUE(decoder->isOpen());
+}
+
+TEST(AudioApiDecoderTest, RefusesARateAboveTheConverters) {
+    EXPECT_EQ(problemOf(audioapi::decoding::createDecoder(LocalFileSource{asset("tiny.flac"), 768001})),
+              "Cannot decode: a sample rate of 768001 Hz");
+}
 
 TEST(AudioApiDecoderTest, RefusesADirectory) {
     EXPECT_EQ(problemOf(audioapi::decoding::createDecoder(LocalFileSource{"/tmp", 0})),

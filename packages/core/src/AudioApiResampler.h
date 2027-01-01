@@ -21,8 +21,8 @@ public:
 
     std::size_t readPcmFrames(float* interleaved, std::size_t frameCount) override;
     audioapi::decoding::DecoderResult seekToTime(double seconds) override;
-    void setPreferThroughput(bool preferThroughput) override;
     void close() override;
+    /** Also after a seek that failed, which ends the sound: a file source would ask a closed decoder for ever. */
     [[nodiscard]] bool isOpen() const override;
 
 private:

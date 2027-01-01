@@ -68,7 +68,11 @@ DecoderResult AudioApiResampler::restartAt(std::uint64_t frame) {
     blockFrames_ = 0;
     edgeFrame_.clear();
     hasEnded_ = false;
-    return source_->seekToTime(static_cast<double>(sourcePosition_) / sourceRate_);
+    DecoderResult started = source_->seekToTime(static_cast<double>(sourcePosition_) / sourceRate_);
+    if (started.is_err()) {
+        converter_.reset();
+    }
+    return started;
 }
 
 /** Feeds the converter once, which may give nothing yet. False if the source has no frame at all. */
@@ -78,12 +82,12 @@ bool AudioApiResampler::convertNext() {
         blockFrames_ = source_->readPcmFrames(block_.data(), kBlockFrames);
         sourcePosition_ += blockFrames_;
         hasEnded_ = blockFrames_ == 0;
-        if (edgeFrame_.empty()) {
-            if (hasEnded_) {
-                return false;
-            }
+        if (edgeFrame_.empty() && !hasEnded_) {
             edgeFrame_.assign(block_.begin(), block_.begin() + outputChannels_);
         }
+    }
+    if (edgeFrame_.empty()) {
+        return false;
     }
 
     std::size_t frames = kBlockFrames;
@@ -109,7 +113,7 @@ bool AudioApiResampler::convertNext() {
 }
 
 std::size_t AudioApiResampler::readPcmFrames(float* interleaved, std::size_t frameCount) {
-    if (!isOpen() || interleaved == nullptr) {
+    if (converter_ == nullptr || interleaved == nullptr) {
         return 0;
     }
     const auto channels = static_cast<std::size_t>(outputChannels_);
@@ -152,15 +156,13 @@ DecoderResult AudioApiResampler::seekToTime(double seconds) {
     return restartAt(static_cast<std::uint64_t>(std::llround(std::clamp(seconds * outputSampleRate_, 0.0, end))));
 }
 
-void AudioApiResampler::setPreferThroughput(bool preferThroughput) { source_->setPreferThroughput(preferThroughput); }
-
 void AudioApiResampler::close() {
     source_->close();
     converter_.reset();
     resetOpenMetadata();
 }
 
-bool AudioApiResampler::isOpen() const { return converter_ != nullptr; }
+bool AudioApiResampler::isOpen() const { return source_->isOpen(); }
 
 CreateDecoderResult atSampleRate(CreateDecoderResult decoder, int sampleRate) {
     if (decoder.is_err()) {

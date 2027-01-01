@@ -192,6 +192,32 @@ report(async () => {
               "[[200,true],[0,false],[0,false],[0,false]]");
 }
 
+/** The seek queue holds 15, and the decoder reads and drains on a thread of its own. */
+TEST(AudioApiModuleTest, PlaysOnAfterManySeeksAtOnce) {
+    EXPECT_EQ(probe(std::string(kWave) + "const source = '" RNL_TEST_ASSET_DIR "/rnl-test-noise.m4a';" + R"JAVASCRIPT(
+report(async () => {
+  const context = createOfflineAudioContext(1, 48000, 48000);
+  const node = context.createFileSource({ source, loop: true });
+  node.connect(context.destination);
+  node.start(0);
+  const sound = wave(96000);
+  const pauses = [0.1, 0.2, 0.3, 0.4, 0.5].map((time) => context.suspend(time));
+  const rendering = context.startRendering();
+  for (const pause of pauses) {
+    await pause;
+    for (let count = 0; count < 20; count += 1) {
+      node.seekToTime(count / 200);
+      node.preservesPitch = count % 2 === 0;
+    }
+    for (let count = 0; count < 5; count += 1) { await decoder.decodeWithMemoryBlock(sound, 44100); }
+    context.resume();
+  }
+  const output = (await rendering).getChannelData(0);
+  return [0.1, 0.2, 0.3, 0.4, 0.5].map((time) => lastSound(output.slice(time * 48000, time * 48000 + 4800)) >= 0);
+});)JAVASCRIPT"),
+              "[true,true,true,true,true]");
+}
+
 TEST(AudioApiModuleTest, RejectsSoundItCannotDecode) {
     const std::filesystem::path directory = std::filesystem::path(::testing::TempDir()) / "rnl-undecodable";
     std::filesystem::create_directories(directory);

@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <exception>
+#include <limits>
+#include <new>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -17,11 +18,12 @@ using Bytes = std::span<const std::uint8_t>;
 
 constexpr std::uint64_t kMaximumIndexSize = 16U << 20U;
 constexpr std::uint32_t kMaximumUnits = 1U << 20U;
-constexpr std::uint32_t kMaximumUnitSize = 8192;
 constexpr std::size_t kBoxHeaderSize = 8;
 constexpr std::size_t kLongBoxHeaderSize = 16;
 constexpr std::size_t kEntryCountSize = 8;
+constexpr const char* kDamaged = "damaged MP4 file";
 constexpr std::uint8_t kMpeg4Audio = 0x40;
+constexpr std::uint8_t kMpeg2LowComplexityAudio = 0x67;
 
 void require(bool condition, std::string_view problem) {
     if (!condition) {
@@ -30,7 +32,7 @@ void require(bool condition, std::string_view problem) {
 }
 
 Bytes slice(Bytes bytes, std::size_t offset, std::size_t size) {
-    require(offset <= bytes.size() && size <= bytes.size() - offset, "damaged MP4 file");
+    require(offset <= bytes.size() && size <= bytes.size() - offset, kDamaged);
     return bytes.subspan(offset, size);
 }
 
@@ -44,6 +46,26 @@ std::uint64_t number(Bytes bytes, std::size_t offset, std::size_t size) {
 
 std::uint32_t number32(Bytes bytes, std::size_t offset) { return static_cast<std::uint32_t>(number(bytes, offset, 4)); }
 
+struct BoxHeader {
+    std::string type;
+    std::size_t length;
+    std::uint64_t boxSize;
+};
+
+/** `left` is what a box without a size takes. */
+BoxHeader readBoxHeader(Bytes bytes, std::uint64_t left) {
+    const Bytes type = slice(bytes, 4, 4);
+    BoxHeader header{{type.begin(), type.end()}, kBoxHeaderSize, number32(bytes, 0)};
+    if (header.boxSize == 1) {
+        header.length = kLongBoxHeaderSize;
+        header.boxSize = number(bytes, kBoxHeaderSize, 8);
+    } else if (header.boxSize == 0) {
+        header.boxSize = left;
+    }
+    require(header.boxSize >= header.length, kDamaged);
+    return header;
+}
+
 struct Box {
     std::string type;
     Bytes body;
@@ -54,18 +76,10 @@ std::optional<Box> takeBox(Bytes& bytes) {
     if (bytes.size() < kBoxHeaderSize) {
         return std::nullopt;
     }
-    const Bytes type = slice(bytes, 4, 4);
-    std::uint64_t size = number32(bytes, 0);
-    std::size_t header = kBoxHeaderSize;
-    if (size == 1) {
-        size = number(bytes, kBoxHeaderSize, 8);
-        header = kLongBoxHeaderSize;
-    } else if (size == 0) {
-        size = bytes.size();
-    }
-    require(size >= header && size <= bytes.size(), "damaged MP4 file");
-    Box box{{type.begin(), type.end()}, bytes.subspan(header, size - header)};
-    bytes = bytes.subspan(size);
+    const BoxHeader header = readBoxHeader(bytes, bytes.size());
+    require(header.boxSize <= bytes.size(), kDamaged);
+    Box box{header.type, bytes.subspan(header.length, header.boxSize - header.length)};
+    bytes = bytes.subspan(header.boxSize);
     return box;
 }
 
@@ -93,25 +107,20 @@ std::uint32_t entryCount(Bytes table, std::size_t entrySize) {
 
 std::vector<std::uint8_t> readIndex(const AudioInput& input, std::uint64_t size) {
     for (std::uint64_t offset = 0; offset < size && size - offset >= kBoxHeaderSize;) {
-        std::array<std::uint8_t, kLongBoxHeaderSize> header{};
-        require(input(offset, std::span(header).first(std::min<std::uint64_t>(header.size(), size - offset))),
-                "MP4 file cannot be read");
-        std::uint64_t boxSize = number32(header, 0);
-        if (boxSize == 1) {
-            boxSize = number(header, kBoxHeaderSize, 8);
-        } else if (boxSize == 0) {
-            boxSize = size - offset;
-        }
-        require(boxSize >= kBoxHeaderSize, "damaged MP4 file");
-        if (std::string_view(reinterpret_cast<const char*>(header.data()) + 4, 4) == "moov") {
-            require(boxSize <= size - offset, "MP4 file cut off in its index");
-            require(boxSize <= kMaximumIndexSize, "MP4 index above 16 MB");
-            std::vector<std::uint8_t> index(boxSize);
+        const std::uint64_t left = size - offset;
+        std::array<std::uint8_t, kLongBoxHeaderSize> bytes{};
+        const std::span start = std::span(bytes).first(std::min<std::uint64_t>(bytes.size(), left));
+        require(input(offset, start), "MP4 file cannot be read");
+        const BoxHeader header = readBoxHeader(start, left);
+        if (header.type == "moov") {
+            require(header.boxSize <= left, "MP4 file cut off in its index");
+            require(header.boxSize <= kMaximumIndexSize, "MP4 index above 16 MB");
+            std::vector<std::uint8_t> index(header.boxSize);
             require(input(offset, index), "MP4 file cannot be read");
             return index;
         }
-        require(boxSize <= size - offset, "MP4 file without an index");
-        offset += boxSize;
+        require(header.boxSize <= left, "MP4 file without an index");
+        offset += header.boxSize;
     }
     throw std::runtime_error("MP4 file without an index");
 }
@@ -131,7 +140,7 @@ Bytes takeDescriptor(Bytes& bytes, std::uint8_t tag) {
     std::size_t header = 1;
     std::size_t size = 0;
     for (bool more = true; more; ++header) {
-        require(header <= 4, "damaged MP4 file");
+        require(header <= 4, kDamaged);
         const std::uint64_t byte = number(bytes, header, 1);
         size = size << 7U | (byte & 0x7FU);
         more = (byte & 0x80U) != 0;
@@ -145,12 +154,12 @@ std::vector<std::uint8_t> decoderConfiguration(Bytes sampleDescriptions) {
     require(number32(sampleDescriptions, 4) == 1, "MP4 sound that changes its format");
     Bytes entries = sampleDescriptions.subspan(kEntryCountSize);
     const std::optional<Box> entry = takeBox(entries);
-    require(entry.has_value(), "damaged MP4 file");
+    require(entry.has_value(), kDamaged);
     require(entry->type == "mp4a", "MP4 sound of type " + entry->type);
 
     constexpr std::array<std::size_t, 3> kEntryHeaderSizes{28, 44, 64};
     const std::uint64_t version = number(entry->body, 8, 2);
-    require(version < kEntryHeaderSizes.size(), "damaged MP4 file");
+    require(version < kEntryHeaderSizes.size(), kDamaged);
     const std::size_t headerSize = kEntryHeaderSizes.at(version);
     const Bytes extensions =
         slice(entry->body, headerSize, entry->body.size() - std::min(headerSize, entry->body.size()));
@@ -164,7 +173,8 @@ std::vector<std::uint8_t> decoderConfiguration(Bytes sampleDescriptions) {
     description = description.subspan(3);
     Bytes decoder = takeDescriptor(description, 4);
     const std::uint64_t objectType = number(decoder, 0, 1);
-    require(objectType == kMpeg4Audio, "MP4 sound other than AAC, object type " + std::to_string(objectType));
+    require(objectType == kMpeg4Audio || objectType == kMpeg2LowComplexityAudio,
+            "MP4 sound other than AAC, object type " + std::to_string(objectType));
     decoder = slice(decoder, 13, decoder.size() - std::min<std::size_t>(13, decoder.size()));
     const Bytes configuration = takeDescriptor(decoder, 5);
     return {configuration.begin(), configuration.end()};
@@ -194,7 +204,7 @@ std::vector<Mp4Unit> readUnits(Bytes samples, std::uint64_t fileSize) {
         const std::uint32_t unitsPerChunk = number32(entry, 4);
         require(number32(entry, 0) == nextChunk && endChunk > nextChunk && endChunk <= chunkCount + 1 &&
                     unitsPerChunk > 0 && number32(entry, 8) == 1,
-                "damaged MP4 file");
+                kDamaged);
         for (; nextChunk < endChunk; ++nextChunk) {
             std::uint64_t offset =
                 number(offsets, kEntryCountSize + (std::size_t{nextChunk} - 1) * offsetSize, offsetSize);
@@ -206,7 +216,7 @@ std::vector<Mp4Unit> readUnits(Bytes samples, std::uint64_t fileSize) {
             }
         }
     }
-    require(units.size() == count, "damaged MP4 file");
+    require(units.size() == count, kDamaged);
 
     const auto isInside = [fileSize](const Mp4Unit& unit) {
         return unit.offset <= fileSize && unit.size <= fileSize - unit.offset;
@@ -217,7 +227,7 @@ std::vector<Mp4Unit> readUnits(Bytes samples, std::uint64_t fileSize) {
     std::uint64_t total = 0;
     for (const Mp4Unit& unit : units) {
         total += unit.size;
-        require(isInside(unit) && total <= fileSize, "damaged MP4 file");
+        require(isInside(unit) && total <= fileSize, kDamaged);
     }
     return units;
 }
@@ -257,7 +267,7 @@ Range editedRange(Bytes edits, Mp4Time total, std::uint32_t movieTimescale) {
         }
         require(!range, "MP4 sound with several edits");
         require(number32(entry, width * 2) == 0x10000, "MP4 sound with a changed speed");
-        require(start <= total.ticks, "damaged MP4 file");
+        require(start <= total.ticks, kDamaged);
         const std::uint64_t rest = total.ticks - start;
         // FFmpeg rounds the duration down to a movie tick, so an edit that ends within the last one means the end.
         const bool isShorter = duration != 0 && (Wide{duration} + 1) * total.timescale <= Wide{rest} * movieTimescale;
@@ -266,8 +276,8 @@ Range editedRange(Bytes edits, Mp4Time total, std::uint32_t movieTimescale) {
     return range.value_or(Range{0, total});
 }
 
-/** What Apple's encoder writes as text in place of an edit list: zero, skip, padding, length. */
-std::optional<Range> taggedRange(Bytes index, Mp4Time total) {
+/** What Apple's encoder writes as text in place of an edit list: zero, skip, padding, length. Damaged tags are none. */
+std::optional<Range> taggedRange(Bytes index, Mp4Time total) try {
     const std::optional<Bytes> userData = findChild(index, "udta");
     const std::optional<Bytes> metadata = userData ? findChild(*userData, "meta") : std::nullopt;
     Bytes tags = metadata && metadata->size() > 4 ? findChild(metadata->subspan(4), "ilst").value_or(Bytes{}) : Bytes{};
@@ -289,6 +299,9 @@ std::optional<Range> taggedRange(Bytes index, Mp4Time total) {
         }
     }
     return std::nullopt;
+} catch (const std::runtime_error&) {
+
+    return std::nullopt;
 }
 
 Mp4Audio readTrack(const AudioInput& input, std::uint64_t fileSize) {
@@ -302,7 +315,7 @@ Mp4Audio readTrack(const AudioInput& input, std::uint64_t fileSize) {
 
     const auto timescaleOf = [](Bytes header) {
         const std::uint32_t timescale = number32(header, number(header, 0, 1) == 1 ? 20 : 12);
-        require(timescale > 0, "damaged MP4 file");
+        require(timescale > 0, kDamaged);
         return timescale;
     };
     const std::uint32_t timescale = timescaleOf(child(media, "mdhd"));
@@ -333,13 +346,16 @@ Mp4Audio readTrack(const AudioInput& input, std::uint64_t fileSize) {
 std::variant<Mp4Audio, std::string> readMp4Audio(const AudioInput& input, std::uint64_t size) {
     try {
         return readTrack(input, size);
-    } catch (const std::exception& error) {
-        return std::string(error.what());
+    } catch (const std::bad_alloc&) {
+        return "out of memory";
+    } catch (const std::runtime_error& error) {
+        return error.what();
     }
 }
 
 std::uint64_t scaleRounded(std::uint64_t value, std::uint32_t from, std::uint32_t to) noexcept {
-    return static_cast<std::uint64_t>((Wide{value} * to * 2 + from) / (Wide{from} * 2));
+    const Wide scaled = (Wide{value} * to * 2 + from) / (Wide{from} * 2);
+    return static_cast<std::uint64_t>(std::min<Wide>(scaled, std::numeric_limits<std::uint64_t>::max()));
 }
 
 } // namespace react_native_linux
