@@ -6198,7 +6198,8 @@ a node Tab or `focus()` reaches inside a `<ScrollView>` is revealed rather than 
   it went down still has it, so the key that opens a dialog does not press the dialog's first button. A repeated Space
   never clicks. Both are what browsers do, except that Space clicks on the press here and on the release there.
 - **`focus()` is no longer a deferral.** A `focus` command — the shape `<View>`'s ref exposes,
-  `{ preventScroll, focusVisible }` as its one argument — reaches `InputDispatcher::dispatchCommands` through the
+  `{ preventScroll, focusVisible }` as its one argument, bare or first in the list `codegenNativeCommands` sends
+  (#1071) — reaches `InputDispatcher::dispatchCommands` through the
   same `SceneCommand` queue `ScrollController::dispatchCommands` already drains; `FabricHost::advanceScroll` hands
   the frame's commands to both, exactly as `dispatchInput` splits one frame's events between the scroll and
   pointer routers. A `focus` call that names `focusVisible` explicitly gets exactly that ring state, through

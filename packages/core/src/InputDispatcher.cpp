@@ -74,6 +74,14 @@ constexpr char kEscapeKey[] = "Escape";
 constexpr facebook::react::Tag kNoTag = 0;
 
 /**
+ * The options of a `focus` command. A ref's own `dispatchCommand` passes the object itself; the helper
+ * `codegenNativeCommands` builds passes the list of its arguments, with the object first.
+ */
+const folly::dynamic& focusOptions(const folly::dynamic& args) {
+    return args.isArray() && !args.empty() ? args[0] : args;
+}
+
+/**
  * Whether a `focus` command asked to skip the scroll-into-view every other focus change gets. Missing or
  * malformed arguments read as `false`, the same tolerance `ScrollController::routeCommand` applies to a
  * `scrollTo` command's own arguments: a command arrives from JavaScript, and the frame thread is not where a
@@ -515,14 +523,15 @@ void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands
             continue;
         }
 
+        const folly::dynamic& options = focusOptions(command.args);
+
         // A text field shows its ring however it was focused, as browsers match `:focus-visible` on one.
-        const bool isRingVisible =
-            readFocusVisible(command.args)
-                .value_or((target != nullptr && isTextInputComponent(target->getComponentName())) ||
-                          focusModel_.showsRingOnProgrammaticFocus());
+        const bool isRingVisible = readFocusVisible(options).value_or(
+            (target != nullptr && isTextInputComponent(target->getComponentName())) ||
+            focusModel_.showsRingOnProgrammaticFocus());
 
         applyFocusTransition(focusModel_.focusTagWithVisibility(command.tag, isRingVisible),
-                             readPreventScroll(command.args));
+                             readPreventScroll(options));
     }
 }
 
