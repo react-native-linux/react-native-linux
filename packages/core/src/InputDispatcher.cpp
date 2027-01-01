@@ -431,6 +431,13 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
     syncFocusables();
 
     for (const InputEvent& event : events) {
+        // A release, a motion or a wheel says nothing new about what the user is holding.
+        if (event.kind == InputEventKind::KeyPress) {
+            focusModel_.noteInput(FocusOrigin::Keyboard);
+        } else if (event.kind == InputEventKind::PointerButtonPress || event.kind == InputEventKind::TouchDown) {
+            focusModel_.noteInput(FocusOrigin::Pointer);
+        }
+
         if (isKeyEvent(event)) {
             dispatchKeyEvent(event);
 
@@ -501,17 +508,19 @@ void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands
         refreshFocusables();
 
         // A hidden view refuses focus, so a `focus()` from its own `onBlur` must not take it from the screen over it.
-        if (const auto target = syncedRoot_ == nullptr ? nullptr : shadowNodeWithTag(syncedRoot_, command.tag);
-            target != nullptr && mountedNode(target->getFamily()).isHidden) {
+        const auto target = syncedRoot_ == nullptr ? nullptr : shadowNodeWithTag(syncedRoot_, command.tag);
+        if (target != nullptr && mountedNode(target->getFamily()).isHidden) {
             continue;
         }
 
-        const std::optional<bool> focusVisible = readFocusVisible(command.args);
-        const FocusTransition transition = focusVisible.has_value()
-                                               ? focusModel_.focusTagWithVisibility(command.tag, focusVisible.value())
-                                               : focusModel_.focusTag(command.tag, FocusOrigin::Keyboard);
+        // A text field shows its ring however it was focused, as browsers match `:focus-visible` on one.
+        const bool isRingVisible =
+            readFocusVisible(command.args)
+                .value_or((target != nullptr && isTextInputComponent(target->getComponentName())) ||
+                          focusModel_.showsRingOnProgrammaticFocus());
 
-        applyFocusTransition(transition, readPreventScroll(command.args));
+        applyFocusTransition(focusModel_.focusTagWithVisibility(command.tag, isRingVisible),
+                             readPreventScroll(command.args));
     }
 }
 

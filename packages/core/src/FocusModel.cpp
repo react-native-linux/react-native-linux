@@ -86,6 +86,12 @@ FocusTransition FocusModel::focusTagWithVisibility(facebook::react::Tag tag, boo
     return transitionTo(tag, isFocusVisible);
 }
 
+void FocusModel::noteInput(FocusOrigin origin) noexcept { lastInput_ = origin; }
+
+bool FocusModel::showsRingOnProgrammaticFocus() const noexcept {
+    return isFocusVisible_ || lastInput_ == FocusOrigin::Keyboard;
+}
+
 bool FocusModel::isPresented(facebook::react::Tag overlayTag) const {
     return findPresented(overlayTag) != presentedOverlays_.end();
 }

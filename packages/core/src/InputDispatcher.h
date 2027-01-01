@@ -112,10 +112,10 @@ public:
     /**
      * Applies the frame's `dispatchCommand` queue. `focus` is a `<View>` ref's
      * `focus({ preventScroll, focusVisible })` — `preventScroll` true skips the scroll-into-view every other focus
-     * change gets, and `focusVisible`, when named explicitly, decides the ring instead of the ordinary
-     * keyboard-visible default a bare `focus()` gets. `blur` clears focus only when its tag owns it.
-     * `setTextAndSelection` reaches the text-input controller; unrelated commands are ignored. The focusable set
-     * is re-read first so a `focus()` from an effect can target a node committed after input dispatch.
+     * change gets, and `focusVisible`, when named explicitly, decides the ring. A bare `focus()` follows
+     * `FocusModel::showsRingOnProgrammaticFocus`, and always rings a text field. `blur` clears focus only when its
+     * tag owns it. `setTextAndSelection` reaches the text-input controller; unrelated commands are ignored. The
+     * focusable set is re-read first so a `focus()` from an effect can target a node committed after input dispatch.
      */
     void dispatchCommands(const std::vector<SceneCommand>& commands);
 

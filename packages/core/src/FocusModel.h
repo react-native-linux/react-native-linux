@@ -88,6 +88,15 @@ public:
      */
     FocusTransition focusTagWithVisibility(facebook::react::Tag tag, bool isFocusVisible);
 
+    /** The device the compositor delivered last, which `showsRingOnProgrammaticFocus` reads. */
+    void noteInput(FocusOrigin origin) noexcept;
+
+    /**
+     * Whether a `focus()` that names no ring draws one, by the browsers' `:focus-visible` rule: the focused node
+     * shows one, or the last input was a key. After a click or a touch, and before any input, it draws none.
+     */
+    bool showsRingOnProgrammaticFocus() const noexcept;
+
     /** Whether `overlayTag` is on the stack of presented overlays, so that seeing it again is not a present. */
     bool isPresented(facebook::react::Tag overlayTag) const;
 
@@ -110,6 +119,7 @@ private:
     std::vector<PresentedOverlay> presentedOverlays_;
     facebook::react::Tag focusedTag_{0};
     bool isFocusVisible_{false};
+    FocusOrigin lastInput_{FocusOrigin::Pointer};
 };
 
 /**
