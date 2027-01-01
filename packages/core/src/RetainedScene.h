@@ -340,6 +340,12 @@ struct SceneShadow {
  */
 facebook::react::Rect shadowExtent(const facebook::react::Rect& bounds, const std::vector<SceneShadow>& shadows);
 
+/** One translucent node's group opacity layer (#105): the alpha, and the surface rectangle its subtree paints in. */
+struct SceneOpacityLayer {
+    float opacity{1.0F};
+    facebook::react::Rect bounds;
+};
+
 struct ScenePrimitive {
     /**
      * The node this was painted for. The rest of a primitive is geometry and colour, deliberately: the painter
@@ -400,16 +406,16 @@ struct ScenePrimitive {
     bool isScrollIndicator{false};
 
     /**
-     * Group opacity (#105). The alphas of the translucent ancestors whose subtree this primitive is the first to
+     * Group opacity (#105). The layers of the translucent ancestors whose subtree this primitive is the first to
      * paint, outermost first: the painter opens one layer per entry before painting it. Those ancestors' opacity is
      * not folded into the colours of anything they contain; the layer applies it once, to the composited subtree,
      * so overlapping descendants do not blend against each other the way per-primitive alpha makes them.
      */
-    std::vector<float> opensLayers;
+    std::vector<SceneOpacityLayer> opensLayers;
 
     /**
      * How many of the outermost of those layers hold a backdrop. Such a layer starts as a copy of what is under
-     * it, so the blur inside can read that.
+     * it, so the blur inside can read that, and covers the whole clip, because the blur reads past `bounds`.
      */
     uint32_t backdropLayers{0};
 

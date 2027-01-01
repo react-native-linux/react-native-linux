@@ -502,10 +502,10 @@ TEST(RetainedSceneTest, ATranslucentParentAndATranslucentLeafEachCompositeAsALay
 
     ASSERT_EQ(snapshot.size(), 2U);
     EXPECT_EQ(snapshot[0].backgroundColorArgb, kBlueArgb);
-    EXPECT_EQ(snapshot[0].opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot[0]), std::vector<float>{0.5F});
     EXPECT_EQ(snapshot[0].closesLayers, 0U);
     EXPECT_EQ(snapshot[1].backgroundColorArgb, kRedArgb);
-    EXPECT_EQ(snapshot[1].opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot[1]), std::vector<float>{0.5F});
     EXPECT_EQ(snapshot[1].closesLayers, 2U);
 }
 
@@ -526,8 +526,58 @@ TEST(RetainedSceneTest, NestedTranslucentSubtreesOpenOutermostFirstAndCloseToget
 
     ASSERT_EQ(snapshot.size(), 1U);
     EXPECT_EQ(snapshot[0].backgroundColorArgb, kRedArgb);
-    EXPECT_EQ(snapshot[0].opensLayers, (std::vector<float>{0.5F, 0.25F}));
+    EXPECT_EQ(layerOpacities(snapshot[0]), (std::vector<float>{0.5F, 0.25F}));
     EXPECT_EQ(snapshot[0].closesLayers, 2U);
+}
+
+TEST(RetainedSceneTest, AnOpacityLayerCoversWhatItsSubtreePaintsInsideItsClips) {
+    const auto boundsOf = [](const auto& style, bool isClipped) {
+        RetainedScene scene;
+        const std::shared_ptr<ViewProps> clip = std::make_shared<ViewProps>();
+        const std::shared_ptr<ViewProps> card = propsWithBackground(blue());
+
+        clip->yogaStyle.setOverflow(isClipped ? yoga::Overflow::Hidden : yoga::Overflow::Visible);
+        card->opacity = 0.5;
+        style(*card);
+        scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+        addChild(scene, kSurfaceTag, makeStyledView(2, makeRect(100, 100, 100, 100), clip));
+        addChild(scene, 2, makeStyledView(3, makeRect(20, 20, 40, 20), card));
+        addChild(scene, 3, makePaintedView(4, makeRect(30, 10, 100, 10), red()));
+
+        return scene.snapshot().front().opensLayers.front().bounds;
+    };
+    const auto plain = [](ViewProps&) {};
+
+    // One point of slack on every side for antialiasing; the child ends at 130 of the card.
+    EXPECT_EQ(boundsOf(plain, false), makeRect(119, 119, 132, 22));
+    EXPECT_EQ(boundsOf(plain, true), makeRect(119, 119, 81, 22));
+    EXPECT_EQ(boundsOf([](ViewProps& props) { props.yogaStyle.setOverflow(yoga::Overflow::Hidden); }, false),
+              makeRect(119, 119, 42, 22));
+    EXPECT_EQ(boundsOf([](ViewProps& props) { props.transform = Transform::Scale(2, 2, 1); }, false),
+              makeRect(99, 109, 262, 42));
+    EXPECT_EQ(boundsOf(
+                  [](ViewProps& props) {
+                      props.boxShadow = {facebook::react::BoxShadow{
+                          .offsetX = 0, .offsetY = 30, .blurRadius = 4, .spreadDistance = 2, .color = red()}};
+                  },
+                  false),
+              makeRect(111, 119, 140, 60));
+}
+
+TEST(RetainedSceneTest, AnOpacityLayerFollowsWhatAnAnimationMovesOrFades) {
+    RetainedScene scene;
+
+    scene.createSurfaceRoot(kSurfaceTag, Size{.width = 800, .height = 600});
+    addChild(scene, kSurfaceTag, makePaintedView(2, makeRect(100, 100, 40, 20), blue()));
+    addChild(scene, 2, makePaintedView(3, makeRect(0, 0, 10, 10), red()));
+    EXPECT_TRUE(scene.snapshot().front().opensLayers.empty());
+
+    scene.applyAnimatedProps(2, folly::dynamic::object("opacity", 0.5));
+    EXPECT_EQ(scene.snapshot().front().opensLayers.front().bounds, makeRect(99, 99, 42, 22));
+
+    scene.applyAnimatedProps(
+        3, folly::dynamic::object("transform", folly::dynamic::array(folly::dynamic::object("translateX", 200))));
+    EXPECT_EQ(scene.snapshot().front().opensLayers.front().bounds, makeRect(99, 99, 212, 22));
 }
 
 TEST(RetainedSceneTest, NoLayerOpensForASubtreeThatPaintsNothingOrForAnInvisibleOrOpaqueParent) {
@@ -639,7 +689,7 @@ TEST(RetainedSceneTest, ATranslucentNodePaintsItsBorderInsideItsOpacityLayer) {
     ASSERT_EQ(snapshot.size(), 1U);
     EXPECT_EQ(snapshot[0].backgroundColorArgb, 0U);
     EXPECT_EQ(snapshot[0].borderColorsArgb.left, kBlueArgb);
-    EXPECT_EQ(snapshot[0].opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot[0]), std::vector<float>{0.5F});
 }
 
 TEST(RetainedSceneTest, EachBorderSideAloneIsEnoughToPaintANode) {
@@ -678,7 +728,7 @@ TEST(RetainedSceneTest, ABackgroundImageGradientTravelsToThePrimitiveWithTheInhe
     ASSERT_EQ(snapshot[0].backgroundImage.size(), 1U);
     EXPECT_TRUE(snapshot[0].backgroundImage.front() == facebook::react::BackgroundImage{blueToRedGradient()});
     EXPECT_FLOAT_EQ(snapshot[0].backgroundImageOpacity, 1.0F);
-    EXPECT_EQ(snapshot[0].opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot[0]), std::vector<float>{0.5F});
     EXPECT_EQ(snapshot[0].backgroundColorArgb, 0U);
 }
 
@@ -1290,7 +1340,7 @@ TEST(RetainedSceneTextTest, ATranslucentAncestorFadesTextAsALayerRatherThanThrou
     const facebook::react::AttributedString::Fragment& fragment =
         snapshot[0].text.value().attributedString->getFragments().front();
 
-    EXPECT_EQ(snapshot[0].opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot[0]), std::vector<float>{0.5F});
     EXPECT_EQ(facebook::react::alphaFromColor(fragment.textAttributes.foregroundColor), 255U);
     EXPECT_EQ(facebook::react::redFromColor(fragment.textAttributes.foregroundColor), 0U);
     EXPECT_FALSE(facebook::react::isColorMeaningful(fragment.textAttributes.backgroundColor));
@@ -1396,7 +1446,7 @@ TEST(RetainedSceneImageTest, ATranslucentAncestorFadesAnImageAsALayerRatherThanT
 
     ASSERT_EQ(snapshot.size(), 1U);
     ASSERT_TRUE(snapshot[0].image.has_value());
-    EXPECT_EQ(snapshot[0].opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot[0]), std::vector<float>{0.5F});
     EXPECT_EQ(snapshot[0].image.value().tintColorArgb, kRedArgb);
     EXPECT_FLOAT_EQ(snapshot[0].image.value().opacity, 1.0F);
 }

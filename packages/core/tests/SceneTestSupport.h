@@ -84,6 +84,16 @@ facebook::react::Rect makeRect(float x, float y, float width, float height) {
                                  .size = facebook::react::Size{.width = width, .height = height}};
 }
 
+std::vector<float> layerOpacities(const ScenePrimitive& primitive) {
+    std::vector<float> opacities;
+
+    for (const react_native_linux::SceneOpacityLayer& layer : primitive.opensLayers) {
+        opacities.push_back(layer.opacity);
+    }
+
+    return opacities;
+}
+
 facebook::react::SharedColor blue() { return facebook::react::colorFromRGBA(51, 102, 204, 255); }
 
 facebook::react::SharedColor red() { return facebook::react::colorFromRGBA(204, 51, 51, 255); }

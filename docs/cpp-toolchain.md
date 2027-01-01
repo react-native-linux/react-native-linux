@@ -3700,6 +3700,12 @@ shadow, text, focus ring) that per-primitive alpha would blend into each other; 
 primitive by primitive. `view-props.png`'s nested-opacity box is the golden that changed:
 `0.5·background + 0.25·red + 0.25·white` rather than per-primitive alpha's `0.375 + 0.375 + 0.25`.
 
+A layer is as large as what the subtree paints, not as large as the window (#1080): the extent the culling walk uses,
+which counts shadows, glyphs and children outside the frame, cut by the clips the node inherits. The damage cuts it
+further, because `saveLayer` intersects its bounds with the canvas clip. Only a layer that holds a backdrop still
+covers the whole clip, because its blur reads pixels from outside the subtree. The pixels do not change, except that
+Skia rounds the antialiased edge of a rotated clip a few levels differently when the layer does not hold all of it.
+
 What a layer per translucent node costs, measured rather than assumed (#105). `translucent-depth.json` nests
 sixteen views at opacity 0.95, each beside a translucent bordered leaf, which is 32 layers. A natively animated box
 at the bottom is enclosed by the sixteen nested ones, which therefore re-composite every frame; the sixteen leaves
