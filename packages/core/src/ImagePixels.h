@@ -13,7 +13,10 @@
 
 namespace react_native_linux {
 
-/** One decoded picture: tightly packed RGBA8 rows in the file's own colour space. */
+/**
+ * One decoded picture: tightly packed RGBA8 rows in the file's own colour space and stored orientation. An EXIF
+ * orientation is not applied, so a caller that saves the pixels has to apply it itself.
+ */
 struct ImagePixels {
     std::vector<uint8_t> rgba;
     int width{};

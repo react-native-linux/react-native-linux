@@ -51,18 +51,27 @@ TEST(WebGPUImageBitmapTest, ABrokenFileRejects) {
 }
 
 TEST(WebGPUImageBitmapTest, TheHostCanGoWhilePicturesDecode) {
-    for (int round = 0; round < 20; ++round) {
-        ReactHost host;
+    ReactHost host;
 
-        load(host, R"JS(
-for (let index = 0; index < 50; index += 1) {
-  decode(picture).then(() => { globalThis.decoded = (globalThis.decoded ?? 0) + 1; });
+    // One colour at 4096x4096, a lossless WebP of 28 bytes, so the host goes long before the last one is decoded.
+    load(host, R"JS(
+const large = Uint8Array.from([
+  0x52, 0x49, 0x46, 0x46, 20, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4c, 8, 0, 0, 0,
+  0x2f, 0xff, 0xcf, 0xff, 0x03, 0x88, 0x88, 0x08,
+]);
+globalThis.decoded = 0;
+for (let index = 0; index < 8; index += 1) {
+  decode(large).then(() => { globalThis.decoded += 1; });
 }
 globalThis.started = "yes";
 )JS");
 
-        EXPECT_EQ(awaitGlobalString(host, "started"), "yes");
-    }
+    EXPECT_EQ(awaitGlobalString(host, "started"), "yes");
+    EXPECT_LT(onJavaScriptThread<double>(host,
+                                         [](facebook::jsi::Runtime& runtime) {
+                                             return runtime.global().getProperty(runtime, "decoded").asNumber();
+                                         }),
+              8);
 }
 
 } // namespace

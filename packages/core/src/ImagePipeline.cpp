@@ -134,7 +134,7 @@ std::shared_ptr<const DecodedImageFrames> decodeAnimatedImage(SkCodec& codec) {
 }
 
 sk_sp<SkImage> decodeWithoutCodec(const SkData& bytes) {
-    const std::optional<ImagePixels> pixels = decodeImagePixels({bytes.bytes(), bytes.size()}, kPremul_SkAlphaType);
+    std::optional<ImagePixels> pixels = decodeImagePixels({bytes.bytes(), bytes.size()}, kPremul_SkAlphaType);
 
     if (!pixels.has_value()) {
         return nullptr;
@@ -143,7 +143,15 @@ sk_sp<SkImage> decodeWithoutCodec(const SkData& bytes) {
     const SkImageInfo info =
         SkImageInfo::Make(pixels->width, pixels->height, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
 
-    return SkImages::RasterFromPixmapCopy(SkPixmap(info, pixels->rgba.data(), info.minRowBytes()));
+    auto owner = std::make_unique<ImagePixels>(std::move(pixels).value());
+    const SkPixmap pixmap(info, owner->rgba.data(), info.minRowBytes());
+
+    return SkImages::RasterFromPixmap(
+        pixmap,
+        [](const void*, void* released) {
+            const std::unique_ptr<ImagePixels> pixels(static_cast<ImagePixels*>(released));
+        },
+        owner.release());
 }
 
 /**

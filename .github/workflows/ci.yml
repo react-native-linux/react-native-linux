@@ -946,7 +946,7 @@ jobs:
       - name: Test WebGPU runtime teardown
         run: |
           cmake --build build/dev --target rnl_core_hermes_tests
-          ctest --preset dev -R WebGPUAsyncTest
+          ctest --preset dev -R 'WebGPU(Async|ImageBitmap)Test'
 
       - name: Report ccache and disk usage
         if: always()

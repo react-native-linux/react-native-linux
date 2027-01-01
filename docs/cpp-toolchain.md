@@ -3229,7 +3229,7 @@ sudo apt-get install -y weston mesa-vulkan-drivers
 sudo apt-get install -y cage dbus-daemon wlr-randr wl-clipboard
 ```
 
-`pkg-config`, `libfreetype-dev` and `libfontconfig-dev` are what `RNL_ENABLE_SKIA` probes for; without them
+`pkg-config`, `libfreetype-dev`, `libfontconfig-dev` and `libwebp-dev` are what `RNL_ENABLE_SKIA` probes for; without them
 configure disables the painter and `hello_react --golden`, and the golden-image rig has nothing to run.
 
 Version caveats on Ubuntu 24.04, all understood and accepted:
@@ -3372,8 +3372,8 @@ mise exec cmake@latest ninja@latest -- cmake --build build/dev --target rnl_wind
 
 Two options gate the drawing targets, both defaulting to `ON`:
 
-- `RNL_ENABLE_SKIA` covers everything that draws. When Skia, freetype, fontconfig or `pkg-config` is absent,
-  configure prints `Skia is unavailable, missing: ...` and skips `rnl_scene_painter`, `rnl_window` and
+- `RNL_ENABLE_SKIA` covers everything that draws. When Skia, freetype, fontconfig, libwebp or `pkg-config` is
+  absent, configure prints `Skia is unavailable, missing: ...` and skips `rnl_scene_painter`, `rnl_window` and
   `hello_react --golden`. `hello_react` itself still builds and still runs bundles.
 - `RNL_ENABLE_WINDOW` covers the Wayland host. [Core CMake](../packages/core/CMakeLists.txt) checks the Wayland
   client and scanner, xkbcommon, protocol XMLs, Vulkan loader and headers and the scene painter. Missing
@@ -4189,7 +4189,7 @@ bug in a GPU renderer.
 
 Shaping is HarfBuzz, compiled into `libskshaper.a`. Segmentation — grapheme, word and line breaks — is ICU 78,
 compiled with its data into `libskunicode_icu.a`. Rasterisation is FreeType. None of them is a system dependency:
-only freetype and fontconfig are linked from the machine, which `RNL_ENABLE_SKIA` already probed for.
+only freetype, fontconfig and libwebp are linked from the machine, which `RNL_ENABLE_SKIA` already probed for.
 
 ### Replacing the upstream stub
 
@@ -8470,8 +8470,9 @@ bun run e2e --scenario webgpu-canvas
 ```
 
 A standalone consumer outside the workspace generated autolinking and codegen output from an independent
-copy of the installed package. The consumer has yet to be compiled or run. The `window` job runs `WebGPUAsyncTest`.
-CI sanitizer jobs exercise state tests but omit the real WebGPU Vulkan path and `WebGPUAsyncTest`.
+copy of the installed package. The consumer has yet to be compiled or run. The `window` job runs `WebGPUAsyncTest` and
+`WebGPUImageBitmapTest`. CI's sanitizer jobs build without Skia, so they exercise state tests but omit the real WebGPU
+Vulkan path, both of these tests and `ImagePixelsTest`. Run those under ASan and TSan locally, with Skia enabled.
 
 CMake applies [the patch](../packages/core/patches/react-native-webgpu.patch) to a build copy of the package's
 `cpp/`. Remove the `SurfaceRegistry.h` hook when upstream exposes offscreen frame presentation and attachment.
@@ -8489,9 +8490,11 @@ Skia uses shared Vulkan images when supported and CPU readback otherwise. The ca
 `implicitDeviceSynchronization` (enabled by default). View snapshots, video playback and
 native frame import report unsupported errors. `NativeBufferView` logs a warning and mounts empty.
 `createImageBitmap` takes an `ArrayBuffer` or a typed array with a PNG, JPEG, GIF or WebP file, decodes it on a worker
-thread with `decodeImagePixels` and keeps the file's own colour space. It honours `premultiplyAlpha`; upstream ignores
-the crop, resize, orientation and colour space options on every platform. A `Blob` is refused, because this platform has
-no `BlobModule` to make one. The `webgpu-image-bitmap` scenario checks exact texture bytes and a drawn picture.
+thread with `decodeImagePixels` and keeps the file's own colour space. Call it from the main runtime only: upstream
+settles it through that runtime's invoker on every platform, and the decode thread ends with the module. It honours
+`premultiplyAlpha`; upstream ignores the crop, resize, orientation and colour space options on every platform. A `Blob`
+is refused, because this platform has no `BlobModule` to make one. The `webgpu-image-bitmap` scenario checks exact
+texture bytes and a drawn picture.
 A canvas restored after hiding or suspension can remain empty until the next draw.
 Renderer device loss copies each shared canvas's latest frame again, so each canvas keeps that frame's source
 texture (width × height × 4 bytes) until its next draw. A frame presented before Vulkan returns can use readback

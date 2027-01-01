@@ -1,7 +1,9 @@
 #include "ImagePixels.h"
 
 #include "include/core/SkAlphaType.h"
+#include "include/core/SkData.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -24,14 +26,16 @@ Bytes asset(const std::string& name) {
     return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 
-/** A lossless WebP header that declares `width` x `height` and carries no pixels. */
-Bytes losslessHeader(uint32_t width, uint32_t height) {
+/** A whole lossless WebP of `width` x `height` in one colour, which takes the same 28 bytes at every size. */
+Bytes solidWebP(uint32_t width, uint32_t height) {
     const uint32_t dimensions = (width - 1) | ((height - 1) << 14U);
-    Bytes bytes{'R', 'I', 'F', 'F', 18, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', 'L', 6, 0, 0, 0, 0x2F};
+    Bytes bytes{'R', 'I', 'F', 'F', 20, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', 'L', 8, 0, 0, 0, 0x2F};
 
-    for (const uint32_t shift : {0U, 8U, 16U, 24U, 32U}) {
-        bytes.push_back(shift == 32U ? 0 : static_cast<uint8_t>(dimensions >> shift));
+    for (const uint32_t shift : {0U, 8U, 16U, 24U}) {
+        bytes.push_back(static_cast<uint8_t>(dimensions >> shift));
     }
+
+    bytes.insert(bytes.end(), {0x88, 0x88, 0x08});
 
     return bytes;
 }
@@ -111,8 +115,18 @@ TEST(ImagePixelsTest, AnyDamagedByteEitherFailsOrFillsTheDeclaredSize) {
 }
 
 TEST(ImagePixelsTest, ADeclaredSizeBeyondTheLimitIsRefused) {
-    EXPECT_FALSE(decodeImagePixels(losslessHeader(16384, 16384), kUnpremul_SkAlphaType).has_value());
-    EXPECT_FALSE(decodeImagePixels(losslessHeader(1, 1), kUnpremul_SkAlphaType).has_value());
+    EXPECT_TRUE(decodeImagePixels(solidWebP(1, 1), kUnpremul_SkAlphaType).has_value());
+    EXPECT_FALSE(decodeImagePixels(solidWebP(16384, 16384), kUnpremul_SkAlphaType).has_value());
+
+    // The size and the checksum of a PNG's header chunk, for 16384x16384.
+    constexpr std::array<uint8_t, 8> kSize{0, 0, 0x40, 0, 0, 0, 0x40, 0};
+    constexpr std::array<uint8_t, 4> kChecksum{0xA9, 0xC8, 0x10, 0x84};
+    Bytes png = asset("rnl-test-image.png");
+
+    EXPECT_NE(makeImageCodec(SkData::MakeWithoutCopy(png.data(), png.size())), nullptr);
+    std::ranges::copy(kSize, png.begin() + 16);
+    std::ranges::copy(kChecksum, png.begin() + 29);
+    EXPECT_EQ(makeImageCodec(SkData::MakeWithoutCopy(png.data(), png.size())), nullptr);
 }
 
 } // namespace
