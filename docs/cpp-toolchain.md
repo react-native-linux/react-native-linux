@@ -6239,7 +6239,8 @@ ring at all. `hello_react --focus-click <bundle> <output.png> <x> <y>` is the se
 
 `packages/core/goldens/focus-command.png` is the scroll-into-view regression proof: `hello_react
 --focus-command-golden <bundle> <output.png> <tag>` runs `packages/core/test-bundles/focus-scroll-list.js`, then
-`FabricHost::injectFocusCommand` synthesises a `focus` `dispatchCommand` for `tag` directly — the same way
+`FabricHost::injectFocusCommand` synthesises a `focus` `dispatchCommand` for `tag` directly, naming
+`focusVisible` so that the ring shows which row took the focus — the same way
 `--focus-click` synthesises the pointer events a click would have produced, rather than relying on the bundle's
 own `dispatchCommand` call, which schedules a rendering update on the runtime scheduler instead of queuing
 synchronously — and `runFocusCommandedFabricBundle` reads the scene back after exactly one frame.

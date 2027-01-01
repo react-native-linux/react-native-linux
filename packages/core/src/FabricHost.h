@@ -129,7 +129,7 @@ public:
      * `dispatchInput`. `LinuxMountingManager::dispatchCommand` reads nothing off the `ShadowView` but its `tag`,
      * so this needs no shadow node at all: it exists for a headless run to synthesise the command a real
      * `dispatchCommand` binding would have produced, exactly as `--focus-click` synthesises the pointer events a
-     * real click would have.
+     * real click would have. It names `focusVisible`, so the ring shows which view took the focus.
      */
     void injectFocusCommand(facebook::react::Tag tag);
 
