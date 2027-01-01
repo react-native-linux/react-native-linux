@@ -107,6 +107,8 @@ public:
 
     /** `FabricHost::needsEveryFrame` and `FabricHost::millisecondsUntilCaretBlink`: what bounds that sleep. */
     bool needsEveryFrame() const;
+    /** Whether the next frame has damage to paint, which is what an early turn (#1005) draws for. */
+    bool hasSceneDamage() const;
     std::optional<double> millisecondsUntilCaretBlink() const;
 
     /** The desktop portal's connection, for the same sleep to wait on; -1 when there is none. */
@@ -125,8 +127,12 @@ public:
      */
     void deliverToplevelState(const ToplevelState& state);
 
-    /** Delegates to `FabricHost::tickAnimations` once per drawn frame. */
-    void tickAnimations(std::chrono::steady_clock::time_point now);
+    /**
+     * Runs the frame's UI work and `FabricHost::tickAnimations` before a paint. An early turn (#1005) comes here only
+     * when it has damage to paint, and leaves JavaScript's `requestAnimationFrame` to the refresh. Worklet frame
+     * callbacks and animations, which follow elapsed time, run in it.
+     */
+    void tickAnimations(std::chrono::steady_clock::time_point now, bool isEarlyTurn);
 
     /**
      * Feeds one `WaylandWindow::waitForRedraw` outcome to the frame clock and returns its draw decision. `source`

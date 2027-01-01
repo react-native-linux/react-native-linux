@@ -267,6 +267,9 @@ const describeFrameJournal = (summary: FrameJournalSummary): string =>
   `max ${formatMilliseconds(summary.maximumNanoseconds)} ms`;
 
 export {
+  formatMilliseconds,
+  parseJsonRecord,
+  readCount,
   describeFrameJournal,
   describeFrameTiming,
   findFrameBudgetFailures,

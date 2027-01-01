@@ -246,10 +246,16 @@ public:
 
     /**
      * Commits the surface with no new buffer, so the compositor keeps showing the last one and still answers the
-     * frame callback. Nothing is presented, so it asks for no feedback, and `FrameTiming` starts a new run. While the
-     * last frame's callback is outstanding there is nothing to commit, and the loop ticks on its fallback timeout.
+     * frame callback. Nothing is presented, so it asks for no feedback, and once that callback arrives with nothing
+     * painted in between, `FrameTiming` starts a new run. While the last frame's callback is outstanding there is
+     * nothing to commit, and the loop ticks on its fallback timeout.
      */
     void commitWithoutBuffer();
+    /**
+     * Whether the outstanding frame callback is that of a commit without a buffer. No frame is on its way then, so
+     * what is ready to paint need not wait for it (#1005).
+     */
+    bool isAwaitingEmptyCommit() const noexcept;
     bool isPresentationSupported() const noexcept;
 
     /**
@@ -318,8 +324,10 @@ public:
      * `injection` is `--inject-window-sequence`'s replayed configure, applied when it falls due mid-wait the way a
      * compositor's would arrive during the dispatch, so a scenario can prove that a state change ends the wait.
      *
-     * `wakeDescriptors` is not empty for a loop with nothing to do (#711): then the first of them to become readable
-     * ends the wait, and so does anything the compositor or a clipboard transfer sends. A negative one is ignored.
+     * `wakeDescriptors` is not empty for a loop with nothing to do (#711), or with only an empty commit's callback
+     * outstanding (#1005): then the first of them to become readable ends the wait, and so does anything the
+     * compositor or a clipboard transfer sends, and input. A negative one is ignored. With `isWakeWanted`, a wake
+     * other than input ends the wait only when it returns true; it is called on this thread.
      */
     struct WaitInjection {
         std::chrono::steady_clock::time_point due;
@@ -327,7 +335,7 @@ public:
     };
 
     bool waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std::optional<WaitInjection> injection = std::nullopt,
-                       std::span<const int> wakeDescriptors = {});
+                       std::span<const int> wakeDescriptors = {}, const std::function<bool()>& isWakeWanted = {});
     bool isKeyHeld() const noexcept;
 
     /**
@@ -378,7 +386,7 @@ private:
     void bindGlobal(wl_registry* registry, uint32_t name, const char* interfaceName, uint32_t version);
     /** Returns whether anything arrived, on the display or on another descriptor it waits for. */
     bool dispatchWithTimeout(std::chrono::nanoseconds timeout, std::span<const int> wakeDescriptors = {});
-    bool hasInputEndingIdleWait(bool isIdle) const noexcept;
+    bool hasInputEndingWait(bool isWakeable) const noexcept;
     /**
      * Classifies one dispatch/flush/read-events return value through `classifyWaylandDispatchResult`
      * (`WaylandDispatchDiagnostics.h`), passing both `wl_display_get_error` and the plain `errno` the call itself
@@ -462,6 +470,7 @@ private:
     xdg_surface* xdgSurface_{nullptr};
     xdg_toplevel* toplevel_{nullptr};
     wl_callback* frameCallback_{nullptr};
+    bool isCallbackOfEmptyCommit_{false};
     FrameTiming frameTiming_;
     std::vector<PresentationEvent> presentationEvents_;
     std::optional<uint32_t> presentationClockId_;

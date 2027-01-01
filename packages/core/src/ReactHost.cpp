@@ -446,12 +446,12 @@ bool ReactHost::isReloadRequested() const {
     return turboModuleRegistry_->isReloadRequested();
 }
 
-void ReactHost::dispatchAnimationFrames(std::chrono::steady_clock::time_point now) {
+void ReactHost::dispatchAnimationFrames(std::chrono::steady_clock::time_point now, bool isEarlyTurn) {
     react_native_assert(std::this_thread::get_id() == owningThread_);
 
     turboModuleRegistry_->worklets().tick(now);
 
-    if (!animationFrameQueue_.hasPendingRequests()) {
+    if (isEarlyTurn || !animationFrameQueue_.hasPendingRequests()) {
         return;
     }
 

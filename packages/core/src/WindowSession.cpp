@@ -188,6 +188,8 @@ void WindowSession::recordIdleWait(std::chrono::nanoseconds framePeriod) {
 
 bool WindowSession::needsEveryFrame() const { return fabricHost_->needsEveryFrame(); }
 
+bool WindowSession::hasSceneDamage() const { return fabricHost_->hasSceneDamage(); }
+
 std::optional<double> WindowSession::millisecondsUntilCaretBlink() const {
     return fabricHost_->millisecondsUntilCaretBlink();
 }
@@ -200,14 +202,14 @@ int WindowSession::appearanceDescriptor() const noexcept {
 #endif
 }
 
-void WindowSession::tickAnimations(std::chrono::steady_clock::time_point now) {
+void WindowSession::tickAnimations(std::chrono::steady_clock::time_point now, bool isEarlyTurn) {
     ZoneScopedN("animation tick");
     // Worklets' UI jobs and frame callbacks run first, so a `runOnUI` job that starts an animation, such as
     // Reanimated's `withTiming`, has its first step taken by the animation backend in this frame, not the next.
     // The JavaScript `requestAnimationFrame` dispatch this also posts runs on the JavaScript thread, concurrently
     // with the backend either way. Both are driven from here so a fallback-timeout frame — the only kind an occluded
     // window gets — drives them too.
-    reactHost_.dispatchAnimationFrames(now);
+    reactHost_.dispatchAnimationFrames(now, isEarlyTurn);
     fabricHost_->tickAnimations(now);
 }
 

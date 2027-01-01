@@ -531,6 +531,8 @@ bool FabricHost::hasPendingWork() const {
            animationChoreographer_->isActive();
 }
 
+bool FabricHost::hasSceneDamage() const { return mountingManager_->hasSceneDamage(); }
+
 bool FabricHost::needsEveryFrame() const {
     react_native_assert(std::this_thread::get_id() == owningThread_);
 

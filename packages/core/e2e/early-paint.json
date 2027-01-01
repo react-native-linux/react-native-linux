@@ -1,0 +1,40 @@
+{
+  "name": "early-paint",
+  "bundle": "early-paint.js",
+  "ready": "early-paint: committed surface 1",
+  "frames": 240,
+  "inputTrace": true,
+  "frameBudget": {
+    "maxJournalledFrames": 29,
+    "minFrameTimes": 6,
+    "p50InputToPresentMs": 24
+  },
+  "steps": [
+    "sleep 600",
+    "click 200 140",
+    "sleep 103",
+    "click 200 140",
+    "sleep 111",
+    "click 200 140",
+    "sleep 119",
+    "click 200 140",
+    "sleep 127",
+    "click 200 140",
+    "sleep 135",
+    "click 200 140",
+    "sleep 143",
+    "click 200 140",
+    "sleep 151",
+    "click 200 140",
+    "sleep 159",
+    "click 200 140",
+    "sleep 167",
+    "click 200 140",
+    "sleep 175",
+    "click 200 140",
+    "sleep 183",
+    "click 200 140",
+    "sleep 191"
+  ],
+  "expect": ["early-paint: clicked 12"]
+}

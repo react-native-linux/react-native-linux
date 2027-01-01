@@ -782,6 +782,9 @@ public:
     /** Whether the last `advanceImageAnimations` found an animated image on screen, even one between two frames. */
     bool hasRunningImageAnimation() const noexcept;
 
+    /** Whether any rectangle is waiting to be repainted. */
+    bool hasDamage() const noexcept;
+
     /**
      * Advances every `<Switch>` thumb that is not yet at the end its `value` names and every `<ActivityIndicator>`
      * that is animating by one frame of `frameMilliseconds`, damages the ones that moved, and reports whether any

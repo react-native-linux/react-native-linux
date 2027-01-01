@@ -197,8 +197,11 @@ public:
      * docs/cpp-toolchain.md.
      *
      * The same frame ticks worklets (#136) here, on the frame thread itself, because that is worklets' UI thread.
+     *
+     * A turn early in the refresh (#1005), which has damage to paint, ticks worklets only: JavaScript's
+     * `requestAnimationFrame` always waits for the refresh.
      */
-    void dispatchAnimationFrames(std::chrono::steady_clock::time_point now);
+    void dispatchAnimationFrames(std::chrono::steady_clock::time_point now, bool isEarlyTurn = false);
 
     /**
      * Whether a `requestAnimationFrame` callback or worklets' frame work is outstanding, for the frame clock's

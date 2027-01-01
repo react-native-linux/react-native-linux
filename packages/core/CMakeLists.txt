@@ -871,19 +871,23 @@ function(rnl_add_nitro cpp)
     target_link_libraries(NitroModules PUBLIC jsi callinvoker)
 endfunction()
 
-function(rnl_add_text_input_protocol)
-    set(RNL_PROTOCOL_DIR ${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols)
-    file(MAKE_DIRECTORY ${RNL_PROTOCOL_DIR})
-    set(protocol ${RNL_PROTOCOL_DIR}/text-input-unstable-v3)
+# One protocol's XML as a static library. The server header is for the fake compositor of the core tests.
+function(rnl_add_wayland_protocol target xml)
+    set(directory ${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols)
+    file(MAKE_DIRECTORY ${directory})
+    get_filename_component(name ${xml} NAME_WE)
+    set(protocol ${directory}/${name})
     add_custom_command(
-        OUTPUT ${protocol}-client-protocol.h ${protocol}-protocol.c
-        COMMAND ${RNL_WAYLAND_SCANNER} client-header ${RNL_TEXT_INPUT_XML} ${protocol}-client-protocol.h
-        COMMAND ${RNL_WAYLAND_SCANNER} private-code ${RNL_TEXT_INPUT_XML} ${protocol}-protocol.c
-        DEPENDS ${RNL_TEXT_INPUT_XML}
+        OUTPUT ${protocol}-client-protocol.h ${protocol}-server-protocol.h ${protocol}-protocol.c
+        COMMAND ${RNL_WAYLAND_SCANNER} client-header ${xml} ${protocol}-client-protocol.h
+        COMMAND ${RNL_WAYLAND_SCANNER} server-header ${xml} ${protocol}-server-protocol.h
+        COMMAND ${RNL_WAYLAND_SCANNER} private-code ${xml} ${protocol}-protocol.c
+        DEPENDS ${xml}
+        COMMENT "wayland-scanner ${name}"
         VERBATIM)
-    add_library(rnl_text_input STATIC ${protocol}-protocol.c ${protocol}-client-protocol.h)
-    target_include_directories(rnl_text_input PUBLIC ${RNL_PROTOCOL_DIR})
-    target_link_libraries(rnl_text_input PUBLIC PkgConfig::RNL_WAYLAND_CLIENT)
+    add_library(${target} STATIC ${protocol}-protocol.c ${protocol}-client-protocol.h ${protocol}-server-protocol.h)
+    target_include_directories(${target} PUBLIC ${directory})
+    target_link_libraries(${target} PUBLIC PkgConfig::RNL_WAYLAND_CLIENT)
 endfunction()
 
 # The test configure stops here: everything below links hermesvm, and the reason this build
@@ -1232,139 +1236,14 @@ elseif(RNL_ENABLE_WINDOW)
     set(RNL_PROTOCOL_DIR ${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols)
     file(MAKE_DIRECTORY ${RNL_PROTOCOL_DIR})
 
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/xdg-shell-client-protocol.h
-        COMMAND ${RNL_WAYLAND_SCANNER} client-header ${RNL_XDG_SHELL_XML}
-                ${RNL_PROTOCOL_DIR}/xdg-shell-client-protocol.h
-        DEPENDS ${RNL_XDG_SHELL_XML}
-        COMMENT "wayland-scanner client-header xdg-shell"
-        VERBATIM)
-
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/xdg-shell-protocol.c
-        COMMAND ${RNL_WAYLAND_SCANNER} private-code ${RNL_XDG_SHELL_XML}
-                ${RNL_PROTOCOL_DIR}/xdg-shell-protocol.c
-        DEPENDS ${RNL_XDG_SHELL_XML}
-        COMMENT "wayland-scanner private-code xdg-shell"
-        VERBATIM)
-
-    add_library(rnl_xdg_shell STATIC
-        ${RNL_PROTOCOL_DIR}/xdg-shell-protocol.c
-        ${RNL_PROTOCOL_DIR}/xdg-shell-client-protocol.h)
-    target_include_directories(rnl_xdg_shell PUBLIC ${RNL_PROTOCOL_DIR})
-    target_link_libraries(rnl_xdg_shell PUBLIC PkgConfig::RNL_WAYLAND_CLIENT)
-
-    rnl_add_text_input_protocol()
-
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/presentation-time-client-protocol.h
-        COMMAND ${RNL_WAYLAND_SCANNER} client-header ${RNL_PRESENTATION_TIME_XML}
-                ${RNL_PROTOCOL_DIR}/presentation-time-client-protocol.h
-        DEPENDS ${RNL_PRESENTATION_TIME_XML}
-        COMMENT "wayland-scanner client-header presentation-time"
-        VERBATIM)
-
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/presentation-time-protocol.c
-        COMMAND ${RNL_WAYLAND_SCANNER} private-code ${RNL_PRESENTATION_TIME_XML}
-                ${RNL_PROTOCOL_DIR}/presentation-time-protocol.c
-        DEPENDS ${RNL_PRESENTATION_TIME_XML}
-        COMMENT "wayland-scanner private-code presentation-time"
-        VERBATIM)
-
-    add_library(rnl_presentation_time STATIC
-        ${RNL_PROTOCOL_DIR}/presentation-time-protocol.c
-        ${RNL_PROTOCOL_DIR}/presentation-time-client-protocol.h)
-    target_include_directories(rnl_presentation_time PUBLIC ${RNL_PROTOCOL_DIR})
-    target_link_libraries(rnl_presentation_time PUBLIC PkgConfig::RNL_WAYLAND_CLIENT)
-
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/xdg-decoration-unstable-v1-client-protocol.h
-        COMMAND ${RNL_WAYLAND_SCANNER} client-header ${RNL_XDG_DECORATION_XML}
-                ${RNL_PROTOCOL_DIR}/xdg-decoration-unstable-v1-client-protocol.h
-        DEPENDS ${RNL_XDG_DECORATION_XML}
-        COMMENT "wayland-scanner client-header xdg-decoration-unstable-v1"
-        VERBATIM)
-
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/xdg-decoration-unstable-v1-protocol.c
-        COMMAND ${RNL_WAYLAND_SCANNER} private-code ${RNL_XDG_DECORATION_XML}
-                ${RNL_PROTOCOL_DIR}/xdg-decoration-unstable-v1-protocol.c
-        DEPENDS ${RNL_XDG_DECORATION_XML}
-        COMMENT "wayland-scanner private-code xdg-decoration-unstable-v1"
-        VERBATIM)
-
-    add_library(rnl_xdg_decoration STATIC
-        ${RNL_PROTOCOL_DIR}/xdg-decoration-unstable-v1-protocol.c
-        ${RNL_PROTOCOL_DIR}/xdg-decoration-unstable-v1-client-protocol.h)
-    target_include_directories(rnl_xdg_decoration PUBLIC ${RNL_PROTOCOL_DIR})
-    target_link_libraries(rnl_xdg_decoration PUBLIC PkgConfig::RNL_WAYLAND_CLIENT rnl_xdg_shell)
-
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/xdg-activation-v1-client-protocol.h
-        COMMAND ${RNL_WAYLAND_SCANNER} client-header ${RNL_XDG_ACTIVATION_XML}
-                ${RNL_PROTOCOL_DIR}/xdg-activation-v1-client-protocol.h
-        DEPENDS ${RNL_XDG_ACTIVATION_XML}
-        COMMENT "wayland-scanner client-header xdg-activation-v1"
-        VERBATIM)
-
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/xdg-activation-v1-protocol.c
-        COMMAND ${RNL_WAYLAND_SCANNER} private-code ${RNL_XDG_ACTIVATION_XML}
-                ${RNL_PROTOCOL_DIR}/xdg-activation-v1-protocol.c
-        DEPENDS ${RNL_XDG_ACTIVATION_XML}
-        COMMENT "wayland-scanner private-code xdg-activation-v1"
-        VERBATIM)
-
-    add_library(rnl_xdg_activation STATIC
-        ${RNL_PROTOCOL_DIR}/xdg-activation-v1-protocol.c
-        ${RNL_PROTOCOL_DIR}/xdg-activation-v1-client-protocol.h)
-    target_include_directories(rnl_xdg_activation PUBLIC ${RNL_PROTOCOL_DIR})
-    target_link_libraries(rnl_xdg_activation PUBLIC PkgConfig::RNL_WAYLAND_CLIENT)
-
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/fractional-scale-v1-client-protocol.h
-        COMMAND ${RNL_WAYLAND_SCANNER} client-header ${RNL_FRACTIONAL_SCALE_XML}
-                ${RNL_PROTOCOL_DIR}/fractional-scale-v1-client-protocol.h
-        DEPENDS ${RNL_FRACTIONAL_SCALE_XML}
-        COMMENT "wayland-scanner client-header fractional-scale-v1"
-        VERBATIM)
-
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/fractional-scale-v1-protocol.c
-        COMMAND ${RNL_WAYLAND_SCANNER} private-code ${RNL_FRACTIONAL_SCALE_XML}
-                ${RNL_PROTOCOL_DIR}/fractional-scale-v1-protocol.c
-        DEPENDS ${RNL_FRACTIONAL_SCALE_XML}
-        COMMENT "wayland-scanner private-code fractional-scale-v1"
-        VERBATIM)
-
-    add_library(rnl_fractional_scale STATIC
-        ${RNL_PROTOCOL_DIR}/fractional-scale-v1-protocol.c
-        ${RNL_PROTOCOL_DIR}/fractional-scale-v1-client-protocol.h)
-    target_include_directories(rnl_fractional_scale PUBLIC ${RNL_PROTOCOL_DIR})
-    target_link_libraries(rnl_fractional_scale PUBLIC PkgConfig::RNL_WAYLAND_CLIENT)
-
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/viewporter-client-protocol.h
-        COMMAND ${RNL_WAYLAND_SCANNER} client-header ${RNL_VIEWPORTER_XML}
-                ${RNL_PROTOCOL_DIR}/viewporter-client-protocol.h
-        DEPENDS ${RNL_VIEWPORTER_XML}
-        COMMENT "wayland-scanner client-header viewporter"
-        VERBATIM)
-
-    add_custom_command(
-        OUTPUT ${RNL_PROTOCOL_DIR}/viewporter-protocol.c
-        COMMAND ${RNL_WAYLAND_SCANNER} private-code ${RNL_VIEWPORTER_XML}
-                ${RNL_PROTOCOL_DIR}/viewporter-protocol.c
-        DEPENDS ${RNL_VIEWPORTER_XML}
-        COMMENT "wayland-scanner private-code viewporter"
-        VERBATIM)
-
-    add_library(rnl_viewporter STATIC
-        ${RNL_PROTOCOL_DIR}/viewporter-protocol.c
-        ${RNL_PROTOCOL_DIR}/viewporter-client-protocol.h)
-    target_include_directories(rnl_viewporter PUBLIC ${RNL_PROTOCOL_DIR})
-    target_link_libraries(rnl_viewporter PUBLIC PkgConfig::RNL_WAYLAND_CLIENT)
+    rnl_add_wayland_protocol(rnl_xdg_shell ${RNL_XDG_SHELL_XML})
+    rnl_add_wayland_protocol(rnl_text_input ${RNL_TEXT_INPUT_XML})
+    rnl_add_wayland_protocol(rnl_presentation_time ${RNL_PRESENTATION_TIME_XML})
+    rnl_add_wayland_protocol(rnl_xdg_decoration ${RNL_XDG_DECORATION_XML})
+    target_link_libraries(rnl_xdg_decoration PUBLIC rnl_xdg_shell)
+    rnl_add_wayland_protocol(rnl_xdg_activation ${RNL_XDG_ACTIVATION_XML})
+    rnl_add_wayland_protocol(rnl_fractional_scale ${RNL_FRACTIONAL_SCALE_XML})
+    rnl_add_wayland_protocol(rnl_viewporter ${RNL_VIEWPORTER_XML})
 
     add_executable(rnl_window
         src/AutomationServer.cpp

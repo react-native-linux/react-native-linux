@@ -1,5 +1,6 @@
 #include "WorkletsModule.h"
 
+#include "LinuxUIScheduler.h"
 #include "ReactHost.h"
 
 #include <atomic>
@@ -9,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
+#include <thread>
 #include <worklets/WorkletRuntime/WorkletRuntime.h>
 
 namespace react_native_linux {
@@ -218,6 +220,29 @@ TEST(WorkletsModuleTest, UIRuntimeAnimationFramesFireOnTheNextTickWithItsTimesta
     reactHost.dispatchAnimationFrames(kSecondTick);
     EXPECT_EQ(evaluateOnWorkletRuntime(*uiRuntime, "globalThis.frames"), "[1000,1016]");
     EXPECT_FALSE(reactHost.worklets().hasPendingWork());
+}
+
+/** #1005: a turn early in the refresh runs the queued `runOnUI` jobs, and no JavaScript animation frame. */
+TEST(WorkletsModuleTest, UIJobsRunWithoutAnAnimationFrame) {
+    ReactHost reactHost;
+
+    startWorklets(reactHost);
+    reactHost.loadScript(std::make_unique<facebook::react::JSBigStdString>("requestAnimationFrame(() => {});"),
+                         "frame.js");
+    reactHost.drainJavaScriptThread();
+    const auto uiScheduler = reactHost.worklets().uiScheduler();
+    int runs = 0;
+    std::thread([&uiScheduler, &runs] { uiScheduler->scheduleOnUI([&runs] { ++runs; }); }).join();
+
+    reactHost.dispatchAnimationFrames(kFirstTick, true);
+    reactHost.drainJavaScriptThread();
+
+    EXPECT_EQ(runs, 1);
+    EXPECT_TRUE(reactHost.hasPendingFrameRequests());
+
+    reactHost.dispatchAnimationFrames(kSecondTick);
+    reactHost.drainJavaScriptThread();
+    EXPECT_FALSE(reactHost.hasPendingFrameRequests());
 }
 
 /** #136, run under ASan and TSan: an instance torn down with a worklet frame still pending leaves nothing behind. */
