@@ -187,7 +187,7 @@ public:
 
     /** Whether something counts frames without drawing each: an animated image, or an `onScroll` under a throttle. */
     bool needsEveryFrame() const;
-    bool hasPendingDamage() const;
+    bool hasSceneDamage() const;
     SceneFrame takeFrame();
 
     /** Fires `onShow` for every `<Modal>` a submitted frame painted for the first time. Frame thread only. */

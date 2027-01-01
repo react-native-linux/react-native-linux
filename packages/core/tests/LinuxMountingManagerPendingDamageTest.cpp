@@ -107,4 +107,34 @@ TEST(LinuxMountingManagerPendingDamageTest, AnUnchangedEditorStateLeavesItClear)
     EXPECT_FALSE(mountingManager.hasPendingDamage());
 }
 
+// #1005: a turn early in the refresh draws only for a rectangle to repaint, not for the flag a mount raises.
+TEST(LinuxMountingManagerPendingDamageTest, AMountThatShowsNothingLeavesNoSceneDamage) {
+    LinuxMountingManager mountingManager;
+
+    mountTaggedView(mountingManager);
+
+    EXPECT_TRUE(mountingManager.hasPendingDamage());
+    EXPECT_FALSE(mountingManager.hasSceneDamage());
+}
+
+TEST(LinuxMountingManagerPendingDamageTest, ADecodedImageAloneLeavesNoSceneDamage) {
+    LinuxMountingManager mountingManager;
+
+    mountingManager.damageImageSource("https://example.test/image.png", nullptr);
+
+    EXPECT_FALSE(mountingManager.hasSceneDamage());
+}
+
+TEST(LinuxMountingManagerPendingDamageTest, ANewSurfaceLeavesSceneDamageUntilTheFrameIsTaken) {
+    LinuxMountingManager mountingManager;
+
+    mountingManager.startSurface(kSurfaceId, {.width = 10, .height = 10});
+
+    EXPECT_TRUE(mountingManager.hasSceneDamage());
+
+    mountingManager.takeFrame();
+
+    EXPECT_FALSE(mountingManager.hasSceneDamage());
+}
+
 } // namespace

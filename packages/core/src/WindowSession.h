@@ -107,8 +107,8 @@ public:
 
     /** `FabricHost::needsEveryFrame` and `FabricHost::millisecondsUntilCaretBlink`: what bounds that sleep. */
     bool needsEveryFrame() const;
-    /** Whether a mount, or anything else, has damaged the scene since the last frame was taken. */
-    bool hasPendingDamage() const;
+    /** Whether the next frame has damage to paint, which is what an early turn (#1005) draws for. */
+    bool hasSceneDamage() const;
     std::optional<double> millisecondsUntilCaretBlink() const;
 
     /** The desktop portal's connection, for the same sleep to wait on; -1 when there is none. */
@@ -129,8 +129,8 @@ public:
 
     /**
      * Runs the frame's UI work and `FabricHost::tickAnimations` before a paint. An early turn (#1005) comes here only
-     * with a mount to paint, and leaves JavaScript's `requestAnimationFrame` to the refresh. Worklet frame callbacks
-     * and animations, which follow elapsed time, run in it.
+     * when it has damage to paint, and leaves JavaScript's `requestAnimationFrame` to the refresh. Worklet frame
+     * callbacks and animations, which follow elapsed time, run in it.
      */
     void tickAnimations(std::chrono::steady_clock::time_point now, bool isEarlyTurn);
 

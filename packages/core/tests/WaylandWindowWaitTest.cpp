@@ -79,26 +79,27 @@ private:
     }
 
     static void bindCompositor(wl_client* client, void* data, uint32_t /*version*/, uint32_t id) {
-        static const struct wl_compositor_interface methods{
+        static const struct wl_compositor_interface methods {
             .create_surface =
                 [](wl_client* client, wl_resource* resource, uint32_t id) {
                     createResource(client, &wl_surface_interface, id, &kSurfaceMethods,
                                    wl_resource_get_user_data(resource));
                 },
-            .create_region = nullptr};
+            .create_region = nullptr
+        };
 
         createResource(client, &wl_compositor_interface, id, &methods, data);
     }
 
     static void bindWmBase(wl_client* client, void* data, uint32_t /*version*/, uint32_t id) {
-        static const struct xdg_wm_base_interface methods{
-            .destroy = destroyResource,
-            .create_positioner = nullptr,
+        static const struct xdg_wm_base_interface methods {
+            .destroy = destroyResource, .create_positioner = nullptr,
             .get_xdg_surface =
                 [](wl_client* client, wl_resource* /*resource*/, uint32_t id, wl_resource* /*surface*/) {
                     createResource(client, &xdg_surface_interface, id, &kXdgSurfaceMethods, nullptr);
                 },
-            .pong = nullptr};
+            .pong = nullptr
+        };
 
         createResource(client, &xdg_wm_base_interface, id, &methods, data);
     }
@@ -114,10 +115,8 @@ private:
     std::thread server_;
 };
 
-const struct wl_surface_interface FakeCompositor::kSurfaceMethods{
-    .destroy = destroyResource,
-    .attach = nullptr,
-    .damage = nullptr,
+const struct wl_surface_interface FakeCompositor::kSurfaceMethods {
+    .destroy = destroyResource, .attach = nullptr, .damage = nullptr,
     .frame =
         [](wl_client* client, wl_resource* resource, uint32_t id) {
             auto* compositor = static_cast<FakeCompositor*>(wl_resource_get_user_data(resource));
@@ -129,40 +128,30 @@ const struct wl_surface_interface FakeCompositor::kSurfaceMethods{
             });
             compositor->frames_.push_back(callback);
         },
-    .set_opaque_region = nullptr,
-    .set_input_region = nullptr,
-    .commit = [](wl_client* /*client*/, wl_resource* /*resource*/) {},
-    .set_buffer_transform = nullptr,
-    .set_buffer_scale = nullptr,
-    .damage_buffer = nullptr,
-    .offset = nullptr};
+    .set_opaque_region = nullptr, .set_input_region = nullptr,
+    .commit = [](wl_client* /*client*/, wl_resource* /*resource*/) {}, .set_buffer_transform = nullptr,
+    .set_buffer_scale = nullptr, .damage_buffer = nullptr, .offset = nullptr
+};
 
-const struct xdg_toplevel_interface FakeCompositor::kToplevelMethods{
-    .destroy = destroyResource,
-    .set_parent = nullptr,
+const struct xdg_toplevel_interface FakeCompositor::kToplevelMethods {
+    .destroy = destroyResource, .set_parent = nullptr,
     .set_title = [](wl_client* /*client*/, wl_resource* /*resource*/, const char* /*title*/) {},
     .set_app_id = [](wl_client* /*client*/, wl_resource* /*resource*/, const char* /*appId*/) {},
-    .show_window_menu = nullptr,
-    .move = nullptr,
-    .resize = nullptr,
-    .set_max_size = nullptr,
-    .set_min_size = nullptr,
-    .set_maximized = nullptr,
-    .unset_maximized = nullptr,
-    .set_fullscreen = nullptr,
-    .unset_fullscreen = nullptr,
-    .set_minimized = nullptr};
+    .show_window_menu = nullptr, .move = nullptr, .resize = nullptr, .set_max_size = nullptr, .set_min_size = nullptr,
+    .set_maximized = nullptr, .unset_maximized = nullptr, .set_fullscreen = nullptr, .unset_fullscreen = nullptr,
+    .set_minimized = nullptr
+};
 
-const struct xdg_surface_interface FakeCompositor::kXdgSurfaceMethods{
+const struct xdg_surface_interface FakeCompositor::kXdgSurfaceMethods {
     .destroy = destroyResource,
     .get_toplevel =
         [](wl_client* client, wl_resource* resource, uint32_t id) {
             createResource(client, &xdg_toplevel_interface, id, &kToplevelMethods, nullptr);
             xdg_surface_send_configure(resource, 1);
         },
-    .get_popup = nullptr,
-    .set_window_geometry = nullptr,
-    .ack_configure = [](wl_client* /*client*/, wl_resource* /*resource*/, uint32_t /*serial*/) {}};
+    .get_popup = nullptr, .set_window_geometry = nullptr,
+    .ack_configure = [](wl_client* /*client*/, wl_resource* /*resource*/, uint32_t /*serial*/) {}
+};
 
 class EmptyCommitWaitTest : public ::testing::Test {
 protected:

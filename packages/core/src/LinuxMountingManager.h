@@ -282,6 +282,9 @@ public:
      */
     bool hasPendingDamage() const;
 
+    /** Whether the next frame would repaint anything: a mount that is clipped away raises only the flag above. */
+    bool hasSceneDamage() const;
+
     void executeMount(facebook::react::SurfaceId surfaceId,
                       facebook::react::MountingTransaction&& mountingTransaction) override;
     void dispatchCommand(const facebook::react::ShadowView& shadowView, const std::string& commandName,

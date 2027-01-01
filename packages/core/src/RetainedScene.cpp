@@ -2131,6 +2131,8 @@ facebook::react::Tag RetainedScene::topmostOverlayTag(facebook::react::SurfaceId
     return overlays == overlayTags_.end() || overlays->second.empty() ? 0 : overlays->second.back();
 }
 
+bool RetainedScene::hasDamage() const noexcept { return !damage_.empty(); }
+
 SceneDamage RetainedScene::takeDamage() { return std::exchange(damage_, SceneDamage{}); }
 
 std::string RetainedScene::dump() const {

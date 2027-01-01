@@ -198,7 +198,7 @@ public:
      *
      * The same frame ticks worklets (#136) here, on the frame thread itself, because that is worklets' UI thread.
      *
-     * A turn early in the refresh (#1005), which is one that paints a mount, ticks worklets only: JavaScript's
+     * A turn early in the refresh (#1005), which has damage to paint, ticks worklets only: JavaScript's
      * `requestAnimationFrame` always waits for the refresh.
      */
     void dispatchAnimationFrames(std::chrono::steady_clock::time_point now, bool isEarlyTurn = false);

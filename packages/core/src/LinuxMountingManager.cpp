@@ -282,6 +282,12 @@ bool LinuxMountingManager::hasPendingDamage() const {
     return hasPendingDamage_;
 }
 
+bool LinuxMountingManager::hasSceneDamage() const {
+    const std::lock_guard<std::mutex> guard(sceneMutex_);
+
+    return scene_.hasDamage();
+}
+
 SceneHit LinuxMountingManager::findNodeAtPoint(facebook::react::SurfaceId surfaceId,
                                                facebook::react::Point surfacePoint) const {
     const std::lock_guard<std::mutex> guard(sceneMutex_);

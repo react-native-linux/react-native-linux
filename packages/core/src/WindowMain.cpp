@@ -1714,8 +1714,12 @@ int main(int argc, char** argv) {
                     // replace it. See *Surface commit ordering* in docs/cpp-toolchain.md.
                     // A resize or a chrome change is the fourth: a new buffer extent or an activation is not Fabric
                     // damage, and an idle window would otherwise never show it.
-                    skipped = !tick.shouldDraw && !renderer.hasPendingCapture() &&
-                              !window.hasContentUpdateDiscarded() && !hasResized && !chrome.isRepaintNeeded;
+                    // An early turn (#1005) draws only for damage in the scene, decided here once: a mount clipped away
+                    // has none, and ticking for it would run worklet frame callbacks ahead of the display.
+                    const bool hasWork = tick.shouldDraw && (!isEarlyTurn || session->hasSceneDamage());
+
+                    skipped = !hasWork && !renderer.hasPendingCapture() && !window.hasContentUpdateDiscarded() &&
+                              !hasResized && !chrome.isRepaintNeeded;
 
                     // An early turn says nothing about the display's pace. A paced one that finds the empty callback
                     // still outstanding has waited out refreshes with nothing shown, as a skipped one has.
@@ -1728,12 +1732,7 @@ int main(int argc, char** argv) {
                         // the scene is taken, so a mutation this frame produces is in the snapshot it paints. A
                         // running animation is also pending work, so a fallback timeout keeps drawing it when the
                         // compositor withholds callbacks. See *Animation choreographer* in docs/cpp-toolchain.md.
-                        // An early turn runs it for the mount it paints, and otherwise leaves it to the refresh
-                        // (#1005): a pointer moving over a still picture would run the worklet frame callbacks again
-                        // and again.
-                        if (!isEarlyTurn || session->hasPendingDamage()) {
-                            session->tickAnimations(frameTime, isEarlyTurn);
-                        }
+                        session->tickAnimations(frameTime, isEarlyTurn);
 
                         // The scene and the damage that describes it have to come out of the mounting manager
                         // together, under one lock: a transaction landing between them would leave damage this scene
@@ -1833,8 +1832,8 @@ int main(int argc, char** argv) {
                     // What still counts frames keeps the display's rate, and so does a run that captures after a number
                     // of them, unless its driver holds it open.
                     const bool isIdle =
-                        skipped && !isEarlyTurn && !isCanvasBusy && !window.isKeyHeld() && !session->needsEveryFrame() &&
-                        injectedWindowSequence.isFinished() &&
+                        skipped && !isEarlyTurn && !isCanvasBusy && !window.isKeyHeld() &&
+                        !session->needsEveryFrame() && injectedWindowSequence.isFinished() &&
                         (!parsedArguments.injectKeySequence.has_value() ||
                          (injectedSequence.has_value() && injectedSequence->isFinished())) &&
                         (!parsedArguments.screenshotPath.has_value() || parsedArguments.holdUntilStdinCloses);
@@ -1850,13 +1849,12 @@ int main(int argc, char** argv) {
                         // An early turn that painted nothing waits out what is left of the paced turn's wait, unless
                         // the wait is shorter now: a window shown again has a hidden one's long wait to drop.
                         const std::chrono::steady_clock::time_point due = fallbackNow + fallbackInterval;
-                        pacedDeadline =
-                            isEarlyTurn && isAwaitingEmptyCommit ? std::min(pacedDeadline, due) : due;
+                        pacedDeadline = isEarlyTurn && isAwaitingEmptyCommit ? std::min(pacedDeadline, due) : due;
 
                         const auto isReadyToPaint = [&session] {
                             react_native_linux::FrameWake::shared().drain();
 
-                            return session->hasPendingDamage();
+                            return session->hasSceneDamage();
                         };
 
                         if (!window.waitForRedraw(pacedDeadline - fallbackNow, std::move(injection),
