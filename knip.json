@@ -29,6 +29,7 @@
       "entry": [
         "index.ts",
         "scripts/*.ts",
+        "test-bundles/audio-api.tsx",
         "test-bundles/expo-router/**/*.{cjs,tsx}",
         "test-bundles/native-stack.tsx",
         "test-bundles/native-stack-focus.tsx",

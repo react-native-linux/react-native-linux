@@ -837,11 +837,14 @@ jobs:
             libxkbcommon-dev \
             mesa-vulkan-drivers \
             ninja-build \
+            pipewire \
+            pipewire-bin \
             pkg-config \
             python3 \
             vulkan-validationlayers \
             wayland-protocols \
-            weston
+            weston \
+            wireplumber
           clang-18 --version
           weston --version
           ls -la /usr/share/vulkan/icd.d /etc/vulkan/icd.d 2>/dev/null || true
@@ -951,6 +954,15 @@ jobs:
         run: |
           cmake --build build/dev --target rnl_core_hermes_tests
           ctest --preset dev -R 'WebGPU(Async|ImageBitmap)Test'
+
+      # The PipeWire suite skips itself without a server to start, so a skip here means an incomplete apt list. The
+      # allocation test replaces operator new, which the sanitizer jobs cannot.
+      - name: Test sound against PipeWire
+        run: |
+          set -euo pipefail
+          build/dev/bin/rnl_core_hermes_tests \
+            --gtest_filter='AudioApiPipeWireTest.*:AudioApiPlayerTest.AllocatesNothingOnTheRealtimeThread' | tee /tmp/rnl-audio.log
+          ! grep -q SKIPPED /tmp/rnl-audio.log
 
       - name: Report ccache and disk usage
         if: always()

@@ -3215,6 +3215,8 @@ sudo apt-get install -y build-essential git cmake ninja-build ccache python3 pkg
   clang-18 clang-tools-18 libboost-dev libdouble-conversion-dev libfmt-dev libgoogle-glog-dev \
   libcurl4-openssl-dev libsqlite3-dev libssl-dev libicu-dev libfreetype-dev libfontconfig-dev \
   libwebp-dev
+# react-native-audio-api, which the test harness links
+sudo apt-get install -y libpipewire-0.3-dev pipewire pipewire-bin wireplumber dbus-daemon
 export CC=clang-18 CXX=clang++-18
 
 # Unit tests, coverage and sanitizers
@@ -8461,6 +8463,26 @@ read from the copy under `packages/test-harness/node_modules`, and runs `scripts
 tarballs it unpacks. A scenario that needs this sets `"harnessAutolinking": true`. `scripts/e2e.ts` reads
 `build/dev/CMakeCache.txt` and refuses to start the run, with exit status 2 and both commands above, when the
 window was configured without that file.
+
+### Sound (#1060)
+
+An app that links [react-native-audio-api 1.0.1](https://www.npmjs.com/package/react-native-audio-api/v/1.0.1) plays
+through PipeWire 0.3.50 or newer. Other apps do not link it. CMake accepts only that package version, because
+[the patch](../packages/core/patches/react-native-audio-api.patch) belongs to it. Drop a hunk when upstream stops
+unlocking a `Locker` twice, releases an offline context's promises before the runtime goes, marks a render as running
+before its thread starts, or suspends a context whose player waits for an output.
+
+- While no sound server or output is there, a started context stays `running` and its `currentTime` stands still. Sound
+  returns with the output, within 5 seconds after a server restart. Everything started in between then begins together,
+  and `onEnded` waits until then. `onerror` is never called.
+- `resume()` rejects when no server runs. The next `source.start()` or `resume()` tries again.
+- A playing context that the app forgets keeps playing until `suspend()`, `close()` or a reload. A silent one still
+  renders, so suspend it to save power.
+- Recording, FFmpeg, AAC, volume, route and interruption events are missing. `AudioManager` denies permissions, lists no
+  devices and reports a system volume of 1.
+
+`AudioApiPipeWireTest` starts its own server and session bus and records what its sinks play. The `audio-api` scenario
+runs the package's JavaScript.
 
 ### WebGPU canvas presentation (#924, #925)
 
