@@ -3216,7 +3216,7 @@ sudo apt-get install -y build-essential git cmake ninja-build ccache python3 pkg
   libcurl4-openssl-dev libsqlite3-dev libssl-dev libicu-dev libfreetype-dev libfontconfig-dev \
   libwebp-dev
 # react-native-audio-api, which the test harness links
-sudo apt-get install -y libpipewire-0.3-dev pipewire pipewire-bin wireplumber dbus-daemon
+sudo apt-get install -y libfdk-aac-dev libpipewire-0.3-dev pipewire pipewire-bin wireplumber dbus-daemon
 export CC=clang-18 CXX=clang++-18
 
 # Unit tests, coverage and sanitizers
@@ -8465,15 +8465,43 @@ tarballs it unpacks. A scenario that needs this sets `"harnessAutolinking": true
 `build/dev/CMakeCache.txt` and refuses to start the run, with exit status 2 and both commands above, when the
 window was configured without that file.
 
-### Sound (#1060)
+### Sound (#1060, #1061)
 
 An app that links [react-native-audio-api 1.0.1](https://www.npmjs.com/package/react-native-audio-api/v/1.0.1) plays
-through PipeWire 0.3.50 or newer. Other apps do not link it. CMake accepts only that package version, because
-[the patch](../packages/core/patches/react-native-audio-api.patch) belongs to it. Drop a hunk when upstream stops
-unlocking a `Locker` twice, releases an offline context's promises before the runtime goes, marks a render as running
-before its thread starts, drains the graph of a finished render, suspends a context whose player waits for an output,
-cleans up a failed decoder once (1.0.3 does), rejects when a promise job throws, refuses sound with more channels than
-its 32, or limits the memory a file's header can claim.
+through PipeWire 0.3.50 or newer and decodes AAC with fdk-aac 2.0 or newer. Other apps link neither. CMake accepts only
+that package version, because [the patch](../packages/core/patches/react-native-audio-api.patch) belongs to it. Drop a
+hunk when upstream stops unlocking a `Locker` twice, releases an offline context's promises before the runtime goes,
+marks a render as running before its thread starts, drains the graph of a finished render, suspends a context whose
+player waits for an output, cleans up a failed decoder once (1.0.3 does), rejects when a promise job throws, refuses
+sound with more channels than its 32, limits the memory a file's header can claim, limits a decoded sound to 2^28
+samples, keeps the decoder's own error message, or drains a file source's old frames before the audio thread reads again
+after a seek and counts every seek. The first hunk in `AudioFileSourceNode.cpp` can go when an empty file source sets up
+its channels. Those that turn MP3 and FLAC on, hand MP4 to our decoder and replace miniaudio's resampling stay.
+
+CMake downloads [miniaudio 0.11.26](https://github.com/mackron/miniaudio/releases/tag/0.11.26) by checksum and uses it in
+place of the package's 0.11.21, which keeps an MP3 encoder's padding in the sound.
+
+| Sound | Result |
+| --- | --- |
+| WAV, MP3, FLAC | decoded |
+| AAC-LC in an MP4 file (`.m4a`, `.mp4`) | decoded |
+| HE-AAC in an MP4 file | decoded by the complete fdk-aac, such as Arch's. Ubuntu and Fedora ship it without HE-AAC, and the sound is then rejected. Convert it to AAC-LC |
+| Ogg, HLS, AAC without a container (ADTS), xHE-AAC, encrypted or fragmented MP4 | rejected by name |
+
+A decoded sound starts and ends where the original did, without the encoder's padding, so it loops without a gap. Every
+format is resampled by the package's r8brain, which repeats the first and the last frame beyond the edges.
+
+- Add `flac` to `resolver.assetExts` in the app's Metro config to bundle such a file, as on Android and iOS.
+- A damaged AAC frame becomes silence of its length. What a damaged MP3 or FLAC gives is up to miniaudio. A file that is
+  cut off ends there.
+- A sound of more than 2^28 samples of all channels, 46 minutes of stereo at 48 kHz, is rejected.
+- HE-AAC that is marked only inside its frames, not in the file's index, plays without its treble and without an error
+  where fdk-aac has no HE-AAC.
+- HE-AAC files whose encoder counts the decoder's own delay in the edit list start about 20 ms late in the sound. Apple's
+  do not.
+- `createFileSource` plays these files too, but its loop has a gap (#1069).
+- fdk-aac's licence grants no patent rights. Whether an app that ships or uses AAC needs a patent licence is for its
+  publisher to check.
 
 - While no sound server or output is there, a started context stays `running` and its `currentTime` stands still. Sound
   returns with the output, within 5 seconds after a server restart. Everything started in between then begins together,
@@ -8482,11 +8510,15 @@ its 32, or limits the memory a file's header can claim.
   again.
 - A playing context that the app forgets keeps playing until `suspend()`, `close()` or a reload. A silent one still
   renders, so suspend it to save power.
-- Recording, FFmpeg, AAC, volume, route and interruption events are missing (#1061, #1070). `AudioManager` denies
+- Recording, FFmpeg, volume, route and interruption events are missing (#1070). `AudioManager` denies
   permissions, lists no devices and reports a system volume of 1.
 
 `AudioApiPipeWireTest` starts its own server and session bus and records what its sinks play. The `audio-api` scenario
-runs the package's JavaScript.
+runs the package's JavaScript and decodes one bundled file each of AAC, MP3 and FLAC. CI has Ubuntu's fdk-aac, so there
+the HE-AAC tests are skipped once the rejection came. Run `AudioApiDecoderTest.cpp` with the complete library after a change to the
+decoder.
+
+`bun run --filter @react-native-linux/core assets:test-audio` makes the sounds `rnl-test-*.{m4a,mp3,flac}` on macOS.
 
 ### WebGPU canvas presentation (#924, #925)
 

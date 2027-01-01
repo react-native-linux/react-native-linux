@@ -138,6 +138,7 @@ const symbolFloor = (versions: readonly string[]): SymbolFloor => {
 const hostLibraries: ReadonlyMap<string, LibraryPackage> = new Map([
   ["ld-linux-x86-64.so.2", { arch: "glibc", debian: "libc6" }],
   ["libc.so.6", { arch: "glibc", debian: "libc6" }],
+  ["libfdk-aac.so.2", { arch: "libfdk-aac", debian: "libfdk-aac2" }],
   ["libfontconfig.so.1", { arch: "fontconfig", debian: "libfontconfig1" }],
   ["libfreetype.so.6", { arch: "freetype2", debian: "libfreetype6" }],
   ["libgcc_s.so.1", { arch: "gcc-libs", debian: "libgcc-s1" }],

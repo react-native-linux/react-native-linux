@@ -168,6 +168,59 @@ TEST(AudioApiModuleTest, DecodesAWaveFile) {
               "[2400,1,true,4800]");
 }
 
+/** A file source opens its file on creation and reads it on a thread of its own, so a short render may end first. */
+TEST(AudioApiModuleTest, PlaysAFileAndStaysSilentForABrokenOne) {
+    EXPECT_EQ(probe(std::string(kWave) + "const directory = '" RNL_TEST_ASSET_DIR "';" + R"JAVASCRIPT(
+const listen = async (source, length = 9600) => {
+  let duration;
+  const output = await render(length, (context) => {
+    const node = context.createFileSource({ source });
+    duration = node.duration;
+    node.connect(context.destination);
+    node.start(0);
+    node.seekToTime(0.05);
+  });
+  return [Math.round(duration * 1000), lastSound(output) >= 0];
+};
+report(async () => {
+  let played;
+  for (let attempt = 0; attempt < 9 && !played?.[1]; attempt += 1) {
+    played = await listen(`${directory}/rnl-test-noise.m4a`, 9600 * 2 ** attempt);
+  }
+  return [played, await listen(new ArrayBuffer(4096)), await listen(new ArrayBuffer(0)), await listen(directory)];
+});)JAVASCRIPT"),
+              "[[200,true],[0,false],[0,false],[0,false]]");
+}
+
+/** The seek queue holds 15, and the decoder reads and drains on a thread of its own, which a short render outruns. */
+TEST(AudioApiModuleTest, PlaysOnAfterManySeeksAtOnce) {
+    EXPECT_EQ(probe(std::string(kWave) + "const source = '" RNL_TEST_ASSET_DIR "/rnl-test-noise.m4a';" + R"JAVASCRIPT(
+const playsOn = async (length) => {
+  const context = createOfflineAudioContext(1, 24000 + length, 48000);
+  const node = context.createFileSource({ source, loop: true });
+  node.connect(context.destination);
+  node.start(0);
+  const pauses = [0.1, 0.2, 0.3, 0.4, 0.5].map((time) => context.suspend(time));
+  const rendering = context.startRendering();
+  for (const pause of pauses) {
+    await pause;
+    for (let count = 0; count < 20; count += 1) {
+      node.seekToTime(count / 200);
+      node.preservesPitch = count % 2 === 0;
+    }
+    context.resume();
+  }
+  const lastPause = Math.ceil((0.5 * 48000) / 128) * 128;
+  return lastSound((await rendering).getChannelData(0).slice(lastPause)) >= 0;
+};
+report(async () => {
+  let isPlaying = false;
+  for (let attempt = 0; attempt < 9 && !isPlaying; attempt += 1) { isPlaying = await playsOn(9600 * 2 ** attempt); }
+  return isPlaying;
+});)JAVASCRIPT"),
+              "true");
+}
+
 TEST(AudioApiModuleTest, RejectsSoundItCannotDecode) {
     const std::filesystem::path directory = std::filesystem::path(::testing::TempDir()) / "rnl-undecodable";
     std::filesystem::create_directories(directory);
@@ -210,6 +263,8 @@ constexpr ReloadCase kOfflineReloads[] = {
     {"Queued", "const twice = createOfflineAudioContext(2, 48000, 48000); twice.suspend(0.1);"
                "twice.startRendering(); twice.resume(); twice.startRendering();"},
     {"Decoding", "decoder.decodeWithMemoryBlock(wave(960000), 44100);"},
+    {"DecodingAac", "for (let count = 0; count < 200; count += 1) {"
+                    "decoder.decodeWithFilePath('" RNL_TEST_ASSET_DIR "/rnl-test-noise.m4a', 48000); }"},
 };
 
 /** Debug Hermes aborts when a promise outlives its runtime, and LeakSanitizer reports a context that never goes. */
