@@ -673,10 +673,13 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   **An empty commit's wait ends early (#1005).** No frame is on its way after a commit without a buffer, so damage and
   input end its wait, and what is ready is painted within the same refresh. Every other `FrameWake` signal still waits
   for the callback, or a `requestAnimationFrame` loop that changes nothing would run ahead of the display. For the same
-  reason such an early turn dispatches no `requestAnimationFrame` callbacks. It does run the queued `runOnUI` jobs and
-  the animations, which belong to what it paints, and `--frames` does not count it. Painting arms the painted frame's
-  own callback, so at most one painted frame is in flight. `EmptyCommitWaitTest` proves the wait against a fake
-  compositor, `raf-idle` proves the rate and `early-paint` the latency.
+  reason JavaScript's `requestAnimationFrame` always waits for the callback. The queued `runOnUI` jobs, worklet frame
+  callbacks and animations run in an early turn only when it paints a mount, and `--frames` does not count such a turn.
+  Painting arms the painted frame's own callback, so at most one painted frame is in flight. `EmptyCommitWaitTest`
+  proves the wait against a fake compositor, `raf-idle` proves the rate and `early-paint` the latency. The frame journal
+  holds one open interval, so a frame painted early before the previous one is reported as presented adds to that
+  interval, and its input is charged to a later frame
+  ([#1083](https://github.com/react-native-linux/react-native-linux/issues/1083)).
 - `onFallbackTimeout(now, hasPendingWork)`. An idle occluded window with a static picture must not spin the GPU on
   every fallback wakeup; a window with something still moving must not stall just because nothing sent it a
   callback.

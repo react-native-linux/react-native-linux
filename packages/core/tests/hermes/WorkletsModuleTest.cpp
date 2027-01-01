@@ -222,21 +222,26 @@ TEST(WorkletsModuleTest, UIRuntimeAnimationFramesFireOnTheNextTickWithItsTimesta
     EXPECT_FALSE(reactHost.worklets().hasPendingWork());
 }
 
-/** #1005: a turn early in the refresh runs the queued `runOnUI` jobs with what it paints, and no animation frame. */
+/** #1005: a turn early in the refresh runs the queued `runOnUI` jobs, and no JavaScript animation frame. */
 TEST(WorkletsModuleTest, UIJobsRunWithoutAnAnimationFrame) {
     ReactHost reactHost;
 
     startWorklets(reactHost);
-    const auto uiRuntime = reactHost.worklets().uiWorkletRuntime();
-    ASSERT_NE(uiRuntime, nullptr);
-    evaluateOnWorkletRuntime(*uiRuntime, kRequestTwoFrames);
+    reactHost.loadScript(std::make_unique<facebook::react::JSBigStdString>("requestAnimationFrame(() => {});"),
+                         "frame.js");
+    reactHost.drainJavaScriptThread();
     int runs = 0;
     std::thread([&reactHost, &runs] { reactHost.worklets().uiScheduler()->scheduleOnUI([&runs] { ++runs; }); }).join();
 
-    reactHost.runUIJobs();
+    reactHost.dispatchAnimationFrames(kFirstTick, true);
+    reactHost.drainJavaScriptThread();
 
     EXPECT_EQ(runs, 1);
-    EXPECT_EQ(evaluateOnWorkletRuntime(*uiRuntime, "globalThis.frames"), "[]");
+    EXPECT_TRUE(reactHost.hasPendingFrameRequests());
+
+    reactHost.dispatchAnimationFrames(kSecondTick);
+    reactHost.drainJavaScriptThread();
+    EXPECT_FALSE(reactHost.hasPendingFrameRequests());
 }
 
 /** #136, run under ASan and TSan: an instance torn down with a worklet frame still pending leaves nothing behind. */

@@ -128,8 +128,9 @@ public:
     void deliverToplevelState(const ToplevelState& state);
 
     /**
-     * Runs the frame's UI work and `FabricHost::tickAnimations` before each paint. An early turn (#1005) leaves the
-     * `requestAnimationFrame` callbacks to the refresh; the animations are driven by elapsed time and run in it too.
+     * Runs the frame's UI work and `FabricHost::tickAnimations` before a paint. An early turn (#1005) comes here only
+     * with a mount to paint, and leaves JavaScript's `requestAnimationFrame` to the refresh. Worklet frame callbacks
+     * and animations, which follow elapsed time, run in it.
      */
     void tickAnimations(std::chrono::steady_clock::time_point now, bool isEarlyTurn);
 

@@ -51,8 +51,6 @@ public:
 
     void setBundle(std::shared_ptr<const facebook::react::JSBigString> script, std::string sourceUrl);
     void tick(std::chrono::steady_clock::time_point now);
-    /** The queued `runOnUI` jobs alone, which `tick` also runs. */
-    void runUIJobs();
     bool hasPendingWork() const;
 
     /** The UI worklet runtime once `installTurboModule` has run, or null. */

@@ -1728,7 +1728,12 @@ int main(int argc, char** argv) {
                         // the scene is taken, so a mutation this frame produces is in the snapshot it paints. A
                         // running animation is also pending work, so a fallback timeout keeps drawing it when the
                         // compositor withholds callbacks. See *Animation choreographer* in docs/cpp-toolchain.md.
-                        session->tickAnimations(frameTime, isEarlyTurn);
+                        // An early turn runs it for the mount it paints, and otherwise leaves it to the refresh
+                        // (#1005): a pointer moving over a still picture would run the worklet frame callbacks again
+                        // and again.
+                        if (!isEarlyTurn || session->hasPendingDamage()) {
+                            session->tickAnimations(frameTime, isEarlyTurn);
+                        }
 
                         // The scene and the damage that describes it have to come out of the mounting manager
                         // together, under one lock: a transaction landing between them would leave damage this scene
@@ -1828,7 +1833,7 @@ int main(int argc, char** argv) {
                     // What still counts frames keeps the display's rate, and so does a run that captures after a number
                     // of them, unless its driver holds it open.
                     const bool isIdle =
-                        skipped && !isCanvasBusy && !window.isKeyHeld() && !session->needsEveryFrame() &&
+                        skipped && !isEarlyTurn && !isCanvasBusy && !window.isKeyHeld() && !session->needsEveryFrame() &&
                         injectedWindowSequence.isFinished() &&
                         (!parsedArguments.injectKeySequence.has_value() ||
                          (injectedSequence.has_value() && injectedSequence->isFinished())) &&
@@ -1842,10 +1847,11 @@ int main(int argc, char** argv) {
                         const int frameWake = react_native_linux::FrameWake::shared().descriptor();
                         const bool isAwaitingEmptyCommit = session.has_value() && window.isAwaitingEmptyCommit();
 
-                        // An early turn that painted nothing waits out what is left of the paced turn's wait.
-                        if (!isEarlyTurn || !isAwaitingEmptyCommit) {
-                            pacedDeadline = fallbackNow + fallbackInterval;
-                        }
+                        // An early turn that painted nothing waits out what is left of the paced turn's wait, unless
+                        // the wait is shorter now: a window shown again has a hidden one's long wait to drop.
+                        const std::chrono::steady_clock::time_point due = fallbackNow + fallbackInterval;
+                        pacedDeadline =
+                            isEarlyTurn && isAwaitingEmptyCommit ? std::min(pacedDeadline, due) : due;
 
                         const auto isReadyToPaint = [&session] {
                             react_native_linux::FrameWake::shared().drain();

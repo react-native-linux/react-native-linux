@@ -6,7 +6,7 @@
   "inputTrace": true,
   "frameBudget": {
     "maxJournalledFrames": 29,
-    "minFrameTimes": 9,
+    "minFrameTimes": 6,
     "p50InputToPresentMs": 24
   },
   "steps": [

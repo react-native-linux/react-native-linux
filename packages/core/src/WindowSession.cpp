@@ -209,12 +209,7 @@ void WindowSession::tickAnimations(std::chrono::steady_clock::time_point now, bo
     // The JavaScript `requestAnimationFrame` dispatch this also posts runs on the JavaScript thread, concurrently
     // with the backend either way. Both are driven from here so a fallback-timeout frame — the only kind an occluded
     // window gets — drives them too.
-    if (isEarlyTurn) {
-        reactHost_.runUIJobs();
-    } else {
-        reactHost_.dispatchAnimationFrames(now);
-    }
-
+    reactHost_.dispatchAnimationFrames(now, isEarlyTurn);
     fabricHost_->tickAnimations(now);
 }
 
