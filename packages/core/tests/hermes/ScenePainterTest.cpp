@@ -4,9 +4,13 @@
 #include "SvgContent.h"
 #include "SvgPainter.h"
 #include "TextGeometry.h"
+#include "include/core/SkBitmap.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
+#include "include/core/SkMatrix.h"
+#include "include/core/SkPicture.h"
+#include "include/core/SkPictureRecorder.h"
 #include "include/core/SkPixmap.h"
 #include "include/core/SkPoint.h"
 #include "include/core/SkSurface.h"
@@ -462,6 +466,109 @@ TEST(ScenePainterTest, RepaintsDamageUnionAndPreservesPixelsOutsideIt) {
     ASSERT_TRUE(surface->peekPixels(&pixels));
     EXPECT_EQ(pixels.getColor(6, 7), kSceneBackgroundColor);
     EXPECT_EQ(pixels.getColor(40, 16), kSceneBackgroundColor);
+}
+
+ScenePrimitive fullImage(SkColorType format, SkAlphaType alpha = kOpaque_SkAlphaType) {
+    SkBitmap bitmap;
+    bitmap.allocPixels(SkImageInfo::Make(8, 8, format, alpha));
+    bitmap.eraseColor(alpha == kOpaque_SkAlphaType ? SK_ColorRED : 0x80FF0000);
+    ScenePrimitive primitive{.frame = {{0, 0}, {8, 8}}};
+    primitive.image.emplace().pixels =
+        std::shared_ptr<void>(bitmap.asImage().release(), [](SkImage* image) { image->unref(); });
+    return primitive;
+}
+
+SkColor firstPaint(const SceneSnapshot& scene, const SceneDamage& damage = {}, bool transparent = false,
+                   const SkMatrix& base = SkMatrix::I()) {
+    struct StopAfterClear final : SkPicture::AbortCallback {
+        SkBitmap pixels;
+
+        bool abort() override { return pixels.getColor(1, 1) != SK_ColorGREEN; }
+    } stop;
+
+    SkPictureRecorder recorder;
+    auto* recording = recorder.beginRecording(8, 8);
+    recording->setMatrix(base);
+    paintScene(*recording, scene, damage, transparent);
+    stop.pixels.allocN32Pixels(8, 8);
+    stop.pixels.eraseColor(SK_ColorGREEN);
+    SkCanvas canvas(stop.pixels);
+    recorder.finishRecordingAsPicture()->playback(&canvas, &stop);
+    return stop.pixels.getColor(1, 1);
+}
+
+TEST(ScenePainterTest, FullOpaqueImageAllowsBlackClearAndKeepsOverlaysAndUndamagedPixels) {
+    const ScenePrimitive overlay{.frame = {{0, 0}, {2, 2}}, .backgroundColorArgb = SK_ColorBLUE};
+    for (auto format : {kRGBA_8888_SkColorType, kBGRA_8888_SkColorType}) {
+        const SceneSnapshot scene{fullImage(format), overlay};
+        EXPECT_EQ(firstPaint(scene), SK_ColorBLACK);
+        EXPECT_EQ(firstPaint(scene, {{{0, 0}, {4, 8}}, {{4, 0}, {4, 8}}}), SK_ColorBLACK);
+        EXPECT_EQ(firstPaint({overlay, scene.front()}), kSceneBackgroundColor);
+        const SceneDamage partial{{{0, 0}, {4, 4}}};
+        EXPECT_EQ(firstPaint(scene, partial), kSceneBackgroundColor);
+        EXPECT_EQ(firstPaint(scene, {{{0, 0}, {2, 2}}, {{6, 6}, {2, 2}}}), kSceneBackgroundColor);
+
+        SkBitmap pixels;
+        pixels.allocN32Pixels(8, 8);
+        SkCanvas canvas(pixels);
+        paintScene(canvas, scene, {});
+        EXPECT_EQ(pixels.getColor(1, 1), SK_ColorBLUE);
+        EXPECT_EQ(pixels.getColor(7, 7), SK_ColorRED);
+        canvas.clear(SK_ColorGREEN);
+        paintScene(canvas, scene, partial);
+        EXPECT_EQ(pixels.getColor(3, 3), SK_ColorRED);
+        EXPECT_EQ(pixels.getColor(7, 7), SK_ColorGREEN);
+    }
+}
+
+TEST(ScenePainterTest, PreservesTheWindowClearWhenAnImageCannotGuaranteeOpaqueCoverage) {
+    const auto full = fullImage(kRGBA_8888_SkColorType);
+    const auto changed = [&](auto change) {
+        auto first = full;
+        change(first);
+        return firstPaint({first});
+    };
+    EXPECT_EQ(firstPaint({}), kSceneBackgroundColor);
+    EXPECT_EQ(firstPaint({full}, {}, true), SK_ColorTRANSPARENT);
+    EXPECT_EQ(changed([](auto& first) { first.image->pixels.reset(); }), kSceneBackgroundColor);
+    EXPECT_EQ(changed([](auto& first) { first.image->opacity = 0.5F; }), kSceneBackgroundColor);
+    EXPECT_EQ(changed([](auto& first) { first.image->tintColorArgb = 0x80FFFFFF; }), kSceneBackgroundColor);
+    EXPECT_EQ(changed([](auto& first) { first.image->blurRadius = 1; }), kSceneBackgroundColor);
+    EXPECT_EQ(changed([](auto& first) { first.image->resizeMode = SceneImageResizeMode::Contain; }),
+              kSceneBackgroundColor);
+    EXPECT_EQ(changed([](auto& first) { first.image->capInsets.left = 1; }), kSceneBackgroundColor);
+    EXPECT_EQ(changed([](auto& first) { first.borderRadii.topLeft = {2, 2}; }), kSceneBackgroundColor);
+    EXPECT_EQ(changed([](auto& first) { first.clips = {{.frame = {{1, 1}, {6, 6}}}}; }), kSceneBackgroundColor);
+    EXPECT_EQ(changed([](auto& first) { first.matrix.translateX = 0.25F; }), kSceneBackgroundColor);
+    EXPECT_EQ(changed([](auto& first) { first.backdropSigma = 1; }), kSceneBackgroundColor);
+    EXPECT_EQ(changed([](auto& first) { first.frame.size.width = 7; }), kSceneBackgroundColor);
+    EXPECT_EQ(changed([](auto& first) { first.frame.origin.y = 0.25F; }), kSceneBackgroundColor);
+    EXPECT_EQ(changed([](auto& first) {
+                  first.opensLayers = {{.opacity = 0.5F, .bounds = first.frame}};
+                  first.closesLayers = 1;
+              }),
+              kSceneBackgroundColor);
+    EXPECT_EQ(firstPaint({full}, {}, false, SkMatrix::Translate(0, 1)), kSceneBackgroundColor);
+    EXPECT_EQ(firstPaint({full}, {}, false, SkMatrix::Scale(0.5F, 0.5F)), kSceneBackgroundColor);
+    const auto skew = SkMatrix::MakeAll(0.75F, 0.25F, 0, 0, 1, 0, 0, 0, 1);
+    EXPECT_EQ(firstPaint({full}, {}, false, skew), kSceneBackgroundColor);
+    const auto reflectX = SkMatrix::MakeAll(-1, 0, 8, 0, 1, 0, 0, 0, 1);
+    const auto reflectY = SkMatrix::MakeAll(1, 0, 0, 0, -1, 8, 0, 0, 1);
+    EXPECT_EQ(firstPaint({full}, {}, false, reflectX), kSceneBackgroundColor);
+    EXPECT_EQ(firstPaint({full}, {}, false, reflectY), kSceneBackgroundColor);
+    auto scaled = full;
+    scaled.frame.size = {4, 4};
+    EXPECT_EQ(firstPaint({scaled}, {}, false, SkMatrix::Scale(2, 2)), SK_ColorBLACK);
+}
+
+TEST(ScenePainterTest, TransparentPixelsStillBlendWithTheWindowBackground) {
+    const SceneSnapshot scene{fullImage(kBGRA_8888_SkColorType, kPremul_SkAlphaType)};
+    EXPECT_EQ(firstPaint(scene), kSceneBackgroundColor);
+    SkBitmap pixels;
+    pixels.allocN32Pixels(8, 8);
+    SkCanvas canvas(pixels);
+    paintScene(canvas, scene, {});
+    EXPECT_EQ(pixels.getColor(1, 1), 0xFF8A0B0D);
 }
 
 TEST(ScenePainterTest, BackdropBlursOnlyEarlierPaintInsideItsRoundedBox) {
