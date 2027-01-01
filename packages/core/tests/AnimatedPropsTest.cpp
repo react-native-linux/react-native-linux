@@ -161,7 +161,7 @@ TEST(AnimatedPropsTest, AnOpacityUpdateBecomesTheLayerTheNextFramePaintsTheNodeI
 
     ASSERT_EQ(snapshot.size(), 1U);
     EXPECT_EQ(snapshot.at(0).backgroundColorArgb, kBlueArgb);
-    EXPECT_EQ(snapshot.at(0).opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot.at(0)), std::vector<float>{0.5F});
 }
 
 TEST(AnimatedPropsTest, AnOpacityUpdateDamagesTheNodeAndTheNextFrameCarriesIt) {
@@ -303,7 +303,7 @@ TEST(AnimatedPropsLifetimeTest, AnAnimationAttachedBeforeItsViewMountsAppliesFro
 
     // The tag is not poisoned by having been unknown: the update that arrives after the mount applies.
     ASSERT_EQ(snapshot.size(), 1U);
-    EXPECT_EQ(snapshot[0].opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot[0]), std::vector<float>{0.5F});
     EXPECT_EQ(mountingManager.mountDiagnostics().unknownTagOperations, kAnimationFrameCount);
 }
 
@@ -323,7 +323,7 @@ TEST(AnimatedPropsLifetimeTest, ATagMountedAgainAfterItsUnmountAnimatesAsTheNewN
 
     ASSERT_EQ(snapshot.size(), 1U);
     EXPECT_EQ(snapshot[0].backgroundColorArgb, kRedArgb);
-    EXPECT_EQ(snapshot[0].opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot[0]), std::vector<float>{0.5F});
 }
 
 // The TSan half of #74: the frame thread animating a tag while the JavaScript thread mounts and unmounts it, so
@@ -382,7 +382,7 @@ TEST(AnimatedPropsTest, ANonAllowlistedPropIsCountedAndTheRestOfThePayloadStillA
     EXPECT_EQ(diagnostics.rejectedAnimatedProps, 1U);
     EXPECT_EQ(diagnostics.firstRejectedAnimatedProp, "shadowRadius");
     EXPECT_EQ(diagnostics.unknownTagOperations, 0U);
-    EXPECT_EQ(mountingManager.snapshotScene().at(0).opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(mountingManager.snapshotScene().at(0)), std::vector<float>{0.5F});
 }
 
 TEST(AnimatedPropsTest, EveryRejectedPropIsCountedAndOnlyTheFirstIsKept) {

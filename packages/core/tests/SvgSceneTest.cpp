@@ -81,7 +81,7 @@ TEST(SvgSceneTest, NestedMutationsDamageTheClippedTransformedViewportAndOnlyTheR
     EXPECT_EQ(scene.takeDamage(), SceneDamage{viewport});
     const SceneSnapshot snapshot = scene.snapshot();
     ASSERT_EQ(snapshot.size(), 1U);
-    EXPECT_EQ(snapshot.front().opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot.front()), std::vector<float>{0.5F});
     EXPECT_EQ(snapshot.front().closesLayers, 1U);
     EXPECT_EQ(scene.findNodeAtPoint(2, {45, 25}).tag, 3);
     EXPECT_EQ(scene.findNodeAtPoint(2, {15, 25}).tag, 2);

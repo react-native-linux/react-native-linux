@@ -72,7 +72,7 @@ TEST(ReanimatedPlatformTest, SynchronousPropsReachTheMountingManagersScene) {
 
     const auto snapshot = mountingManager->snapshotScene();
     ASSERT_EQ(snapshot.size(), 1U);
-    EXPECT_EQ(snapshot.at(0).opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot.at(0)), std::vector<float>{0.5F});
     EXPECT_TRUE(mountingManager->hasPendingDamage());
 }
 

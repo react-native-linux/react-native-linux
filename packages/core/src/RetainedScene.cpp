@@ -2279,8 +2279,12 @@ void RetainedScene::appendPrimitives(SceneSnapshot& primitives, facebook::react:
     // Inner layers were attached while the children were appended, so this one goes in front: outermost first.
     if (isOpacityLayer && primitives.size() > firstPrimitive) {
         ScenePrimitive& opener = primitives[firstPrimitive];
+        const facebook::react::Rect extent = surfaceExtent(extentInParent(node), state);
 
-        opener.opensLayers.insert(opener.opensLayers.begin(), node.opacity);
+        opener.opensLayers.insert(
+            opener.opensLayers.begin(),
+            {.opacity = node.opacity,
+             .bounds = facebook::react::Rect::intersect(extent, clippedRegion(state.clips).value_or(extent))});
         if (std::ranges::any_of(primitives.begin() + static_cast<std::ptrdiff_t>(firstPrimitive), primitives.end(),
                                 [](const ScenePrimitive& primitive) { return primitive.backdropSigma > 0; })) {
             opener.backdropLayers += 1;
