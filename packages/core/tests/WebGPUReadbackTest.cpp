@@ -61,6 +61,8 @@ protected:
 
     void setPoll(std::function<void()> poll) { canvas_.poll_ = std::move(poll); }
 
+    auto holdCanvas() { return std::unique_lock(canvas_.mutex_); }
+
     struct Frame {
         int value{};
         bool ready{};
@@ -268,7 +270,9 @@ TEST_F(WebGPUReadbackTest, FailedAcquirePrefersNewerOwedFrameAndDiscardsPendingC
     }
     frames_.at(1).ready = true;
     frames_.at(1).failAcquire = true;
+    EXPECT_TRUE(canvas_.full());
     pollShared();
+    EXPECT_FALSE(canvas_.full());
     ASSERT_EQ(scheduled_, 1);
     retry();
     frames_.at(2).ready = true;
@@ -313,6 +317,7 @@ TEST_F(WebGPUReadbackTest, SharedIdlePollRetriesOnlyLatestOwedFrameAndConsumesRe
     pollShared();
     pollShared();
     EXPECT_EQ(displayed_, std::vector<int>{2});
+    EXPECT_TRUE(canvas_.full());
     ASSERT_EQ(scheduled_, 1);
     retry();
     EXPECT_EQ(submitted_, (std::vector<int>{1, 2, 3, 5}));
@@ -321,6 +326,7 @@ TEST_F(WebGPUReadbackTest, SharedIdlePollRetriesOnlyLatestOwedFrameAndConsumesRe
     EXPECT_EQ(displayed_, std::vector<int>{2});
     frames_.at(3).ready = true;
     pollShared();
+    EXPECT_FALSE(canvas_.full());
     EXPECT_EQ(displayed_, (std::vector<int>{2, 5}));
     EXPECT_EQ(scheduled_, 0);
 }
@@ -389,6 +395,32 @@ TEST_F(WebGPUReadbackTest, SharedFenceErrorKeepsSlotAndLetsOwedAndNewReadbacksTh
     EXPECT_EQ(slots_.at(reclaimed), &first);
 }
 
+TEST_F(WebGPUReadbackTest, AFrameStartsOnceTheGpuHasFinishedTheFrameBeforeTheLast) {
+    mount();
+    EXPECT_FALSE(canvas_.full());
+    presentShared(1);
+    EXPECT_FALSE(canvas_.full());
+    presentShared(2);
+    EXPECT_TRUE(canvas_.full());
+    frames_.at(1).ready = true;
+    pollShared();
+    EXPECT_FALSE(canvas_.full());
+    presentShared(3);
+    EXPECT_TRUE(canvas_.full());
+    configure();
+    EXPECT_FALSE(canvas_.full());
+}
+
+TEST_F(WebGPUReadbackTest, ContendedCanvasDefersWithoutWaitingForTheProducer) {
+    auto lock = holdCanvas();
+    std::jthread([&] {
+        canvas_.poll();
+        EXPECT_TRUE(canvas_.full());
+    }).join();
+    lock.unlock();
+    EXPECT_FALSE(canvas_.full());
+}
+
 TEST_F(WebGPUReadbackTest, PresentsOnceBeforeMountAndCompletesInline) {
     present(257, true);
     EXPECT_TRUE(submitted_.empty());
@@ -444,10 +476,14 @@ TEST_F(WebGPUReadbackTest, ReconfigureRetiresOwedButKeepsBusyUntilOldMapComplete
     mount();
     present(10);
     present(20);
+    EXPECT_TRUE(canvas_.full());
     configure();
+    EXPECT_FALSE(canvas_.full());
     present(30, true);
+    EXPECT_TRUE(canvas_.full());
     EXPECT_EQ(submitted_, std::vector<int>{10});
     complete();
+    EXPECT_FALSE(canvas_.full());
     EXPECT_TRUE(displayed_.empty());
     retry();
     EXPECT_EQ(displayed_, std::vector<int>{30});
@@ -457,7 +493,9 @@ TEST_F(WebGPUReadbackTest, FailedMapRetriesLatestAndDelayedRetryDoesNotOverwrite
     mount();
     present(10);
     present(20);
+    EXPECT_TRUE(canvas_.full());
     complete(false);
+    EXPECT_FALSE(canvas_.full());
     present(30, true);
     retry();
     EXPECT_EQ(displayed_, std::vector<int>{30});
@@ -487,7 +525,9 @@ TEST_F(WebGPUReadbackTest, RemountSubmitsTheLatestOwedFrameAndKeepsRendering) {
     mount();
     present(7);
     present(8, true);
+    EXPECT_TRUE(canvas_.full());
     canvas_.attach({});
+    EXPECT_FALSE(canvas_.full());
     complete();
     EXPECT_FALSE(canvas_.attached());
     EXPECT_TRUE(displayed_.empty());

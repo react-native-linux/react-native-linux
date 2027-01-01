@@ -97,6 +97,22 @@
    // Find-or-create + attach as one atomic step under the registry lock, so it
    // serializes with removeSurfaceInfoIfDetached: an attach can never land on
    // an entry that a concurrent destroyContext is erasing (it either marks the
+--- a/rnwgpu/api/GPUCanvasContext.h
++++ b/rnwgpu/api/GPUCanvasContext.h
+@@ -60,5 +60,5 @@
+     installMethod(runtime, prototype, "getCurrentTexture",
+                   &GPUCanvasContext::getCurrentTexture);
+-    installMethod(runtime, prototype, "present", &GPUCanvasContext::present);
++    installMethodWithRuntime(runtime, prototype, "present", &GPUCanvasContext::present);
+   }
+
+@@ -74,5 +74,5 @@
+   // attached) are skipped. It is also the end-of-frame boundary at which a
+   // newly attached native surface is adopted (see SurfaceInfo).
+-  void present();
++  void present(jsi::Runtime &runtime);
+
+ private:
 --- a/rnwgpu/api/GPUCanvasContext.cpp
 +++ b/rnwgpu/api/GPUCanvasContext.cpp
 @@ -69,6 +69,12 @@
@@ -110,6 +126,19 @@
 +  surfaceConfiguration.alphaMode = configuration->alphaMode;
 +#endif
    _surfaceInfo->configure(surfaceConfiguration, std::move(viewFormats));
+ }
+
+@@ -120,10 +126,11 @@
+ }
+
+-void GPUCanvasContext::present() {
++void GPUCanvasContext::present(jsi::Runtime &runtime) {
+   // presentFrame() is the end-of-frame boundary: it presents when this frame's
+   // texture was acquired from the on-screen surface (offscreen and dropped
+   // frames are skipped), clears the frame state, and adopts any surface that
+   // attached while the frame was in flight.
+   _surfaceInfo->presentFrame();
++  _surfaceInfo->readback->pace(runtime);
  }
 
 --- a/rnwgpu/api/GPUAdapter.cpp

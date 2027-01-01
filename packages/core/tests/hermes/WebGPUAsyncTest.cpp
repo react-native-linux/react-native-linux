@@ -192,6 +192,13 @@ protected:
 
     void submit() { canvas->push(*canvas->shared_.freeSlot()); }
 
+    void simulatePendingMap() {
+        canvas->offer(scheduled, [](int, uint64_t) {});
+        canvas->submit();
+        canvas->offer(scheduled, [](int, uint64_t) {});
+        canvas->poll_ = [this] { canvas->finish(canvas->generation_, nullptr); };
+    }
+
     void watch() {
         canvas->retire([this] { ++scheduled; });
         canvas->attach([this](auto frame) {
@@ -284,6 +291,58 @@ protected:
     int displayed{};
     int scheduled{};
 };
+
+TEST_F(WebGPUAsyncTestDevice, FramePacingIsLocalToThePresentingRuntimeAndDropsRetiredCanvases) {
+    auto main = facebook::hermes::makeHermesRuntime();
+    auto worker = facebook::hermes::makeHermesRuntime();
+    auto pending = webGPUFramePending(*main);
+    watch();
+    submit();
+    canvas->pace(*worker);
+    constexpr auto name = "__rnlWebGPUFramePending";
+    EXPECT_FALSE(worker->global().hasProperty(*worker, name));
+    submit();
+    canvas->pace(*worker);
+    const auto workerPending = [&] {
+        return worker->global().getPropertyAsFunction(*worker, name).call(*worker).getBool();
+    };
+    EXPECT_TRUE(workerPending());
+    EXPECT_FALSE(pending());
+    canvas->pace(*main);
+    EXPECT_TRUE(pending());
+    auto first = canvas;
+    canvas = std::make_shared<WebGPUReadback>();
+    watch();
+    submit();
+    submit();
+    canvas->pace(*worker);
+    first->attach({});
+    EXPECT_TRUE(workerPending());
+    EXPECT_FALSE(pending());
+    main.reset();
+    main = facebook::hermes::makeHermesRuntime();
+    EXPECT_FALSE(webGPUFramePending(*main)());
+    EXPECT_TRUE(workerPending());
+    clearWebGPUDevice();
+    EXPECT_FALSE(workerPending());
+}
+
+TEST_F(WebGPUAsyncTestDevice, DeferredFrameProbesMapWithoutWaitingOrKeepingCanvasAlive) {
+    auto runtime = facebook::hermes::makeHermesRuntime();
+    auto pending = webGPUFramePending(*runtime);
+    watch();
+    simulatePendingMap();
+    canvas->pace(*runtime);
+    EXPECT_FALSE(pending());
+    EXPECT_EQ(scheduled, 1);
+    submit();
+    canvas->pace(*runtime);
+    const std::weak_ptr<WebGPUReadback> weak = canvas;
+    clearWebGPUDevice();
+    canvas = std::make_shared<WebGPUReadback>();
+    EXPECT_TRUE(weak.expired());
+    EXPECT_FALSE(pending());
+}
 
 TEST_F(WebGPUAsyncTestDevice, ProducerTakingDeviceLockDuringFirstPublicationCannotStarveSecond) {
     std::promise<void> acquired, release;

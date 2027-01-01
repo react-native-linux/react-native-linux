@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 namespace react_native_linux {
@@ -38,6 +39,9 @@ namespace react_native_linux {
 class AnimationFrameQueue final {
 public:
     using Callback = std::function<void(double)>;
+
+    /** Installed and queried only on the dispatching runtime, before taking the queue lock. */
+    void setFramePending(std::function<bool()> pending) { framePending_ = std::move(pending); }
 
     /**
      * Registers `callback` for the next frame and returns the handle `cancel` takes. Handles are never reused and
@@ -85,6 +89,7 @@ private:
         Callback callback;
     };
 
+    std::function<bool()> framePending_;
     mutable std::mutex mutex_;
     std::vector<Request> pendingRequests_;
     std::vector<Request> dispatchingRequests_;

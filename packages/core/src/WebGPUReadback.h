@@ -13,6 +13,10 @@
 #include <utility>
 #include <vector>
 
+namespace facebook::jsi {
+class Runtime;
+}
+
 namespace wgpu {
 class Device;
 class Texture;
@@ -27,6 +31,7 @@ void setWebGPUDevice(WebGPUDevice device);
 void clearWebGPUDevice();
 /** Returns whether a canvas waits for the GPU, which wakes nobody: the frame loop has to come back and look. */
 bool pollWebGPUFrames();
+std::function<bool()> webGPUFramePending(facebook::jsi::Runtime& runtime);
 using PublishCanvas = std::function<void(std::shared_ptr<const DecodedImageFrames>)>;
 void attachWebGPUCanvas(int contextId, int width, int height, PublishCanvas publish);
 void resizeWebGPUCanvas(int contextId, int width, int height);
@@ -68,8 +73,17 @@ public:
         retry();
     }
 
+    void pace(facebook::jsi::Runtime& runtime);
+
+    bool full() {
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        return !lock || (publish_ && shared_.pending.size() + bool(submitting_) + bool(owed_) >= 2);
+    }
+
     void poll() {
-        std::unique_lock lock(mutex_);
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock)
+            return;
         auto check = poll_;
         lock.unlock();
         if (check)
@@ -146,7 +160,7 @@ private:
     void push(Slot& slot) {
         slot.state = Slot::Pending;
         shared_.pending.push_back(&slot);
-        shared_.latest = std::move(submitting_);
+        shared_.latest = std::exchange(submitting_, {});
         FrameWake::shared().signal();
     }
 
