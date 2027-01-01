@@ -1739,6 +1739,11 @@ if(RNL_AUDIO_API_ROOT)
     endif()
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(RNL_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=0.3.50)
+    pkg_check_modules(RNL_FDK_AAC IMPORTED_TARGET fdk-aac>=2.0.0)
+    if(NOT RNL_FDK_AAC_FOUND)
+        message(FATAL_ERROR "react-native-audio-api needs fdk-aac 2.0 or newer: libfdk-aac-dev on Debian and Ubuntu, "
+            "libfdk-aac on Arch, fdk-aac-free-devel on Fedora")
+    endif()
     # The package's miniaudio 0.11.21 keeps an MP3 encoder's padding in the sound.
     file(DOWNLOAD https://raw.githubusercontent.com/mackron/miniaudio/0.11.26/miniaudio.h
         "${CMAKE_CURRENT_BINARY_DIR}/miniaudio/miniaudio.h"
@@ -1763,11 +1768,14 @@ if(RNL_AUDIO_API_ROOT)
     target_compile_definitions(rnl_audio_api PUBLIC RN_AUDIO_API_STATIC_EXTERNAL_LIBS_DISABLED=1
         PRIVATE MA_NO_LIBOPUS=1 MA_NO_LIBVORBIS=1 $<$<STREQUAL:${CMAKE_SYSTEM_PROCESSOR},x86_64>:HAVE_X86_SSE2=1>)
     target_compile_options(rnl_audio_api PRIVATE -w -fexceptions -frtti)
+    target_include_directories(rnl_audio_api PRIVATE src)
     target_link_libraries(rnl_audio_api PUBLIC callinvoker jsi rnl_audio_fft)
 
-    target_sources(rnl_react_core PRIVATE src/AudioApiModule.cpp src/AudioApiPipeWire.cpp src/AudioApiPlayer.cpp)
+    target_sources(rnl_react_core PRIVATE src/AudioApiDecoder.cpp src/AudioApiModule.cpp src/AudioApiMp4.cpp
+        src/AudioApiPipeWire.cpp src/AudioApiPlayer.cpp src/AudioApiResampler.cpp)
     target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_AUDIO_API)
-    target_link_libraries(rnl_react_core PRIVATE rnl_audio_api rnl_audio_fft PkgConfig::RNL_PIPEWIRE)
+    target_link_libraries(rnl_react_core PRIVATE rnl_audio_api rnl_audio_fft PkgConfig::RNL_FDK_AAC
+        PkgConfig::RNL_PIPEWIRE)
 endif()
 
 if(RNL_WEBGPU_ROOT)

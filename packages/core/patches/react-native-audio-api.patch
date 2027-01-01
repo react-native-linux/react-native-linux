@@ -119,6 +119,26 @@
    void renderAudio(const std::shared_ptr<ContextStateResolver> &resumePromise);
  
    bool isDriverRunning() const override;
+--- a/audioapi/core/sources/AudioFileSourceNode.cpp
++++ b/audioapi/core/sources/AudioFileSourceNode.cpp
+@@ -43,17 +43,6 @@
+   decoderState_->playbackRate.store(options.playbackRate, std::memory_order_release);
+   decoderState_->preservesPitch.store(options.preservesPitch, std::memory_order_release);
+ 
+-  const bool useFilePath = !options.filePath.empty();
+-  const bool useData = !options.data.empty();
+-  const bool useUrl = !options.sourceUrl.empty();
+-
+-  if (!useFilePath && !useData && !useUrl) {
+-    assert(
+-        false &&
+-        "AudioFileSourceNode requires a file path, remote URL, or memory data to initialize");
+-    return;
+-  }
+-
+   if (!initDecoder(context, options)) {
+     return;
+   }
 --- a/audioapi/core/utils/Locker.h
 +++ b/audioapi/core/utils/Locker.h
 @@ -1,6 +1,7 @@
@@ -140,17 +160,36 @@
  
 --- a/audioapi/decoding/AudioDecoding.cpp
 +++ b/audioapi/decoding/AudioDecoding.cpp
-@@ -50,7 +50,8 @@
+@@ -28,15 +28,12 @@
+     Fn &&operation) {
+   auto decoderResult = decoding::createDecoder(source);
+   if (decoderResult.is_err()) {
+-    return Err(errorMessage);
++    return Err(std::move(decoderResult).unwrap_err());
+   }
+ 
+   auto decoder = std::move(decoderResult).unwrap();
+   auto result = std::forward<Fn>(operation)(*decoder);
+   decoder->close();
+-  if (result.is_err()) {
+-    return Err(errorMessage);
+-  }
+   return result;
+ }
+ 
+@@ -50,7 +47,10 @@
  
  // Container durations are estimates, trusted only up to this length so a
  // corrupt header cannot force a huge allocation. Longer files grow past it.
 -constexpr float MAX_TRUSTED_ESTIMATE_SECONDS = 30.0F * 60.0F;
 +// In samples of all channels (128 MB), so that no header can multiply it.
 +constexpr size_t MAX_TRUSTED_ESTIMATE_SAMPLES = 1U << 25U;
++// What a few kilobytes of silent FLAC could otherwise fill the memory with (1 GB).
++constexpr size_t MAX_DECODED_SAMPLES = 1U << 28U;
  // Headroom over the estimate (1/64 ≈ 1.6%) for encoder padding and priming.
  constexpr size_t ESTIMATE_HEADROOM_DIVISOR = 64;
  // Capacity growth once the estimate is exceeded: x1.5.
-@@ -60,9 +61,8 @@
+@@ -60,9 +60,8 @@
  // allocation stays); more than that is worth an exact-size copy.
  constexpr size_t IN_PLACE_TRIM_SLACK_DIVISOR = 8;
  
@@ -162,7 +201,7 @@
    const size_t trustedEstimate = std::min(estimatedFrames, maxTrustedEstimate);
    return trustedEstimate + trustedEstimate / ESTIMATE_HEADROOM_DIVISOR + chunkFrames;
  }
-@@ -80,7 +80,7 @@
+@@ -80,7 +79,7 @@
    const auto outputSampleRate = static_cast<float>(decoder.outputSampleRate());
  
    const size_t initialCapacity =
@@ -171,14 +210,39 @@
    auto audioBuffer = std::make_shared<AudioBuffer>(initialCapacity, channels, outputSampleRate);
  
    std::vector<float> chunk(chunkFrames * static_cast<size_t>(channels));
+@@ -91,7 +90,12 @@
+       break;
+     }
+     if (framesDecoded + framesRead > audioBuffer->getSize()) {
+-      audioBuffer->resize(grownDecodeCapacity(audioBuffer->getSize(), framesDecoded + framesRead));
++      const size_t maxFrames = MAX_DECODED_SAMPLES / static_cast<size_t>(channels);
++      if (framesDecoded + framesRead > maxFrames) {
++        return Err("Cannot decode: too long to decode into memory");
++      }
++      audioBuffer->resize(std::min(
++          maxFrames, grownDecodeCapacity(audioBuffer->getSize(), framesDecoded + framesRead)));
+     }
+     audioBuffer->deinterleaveFrom(chunk.data(), framesDecoded, framesRead);
+     framesDecoded += framesRead;
+@@ -102,7 +106,8 @@
+   }
+ 
+   const size_t capacity = audioBuffer->getSize();
+-  if (capacity - framesDecoded <= framesDecoded / IN_PLACE_TRIM_SLACK_DIVISOR) {
++  if (capacity - framesDecoded <= framesDecoded / IN_PLACE_TRIM_SLACK_DIVISOR ||
++      framesDecoded * static_cast<size_t>(channels) > MAX_TRUSTED_ESTIMATE_SAMPLES) {
+     audioBuffer->resize(framesDecoded);
+   } else {
+     auto exact = std::make_shared<AudioBuffer>(framesDecoded, channels, outputSampleRate);
 --- a/audioapi/decoding/DecoderFactory.cpp
 +++ b/audioapi/decoding/DecoderFactory.cpp
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
++#include <AudioApiResampler.h>
 +#include <audioapi/core/utils/Constants.h>
  #include <audioapi/decoding/DecoderFactory.h>
  #include <audioapi/decoding/OSDecoding.h>
  #include <audioapi/decoding/backends/MiniAudioDecoder.h>
-@@ -47,6 +48,9 @@
+@@ -47,19 +49,21 @@
      decoder->close();
      return Err(opened.unwrap_err());
    }
@@ -188,8 +252,77 @@
    return Ok(DecoderPtr(std::move(decoder)));
  }
  
+ template <OsFallbackOpenableSource Source>
+ CreateDecoderResult tryOpenWithOsFallback(const Source &source, const char *errorMessage) {
+-#if RN_AUDIO_API_HAS_OS_DECODER
+-  if (auto result = createAndOpen<os_decoder::Decoder>(source); result.is_ok()) {
+-    return result;
++  if (!os_decoder::Decoder::recognises(source).empty()) {
++    return react_native_linux::atSampleRate(
++        createAndOpen<os_decoder::Decoder>(source), source.sampleRate);
+   }
+-#endif
+ 
+   if (auto result = createAndOpen<miniaudio::MiniAudioDecoder>(source); result.is_ok()) {
+-    return result;
++    return react_native_linux::atSampleRate(std::move(result), source.sampleRate);
+   }
+   return Err(errorMessage);
+ }
+--- a/audioapi/decoding/OSDecoding.h
++++ b/audioapi/decoding/OSDecoding.h
+@@ -23,6 +23,12 @@
+ namespace audioapi::os_decoder {
+ using Decoder = ios::decoder::IOSDecoder;
+ } // namespace audioapi::os_decoder
++#elif defined(__linux__)
++#include <AudioApiDecoder.h>
++#define RN_AUDIO_API_HAS_OS_DECODER 1
++namespace audioapi::os_decoder {
++using Decoder = react_native_linux::AudioApiDecoder;
++} // namespace audioapi::os_decoder
+ #else
+ #define RN_AUDIO_API_HAS_OS_DECODER 0
+ #endif
+--- a/audioapi/decoding/SeekDecoderDaemon.cpp
++++ b/audioapi/decoding/SeekDecoderDaemon.cpp
+@@ -69,17 +69,18 @@
+   bool seekSucceeded =
+       decoder_ && decoder_->isOpen() && decoder_->seekToTime(latestReq.seconds).is_ok();
+ 
+-  // Always release the gate — we consumed the commands regardless of seek outcome
++  // Drain stale pre-seek frames out of the pipe so old audio doesn't play
++  DecoderData drop;
++  while (seekSucceeded && frameReceiverForDrain_->try_receive(drop) == ResponseStatus::SUCCESS) {}
++
++  // Always release the gate — we consumed the commands regardless of seek outcome.
++  // Only now, because an open gate lets the audio thread receive.
+   sharedState_->pendingOffloadedSeeks.fetch_sub(drainedCount, std::memory_order_release);
+ 
+   if (!seekSucceeded) {
+     return std::nullopt;
+   }
+ 
+-  // Drain stale pre-seek frames out of the pipe so old audio doesn't play
+-  DecoderData drop;
+-  while (frameReceiverForDrain_->try_receive(drop) == ResponseStatus::SUCCESS) {}
+-
+   return latestReq;
+ }
+ 
 --- a/audioapi/decoding/backends/MiniAudioDecoder.cpp
 +++ b/audioapi/decoding/backends/MiniAudioDecoder.cpp
+@@ -24,8 +24,8 @@
+ }
+ 
+ ma_decoder_config makeDecoderConfig(const int outputSampleRate) {
+-  const ma_uint32 outRate = outputSampleRate > 0 ? static_cast<ma_uint32>(outputSampleRate) : 0;
+-  ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, outRate);
++  // Always the file's own rate. AudioApiResampler converts it.
++  ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
+ #if RN_AUDIO_API_STATIC_EXTERNAL_LIBS_DISABLED
+   config.ppCustomBackendVTables = nullptr;
+   config.customBackendCount = 0;
 @@ -75,6 +75,8 @@
    decoder_ = std::make_unique<ma_decoder>();
    const ma_result result = ma_decoder_init_file(source.path.c_str(), &config, decoder_.get());

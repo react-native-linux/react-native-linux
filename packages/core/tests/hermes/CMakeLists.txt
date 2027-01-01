@@ -206,7 +206,7 @@ if(RNL_WEBGPU_CPP)
 endif()
 
 if(RNL_AUDIO_API_ROOT)
-    target_sources(rnl_core_hermes_tests PRIVATE AudioApiModuleTest.cpp AudioApiPipeWireTest.cpp AudioApiPlayerTest.cpp)
+    target_sources(rnl_core_hermes_tests PRIVATE AudioApiDecoderTest.cpp AudioApiModuleTest.cpp AudioApiPipeWireTest.cpp AudioApiPlayerTest.cpp)
     target_link_libraries(rnl_core_hermes_tests PRIVATE rnl_audio_api)
 endif()
 
