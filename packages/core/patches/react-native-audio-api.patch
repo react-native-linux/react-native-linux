@@ -34,7 +34,16 @@
    auto frame = static_cast<size_t>(when * getSampleRate());
    frame = RENDER_QUANTUM_SIZE * ((frame + RENDER_QUANTUM_SIZE - 1) / RENDER_QUANTUM_SIZE);
  
-@@ -153,6 +161,10 @@
+@@ -102,6 +110,8 @@
+     renderThread_.join();
+   }
+ 
++  // Before the thread runs, or a resume() right behind this one would join it while holding the mutex it needs.
++  setState(ContextState::RUNNING);
+   renderThread_ = std::thread([this, resumePromise = resumePromise]() mutable {
+     if (resumePromise != nullptr) {
+       resumePromise->resolve();
+@@ -153,6 +163,10 @@
  }
  
  void OfflineAudioContext::startRendering(const std::shared_ptr<ContextRenderResolver> &promise) {
@@ -45,12 +54,10 @@
    if (renderingStarted_) {
      promise->reject("Offline audio rendering has already started.");
      return;
-@@ -161,6 +173,31 @@
-   renderingStarted_ = true;
-   resultPromise_ = promise;
+@@ -163,6 +177,31 @@
    renderAudio(nullptr);
-+}
-+
+ }
+ 
 +bool OfflineAudioContext::refuseAfterShutdown(const ContextPromiseResolver &promise) const {
 +  const bool stopped = stopRendering_.load(std::memory_order_acquire);
 +  if (stopped) {
@@ -74,9 +81,11 @@
 +  getGraph()->enableProducerSelfDrain();
 +  suspends.swap(scheduledSuspends_);
 +  result.swap(resultPromise_);
- }
- 
++}
++
  std::shared_ptr<ConvolverThreadPool> OfflineAudioContext::getConvolverThreadPool() {
+   return nullptr;
+ }
 --- a/audioapi/core/OfflineAudioContext.h
 +++ b/audioapi/core/OfflineAudioContext.h
 @@ -26,6 +26,11 @@
