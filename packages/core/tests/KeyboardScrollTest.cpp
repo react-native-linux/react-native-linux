@@ -375,7 +375,7 @@ TEST_F(KeyboardScrollArbitrationTest, PageDownWithANonEditableRowFocusedScrollsT
 }
 
 // The losing side of the arbitration. The field's own editor consumes Home and the horizontal arrows already;
-// Page Down and the vertical arrows it answers `Ignored` for are refused here too, because a field that swallowed
+// Page Down, and a single-line field's vertical arrows, are refused here too, because a field that swallowed
 // Home but let Page Down scroll the list out from under its caret would be worse than either half alone.
 TEST_F(KeyboardScrollArbitrationTest, AFocusedTextInputRefusesEveryScrollKey) {
     commitScrollableTree();

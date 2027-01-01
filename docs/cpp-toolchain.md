@@ -6372,9 +6372,9 @@ rather than to the top of the list the field sits in. Page Down is the key that 
 above it in the order claims it.
 
 A focused `<TextInput>` refuses **every** scroll key here, not only the ones its editor consumes. The editor
-answers `Ignored` for Page Up, Page Down and the vertical arrows — multi-line caret motion is #54's — and a field
-that swallowed Home but let Page Down scroll the list out from under its own caret would be a worse contract than
-either half alone.
+answers `Ignored` for Page Up and Page Down, and for the vertical arrows of a single-line field, and a field that
+swallowed Home but let Page Down scroll the list out from under its own caret would be a worse contract than either
+half alone.
 
 **What a key scrolls** is the nearest `<ScrollView>` enclosing the focused node, found with the same
 `deepestAncestorMatching` walk scroll-into-view uses. With nothing focused it is the surface's outermost

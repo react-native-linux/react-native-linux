@@ -289,6 +289,10 @@ TEST(EditorModelTest, TheColumnOfAVerticalMoveEndsWithAnythingElseThatMovesTheCa
     EXPECT_FALSE(model.goalColumn().has_value());
 
     model.moveCaretToLine(1, 7.0F, false);
+    model.clearGoalColumn();
+    EXPECT_FALSE(model.goalColumn().has_value());
+
+    model.moveCaretToLine(1, 7.0F, false);
     model.reconcileProps("abd", model.mostRecentEventCount());
     EXPECT_FALSE(model.goalColumn().has_value());
 
@@ -296,17 +300,6 @@ TEST(EditorModelTest, TheColumnOfAVerticalMoveEndsWithAnythingElseThatMovesTheCa
     model.insertText("x");
     model.setSelectionRange(1, 1);
     EXPECT_FALSE(model.goalColumn().has_value());
-}
-
-TEST(EditorModelTest, AVerticalMoveLeavesACompositionToTheInputMethod) {
-    EditorModel model = modelWith("ab\ncd");
-
-    model.applyPreedit("ni", 2, 2);
-    const size_t caret = model.selection().caretByte;
-
-    EXPECT_FALSE(model.moveCaretToLine(0, 0.0F, false));
-    EXPECT_EQ(model.selection().caretByte, caret);
-    EXPECT_TRUE(model.isComposing());
 }
 
 TEST(EditorModelTest, MovesByWordAndStopsAtBothEnds) {

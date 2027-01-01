@@ -208,6 +208,7 @@ public:
 
     /** The column of the last `moveCaretToLine`, for as long as nothing else has moved the caret or the text. */
     std::optional<float> goalColumn() const;
+    void clearGoalColumn();
     bool setSelectionRange(size_t anchorByte, size_t caretByte);
     bool selectAll();
 

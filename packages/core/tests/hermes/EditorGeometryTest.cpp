@@ -113,17 +113,33 @@ TEST(EditorGeometryTest, UpAndDownPassEmojiAtTheStartAndTheEndOfARow) {
     EXPECT_GT(move(endsText, 7, false).caretUtf16, 0U);
 }
 
-TEST(EditorGeometryTest, ARightAlignedEmptyLastLineKeepsItsCaretInTheBox) {
-    facebook::react::AttributedString attributedString = paragraphOf("first\n");
+TEST(EditorGeometryTest, ARightAlignedCaretOnAnEmptyLineStaysInTheBox) {
+    for (const auto& [text, caretUtf16] : {std::pair{"first\n", size_t{6}}, std::pair{"a\n\nb", size_t{2}}}) {
+        facebook::react::AttributedString attributedString = paragraphOf(text);
+        facebook::react::TextAttributes attributes = attributedString.getBaseTextAttributes();
 
-    attributedString.getFragments().front().textAttributes.alignment = facebook::react::TextAlignment::Right;
+        attributes.alignment = facebook::react::TextAlignment::Right;
+        attributedString.setBaseTextAttributes(attributes);
 
-    const facebook::react::Rect caret =
-        measureEditorGeometry(attributedString, facebook::react::ParagraphAttributes{}, kBoxWidth,
-                              EditorGeometryRequest{.caretUtf16 = 6, .isMultiline = true})
-            .caret;
+        const facebook::react::Rect caret =
+            measureEditorGeometry(attributedString, facebook::react::ParagraphAttributes{}, kBoxWidth,
+                                  EditorGeometryRequest{.caretUtf16 = caretUtf16, .isMultiline = true})
+                .caret;
 
-    EXPECT_LE(caret.origin.x + caret.size.width, kBoxWidth);
+        EXPECT_FLOAT_EQ(caret.origin.x + caret.size.width, kBoxWidth) << text;
+    }
+}
+
+TEST(EditorGeometryTest, UpFromAWrappedEmojiRowLandsBeforeAWholeEmoji) {
+    std::string text;
+
+    for (int count = 0; count < 60; ++count) {
+        text += "\U0001F600";
+    }
+
+    const size_t secondRow = move(text, 0, true).caretUtf16;
+
+    EXPECT_EQ(move(text, secondRow, false, kBoxWidth * 2).caretUtf16, secondRow - 2);
 }
 
 TEST(EditorGeometryTest, ARightToLeftLineKeepsTheHorizontalPosition) {

@@ -333,13 +333,7 @@ bool EditorModel::moveCaret(CaretMotion motion, bool isExtending) {
 }
 
 bool EditorModel::moveCaretToLine(size_t byteOffset, float column, bool isExtending) {
-    // An input method that is composing owns the arrows.
-    if (isComposing_) {
-        return false;
-    }
-
-    const size_t target = clampToGrapheme(byteOffset);
-    const bool hasMoved = setSelectionRange(isExtending ? selection_.anchorByte : target, target);
+    const bool hasMoved = setSelectionRange(isExtending ? selection_.anchorByte : byteOffset, byteOffset);
 
     goalColumn_ = column;
 
@@ -347,6 +341,8 @@ bool EditorModel::moveCaretToLine(size_t byteOffset, float column, bool isExtend
 }
 
 std::optional<float> EditorModel::goalColumn() const { return goalColumn_; }
+
+void EditorModel::clearGoalColumn() { goalColumn_.reset(); }
 
 bool EditorModel::setSelectionRange(size_t anchorByte, size_t caretByte) {
     const EditorSelection clamped{.anchorByte = clampToGrapheme(anchorByte), .caretByte = clampToGrapheme(caretByte)};

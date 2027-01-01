@@ -410,6 +410,7 @@ void TextInputController::placeCaretAtPoint(TextInputField& field, const faceboo
     const size_t byteOffset = field.editor.byteForDisplayOffset(utf8OffsetForUtf16Index(displayed, utf16Index));
 
     field.editor.setSelectionRange(isExtending ? field.editor.selection().anchorByte : byteOffset, byteOffset);
+    field.editor.clearGoalColumn();
 }
 
 /**
