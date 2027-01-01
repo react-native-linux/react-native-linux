@@ -111,6 +111,9 @@ size_t animatedImageFrameIndex(const DecodedImageFrames& decoded, double elapsed
  */
 bool isAnimatedImage(const DecodedImageFrames& decoded);
 
+/** Whether an animated `decoded` has shown its last repetition, after which it holds its last frame. */
+bool hasPlayedOut(const DecodedImageFrames& decoded, double elapsedMilliseconds);
+
 /**
  * A bounded least-recently-used cache of decoded images, keyed by source URI.
  *

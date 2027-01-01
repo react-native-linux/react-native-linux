@@ -49,6 +49,14 @@ constexpr bool closesWaylandWindow(WaylandDispatchOutcome outcome) noexcept {
     return outcome == WaylandDispatchOutcome::ProtocolError || outcome == WaylandDispatchOutcome::DisplayError;
 }
 
+// `poll` counts whole milliseconds, which is either too early for a caret blink or too late for a 120 Hz frame.
+int pollFor(std::span<pollfd> descriptors, std::chrono::nanoseconds timeout) {
+    const std::chrono::seconds seconds = std::chrono::floor<std::chrono::seconds>(timeout);
+    const timespec duration{.tv_sec = seconds.count(), .tv_nsec = (timeout - seconds).count()};
+
+    return ppoll(descriptors.data(), descriptors.size(), &duration, nullptr);
+}
+
 } // namespace
 
 const wl_registry_listener WaylandWindow::kRegistryListener{
@@ -396,7 +404,8 @@ std::optional<std::chrono::nanoseconds> WaylandWindow::refreshInterval() const {
 
 bool WaylandWindow::hasPresentedFirstFrame() const noexcept { return presentedFirstFrame_; }
 
-bool WaylandWindow::waitForRedraw(std::chrono::milliseconds fallbackTimeout, std::optional<WaitInjection> injection) {
+bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std::optional<WaitInjection> injection,
+                                  std::span<const int> wakeDescriptors) {
     const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + fallbackTimeout;
 
     if (clipboard_ != nullptr) {
@@ -404,8 +413,11 @@ bool WaylandWindow::waitForRedraw(std::chrono::milliseconds fallbackTimeout, std
     }
 
     const ToplevelState stateAtEntry = toplevelState_;
+    const bool isIdle = !wakeDescriptors.empty();
+    bool isWoken = false;
 
-    while (!closed_ && !frameCallbackFired_ && !hasInputEndingIdleWait() && toplevelState_ == stateAtEntry) {
+    while (!closed_ && !isWoken && !frameCallbackFired_ && !hasInputEndingIdleWait(isIdle) &&
+           toplevelState_ == stateAtEntry) {
         const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
 
         if (injection.has_value() && now >= injection->due) {
@@ -413,27 +425,27 @@ bool WaylandWindow::waitForRedraw(std::chrono::milliseconds fallbackTimeout, std
             continue;
         }
 
-        const std::chrono::milliseconds remaining =
-            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
-
-        if (remaining <= std::chrono::milliseconds::zero()) {
+        if (now >= deadline) {
             break;
         }
 
-        dispatchWithTimeout(injection.has_value() ? std::min(remaining, std::chrono::ceil<std::chrono::milliseconds>(
-                                                                            injection->due - now))
-                                                  : remaining);
+        const bool hasArrived = dispatchWithTimeout(
+            (injection.has_value() ? std::min(deadline, injection->due) : deadline) - now, wakeDescriptors);
+
+        isWoken = isIdle && hasArrived;
     }
 
     return !closed_;
 }
 
-bool WaylandWindow::hasInputEndingIdleWait() const noexcept {
-    return frameCallback_ == nullptr && seat_ != nullptr && seat_->hasPendingEvents();
+bool WaylandWindow::isKeyHeld() const noexcept { return seat_ != nullptr && seat_->isKeyHeld(); }
+
+bool WaylandWindow::hasInputEndingIdleWait(bool isIdle) const noexcept {
+    return (isIdle || frameCallback_ == nullptr) && seat_ != nullptr && seat_->hasPendingEvents();
 }
 
 bool WaylandWindow::reportPendingDisplayError() {
-    dispatchWithTimeout(std::chrono::milliseconds::zero());
+    dispatchWithTimeout(std::chrono::nanoseconds::zero());
 
     return closed_;
 }
@@ -545,51 +557,52 @@ WaylandDispatchOutcome WaylandWindow::reportDispatchFailure(int result) {
     return outcome;
 }
 
-void WaylandWindow::dispatchWithTimeout(std::chrono::milliseconds timeout) {
+bool WaylandWindow::dispatchWithTimeout(std::chrono::nanoseconds timeout, std::span<const int> wakeDescriptors) {
+    bool hasDispatched = false;
+
     while (wl_display_prepare_read(display_) != 0) {
-        if (closesWaylandWindow(reportDispatchFailure(wl_display_dispatch_pending(display_)))) {
-            return;
+        const int dispatchedEvents = wl_display_dispatch_pending(display_);
+
+        if (closesWaylandWindow(reportDispatchFailure(dispatchedEvents))) {
+            return true;
         }
+
+        hasDispatched = hasDispatched || dispatchedEvents > 0;
     }
 
-    while (true) {
-        const WaylandDispatchOutcome flushOutcome = reportDispatchFailure(wl_display_flush(display_));
-
-        if (flushOutcome != WaylandDispatchOutcome::Retry) {
-            if (closesWaylandWindow(flushOutcome)) {
-                wl_display_cancel_read(display_);
-
-                return;
-            }
-
-            break;
-        }
-
-        // Back-pressure on the display socket (#331): block for the same bounded timeout the read side polls
-        // with, then retry the flush, rather than falling through to a read poll that never sends the request.
-        pollfd flushPollDescriptor{.fd = wl_display_get_fd(display_), .events = POLLOUT, .revents = 0};
-        const int flushReadyDescriptors = poll(&flushPollDescriptor, 1, static_cast<int>(timeout.count()));
-
-        if (flushReadyDescriptors <= 0 || (flushPollDescriptor.revents & POLLOUT) == 0) {
-            wl_display_cancel_read(display_);
-
-            return;
-        }
+    // Those events may be what the caller waits for, so it gets to look before this blocks.
+    if (hasDispatched) {
+        timeout = std::chrono::nanoseconds::zero();
     }
+
+    const WaylandDispatchOutcome flushOutcome = reportDispatchFailure(wl_display_flush(display_));
+
+    if (closesWaylandWindow(flushOutcome)) {
+        wl_display_cancel_read(display_);
+
+        return true;
+    }
+
+    // Back-pressure on the display socket (#331): room for the rest of the requests ends the wait too, and the next
+    // call flushes them.
+    const short displayEvents = flushOutcome == WaylandDispatchOutcome::Retry ? POLLIN | POLLOUT : POLLIN;
 
     // The display first, then the clipboard's pipes, so a transfer becoming ready wakes the wait as input does.
-    pollDescriptors_.assign(1, pollfd{.fd = wl_display_get_fd(display_), .events = POLLIN, .revents = 0});
+    pollDescriptors_.assign(1, pollfd{.fd = wl_display_get_fd(display_), .events = displayEvents, .revents = 0});
 
     if (clipboard_ != nullptr) {
         clipboard_->transfers().appendPollDescriptors(pollDescriptors_);
     }
 
-    const int readyDescriptors =
-        poll(pollDescriptors_.data(), pollDescriptors_.size(), static_cast<int>(timeout.count()));
+    for (const int descriptor : wakeDescriptors) {
+        pollDescriptors_.push_back(pollfd{.fd = descriptor, .events = POLLIN, .revents = 0});
+    }
+
+    const int readyDescriptors = pollFor(pollDescriptors_, timeout);
 
     if (readyDescriptors > 0 && (pollDescriptors_.front().revents & POLLIN) != 0) {
         if (closesWaylandWindow(reportDispatchFailure(wl_display_read_events(display_)))) {
-            return;
+            return true;
         }
     } else {
         wl_display_cancel_read(display_);
@@ -600,6 +613,8 @@ void WaylandWindow::dispatchWithTimeout(std::chrono::milliseconds timeout) {
     if (clipboard_ != nullptr) {
         clipboard_->transfers().advance();
     }
+
+    return hasDispatched || readyDescriptors > 0;
 }
 
 void WaylandWindow::handleActivationTokenDone(void* data, xdg_activation_token_v1* token, const char* tokenString) {

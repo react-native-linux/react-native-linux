@@ -1,3 +1,4 @@
+#include "FrameWake.h"
 #include "LinuxUIScheduler.h"
 
 #include <NitroModules/NitroLogger.hpp>
@@ -58,6 +59,7 @@ std::shared_ptr<Dispatcher> ThreadUtils::createUIThreadDispatcher() {
             const std::lock_guard lock(schedulerMutex);
             if (const auto scheduler = currentScheduler.lock()) {
                 scheduler->worklets::UIScheduler::scheduleOnUI(std::move(job));
+                react_native_linux::FrameWake::shared().signal();
             }
         }
     };

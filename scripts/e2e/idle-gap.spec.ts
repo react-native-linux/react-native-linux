@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findIdleGapFailures } from "./idle-gap.ts";
+import { findIdleGapFailures, findIdleWaitFailures } from "./idle-gap.ts";
 import { parseScenario } from "./scenario.ts";
 
 /**
@@ -86,6 +86,34 @@ describe("findIdleGapFailures", () => {
 
     expect(findIdleGapFailures(corruptedLog, MIN_IDLE_GAP_MS)).toEqual([
       "the longest span without a presented frame is 0.00 ms, the scenario needs at least 2000 ms",
+    ]);
+  });
+});
+
+describe("findIdleWaitFailures", () => {
+  const MAX_IDLE_WAITS = 40;
+  const TOO_MANY_IDLE_WAITS = 41;
+  const NO_IDLE_WAITS = 0;
+  const logWith = (idleWaits: number): string => `${idleLog}\n{"idleWaits":${String(idleWaits)}}\n`;
+
+  it("asks nothing when the scenario does not opt in", () => {
+    expect(parseScenario(validScenario, "fixture.json").maxIdleWaits).toBeNull();
+    expect(findIdleWaitFailures("", null)).toEqual([]);
+  });
+
+  it("passes a window that slept through its idle time", () => {
+    const { maxIdleWaits } = parseScenario({ ...validScenario, maxIdleWaits: MAX_IDLE_WAITS }, "fixture.json");
+
+    expect(findIdleWaitFailures(logWith(MAX_IDLE_WAITS), maxIdleWaits)).toEqual([]);
+  });
+
+  it.each([
+    ["polled for work", logWith(TOO_MANY_IDLE_WAITS), "41"],
+    ["never slept", logWith(NO_IDLE_WAITS), "0"],
+    ["left no count", idleLog, "NaN"],
+  ])("reports a window that %s", (_name, frameLogText, count) => {
+    expect(findIdleWaitFailures(frameLogText, MAX_IDLE_WAITS)).toEqual([
+      `the idle window slept ${count} times, the scenario allows 1 to 40`,
     ]);
   });
 });

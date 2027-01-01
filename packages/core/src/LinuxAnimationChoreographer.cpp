@@ -1,10 +1,15 @@
 #include "LinuxAnimationChoreographer.h"
 
+#include "FrameWake.h"
+
 #include <chrono>
 
 namespace react_native_linux {
 
-void LinuxAnimationChoreographer::resume() { isActive_.store(true); }
+void LinuxAnimationChoreographer::resume() {
+    isActive_.store(true);
+    FrameWake::shared().signal();
+}
 
 void LinuxAnimationChoreographer::pause() { isActive_.store(false); }
 

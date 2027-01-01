@@ -120,9 +120,10 @@ public:
     /**
      * Integrates one frame and returns whether anything is still moving, which is what lets a headless run know
      * when a fling has settled. `frameMilliseconds` is confined to a plausible range, so a stalled frame slows the
-     * scroll down instead of teleporting it.
+     * scroll down instead of teleporting it. `elapsedMilliseconds` is the time since the last frame where that is
+     * longer, after an idle sleep (#711), and only `scrollEventThrottle` counts it.
      */
-    bool advance(double frameMilliseconds);
+    bool advance(double frameMilliseconds, std::optional<double> elapsedMilliseconds = std::nullopt);
 
     /**
      * Whether the last `advance` dispatched an `onScroll`. That is the frame an `Animated.event` value bound to
@@ -138,6 +139,9 @@ public:
      * twice for the same frame.
      */
     bool isScrollActive() const noexcept;
+
+    /** Whether a target still owes the `onScroll` its throttle held back, which only a later `advance` dispatches. */
+    bool hasUnreportedScroll() const noexcept;
 
 private:
     struct ScrollTarget {
@@ -172,7 +176,7 @@ private:
     std::shared_ptr<const facebook::react::ScrollViewShadowNode> scrollViewWithTag(facebook::react::Tag tag) const;
     std::shared_ptr<const facebook::react::ShadowNode> rootShadowNode() const;
     bool advanceTarget(ScrollTarget& target, const facebook::react::ScrollViewShadowNode& scrollView,
-                       double frameMilliseconds);
+                       double frameMilliseconds, double elapsedMilliseconds);
     std::shared_ptr<const facebook::react::ScrollViewShadowNode>
     scrollViewUnderPointer(facebook::react::Point surfacePoint, ScrollAxisKind scrollAxis) const;
 

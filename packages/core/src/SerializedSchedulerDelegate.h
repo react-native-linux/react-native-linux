@@ -1,5 +1,7 @@
 #pragma once
 
+#include "FrameWake.h"
+
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -40,6 +42,7 @@ private:
 
         mountingManager_->executeMount(surfaceId, std::move(*transaction));
         lock.unlock();
+        FrameWake::shared().signal();
         onAfterMount_(surfaceId);
     }
 

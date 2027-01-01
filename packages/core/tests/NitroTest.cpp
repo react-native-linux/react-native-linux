@@ -1,3 +1,4 @@
+#include "FrameWakeTestSupport.h"
 #include "LinuxUIScheduler.h"
 
 #include <NitroModules/NitroLogger.hpp>
@@ -55,10 +56,12 @@ TEST(NitroTest, DispatchRequiresALiveScheduler) {
     auto scheduler = std::make_shared<LinuxUIScheduler>();
     bindNitroUIScheduler(scheduler);
     int runs = 0;
+    takeFrameWake();
     std::thread([&] {
         EXPECT_FALSE(ThreadUtils::isUIThread());
         dispatcher->runAsync([&] { ++runs; });
     }).join();
+    EXPECT_TRUE(takeFrameWake());
     EXPECT_EQ(runs, 0);
     scheduler->triggerUI();
     EXPECT_EQ(runs, 1);

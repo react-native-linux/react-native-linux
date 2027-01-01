@@ -53,6 +53,9 @@ public:
      */
     void processPendingSignals(AppearanceModel& appearanceModel);
 
+    /** Readable once the bus has something to process; -1 without a live connection. */
+    int descriptor() const noexcept;
+
 private:
     struct BusDeleter {
         void operator()(sd_bus* bus) const noexcept;

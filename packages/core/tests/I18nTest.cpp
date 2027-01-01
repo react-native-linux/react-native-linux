@@ -1,6 +1,7 @@
 #include "I18n.h"
 
 #include "AsyncStorage.h"
+#include "FrameWakeTestSupport.h"
 #include "ScopedEnvironment.h"
 
 #include <array>
@@ -20,6 +21,7 @@ using facebook::react::LayoutDirection;
 using react_native_linux::I18nModel;
 using react_native_linux::KeyValueStore;
 using react_native_linux::LayoutDirectionRequest;
+using react_native_linux::takeFrameWake;
 
 constexpr LayoutDirectionRequest kLeftToRight{.layoutDirection = LayoutDirection::LeftToRight,
                                               .swapLeftAndRightInRightToLeft = false};
@@ -168,6 +170,15 @@ TEST_F(I18nModelTest, ForceRightToLeftFlipsTheLayoutAndSwapsLeftAndRightUntilTol
     model.swapLeftAndRightInRightToLeft(false);
 
     EXPECT_EQ(model.takeLayoutDirectionChange(), kRightToLeftUnswapped);
+}
+
+TEST_F(I18nModelTest, AChangedDirectionWakesTheFrameLoop) {
+    I18nModel model("en_US", openStore());
+
+    takeFrameWake();
+    model.forceRightToLeft(true);
+
+    EXPECT_TRUE(takeFrameWake());
 }
 
 TEST_F(I18nModelTest, ARightToLeftLocaleIsRightToLeftOnlyWhileAllowed) {

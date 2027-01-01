@@ -175,6 +175,7 @@ public:
      * changed so the frame clock draws it. Called once per frame from the frame thread.
      */
     bool advanceImageAnimations(double frameMilliseconds);
+    bool hasRunningImageAnimation() const;
 
     /**
      * `RetainedScene::advanceControlAnimations` under the scene mutex, flagging pending damage when a control

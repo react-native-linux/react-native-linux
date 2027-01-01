@@ -1,5 +1,7 @@
 #include "AnimationFrameQueue.h"
 
+#include "FrameWake.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -15,6 +17,7 @@ uint64_t AnimationFrameQueue::request(Callback callback) {
 
     ++nextHandle_;
     pendingRequests_.push_back(Request{.handle = requestHandle, .callback = std::move(callback)});
+    FrameWake::shared().signal();
 
     return requestHandle;
 }

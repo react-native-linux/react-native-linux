@@ -1,5 +1,6 @@
 #include "LinuxUIScheduler.h"
 
+#include "../FrameWakeTestSupport.h"
 #include "FrameClock.h"
 
 #include <chrono>
@@ -83,6 +84,19 @@ TEST(LinuxUISchedulerTest, AJobFromAnotherThreadWakesAnIdleFrameClock) {
     scheduler.triggerUI();
 
     EXPECT_FALSE(scheduler.hasPendingJobs());
+}
+
+/** #711: an inline job already ran, so only a queued one has to wake the loop. */
+TEST(LinuxUISchedulerTest, OnlyAJobFromAnotherThreadWakesTheFrameLoop) {
+    LinuxUIScheduler scheduler;
+
+    takeFrameWake();
+    scheduler.scheduleOnUI([] {});
+    EXPECT_FALSE(takeFrameWake());
+
+    std::thread([&scheduler] { scheduler.scheduleOnUI([] {}); }).join();
+    EXPECT_TRUE(takeFrameWake());
+    scheduler.triggerUI();
 }
 
 /**

@@ -66,6 +66,24 @@ protected:
         settle();
     }
 
+    // Mounts these `[componentName, props]` pairs, tagged from 2 up, in a ScrollView with the tag after theirs.
+    void loadScrollViewAround(const std::string& children) {
+        load(std::make_unique<facebook::react::JSBigStdString>("const children = [" + children + R"JAVASCRIPT(];
+const fabric = globalThis.nativeFabricUIManager;
+globalThis.handles = [...children, ['ScrollView', { width: 300, height: 200 }]].map(([componentName, props], index) => {
+  const handle = { stateNode: {} };
+  handle.stateNode.node = fabric.createNode(2 + index, componentName, 1, props, handle);
+  return handle;
+});
+const nodes = globalThis.handles.map(({ stateNode }) => stateNode.node);
+const scrollView = nodes.pop();
+nodes.forEach((child) => fabric.appendChild(scrollView, child));
+const root = fabric.createChildSet();
+fabric.appendChildToSet(root, scrollView);
+fabric.completeRoot(1, root);
+)JAVASCRIPT"));
+    }
+
     void settle() {
         for (int count = 0; count < 3; count++) {
             reactHost_.drainJavaScriptThread();
@@ -125,6 +143,54 @@ TEST_F(ScrollWhileBlockedTest, TheContentTheIndicatorAndANativeDrivenViewUseOneO
     EXPECT_FALSE(reactHost_.hasReportedFatalError());
 }
 
+// #711: nothing commits and nothing signals here, so only `hasPendingWork` keeps the frame loop from falling asleep,
+// also in the tail of a glide, where the content stands on one device pixel for many frames.
+TEST_F(ScrollWhileBlockedTest, AScrollKeepsTheFrameLoopAwakeUntilItEnds) {
+    constexpr facebook::react::Tag kContentTag = 2;
+    constexpr int kFrameLimit = 1000;
+
+    loadScrollViewAround("['View', { height: 3000, backgroundColor: 0xff3366cc | 0 }]");
+
+    BlockedJavaScript block(reactHost_);
+    int framesWithoutAPicture = 0;
+    const auto scrollUntilIdle = [&](const std::vector<InputEvent>& events) {
+        const float start = painted(kContentTag).frame.origin.y;
+
+        frame(events);
+
+        for (int count = 0; count < kFrameLimit; count++) {
+            fabricHost_->takeFrame();
+
+            if (!fabricHost_->hasPendingWork()) {
+                break;
+            }
+
+            const float before = painted(kContentTag).frame.origin.y;
+
+            frame();
+            framesWithoutAPicture += painted(kContentTag).frame.origin.y == before ? 1 : 0;
+        }
+
+        EXPECT_FALSE(fabricHost_->hasPendingWork());
+
+        return start - painted(kContentTag).frame.origin.y;
+    };
+
+    InputEvent notch = drag(1);
+    notch.kind = InputEventKind::PointerScrollDiscrete;
+
+    EXPECT_FLOAT_EQ(scrollUntilIdle({notch}), 40.0F);
+
+    framesWithoutAPicture = 0;
+
+    EXPECT_GT(scrollUntilIdle({drag(3), InputEvent{.kind = InputEventKind::PointerScrollStop}}), 90.0F);
+    EXPECT_GT(framesWithoutAPicture, 10);
+
+    block.release();
+    settle();
+    EXPECT_FALSE(reactHost_.hasReportedFatalError());
+}
+
 #ifdef RNL_ENABLE_IMAGES
 class CursorRectangleSink final : public TextInputFocusSink {
 public:
@@ -145,24 +211,8 @@ TEST_F(ScrollWhileBlockedTest, TheInputMethodIsToldWhereTheFocusedFieldIsPainted
     CursorRectangleSink sink;
 
     fabricHost_->setTextInputFocusSink(&sink);
-    load(std::make_unique<facebook::react::JSBigStdString>(R"JAVASCRIPT(
-const fabric = globalThis.nativeFabricUIManager;
-globalThis.handles = [
-  ['View', { height: 100 }],
-  ['TextInput', { accessible: true, height: 48, text: 'abc' }],
-  ['View', { height: 600 }],
-  ['ScrollView', { width: 300, height: 200 }],
-].map(([componentName, props], index) => {
-  const handle = { stateNode: {} };
-  handle.stateNode.node = fabric.createNode(2 + index, componentName, 1, props, handle);
-  return handle;
-});
-const [spacer, field, filler, scrollView] = globalThis.handles.map(({ stateNode }) => stateNode.node);
-[spacer, field, filler].forEach((child) => fabric.appendChild(scrollView, child));
-const root = fabric.createChildSet();
-fabric.appendChildToSet(root, scrollView);
-fabric.completeRoot(1, root);
-)JAVASCRIPT"));
+    loadScrollViewAround("['View', { height: 100 }], ['TextInput', { accessible: true, height: 48, text: 'abc' }], "
+                         "['View', { height: 600 }]");
     fabricHost_->injectFocusCommand(3);
     settle();
 

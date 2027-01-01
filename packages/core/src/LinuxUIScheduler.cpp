@@ -1,5 +1,7 @@
 #include "LinuxUIScheduler.h"
 
+#include "FrameWake.h"
+
 #include <utility>
 
 namespace react_native_linux {
@@ -12,6 +14,7 @@ void LinuxUIScheduler::scheduleOnUI(std::function<void()> job) {
     }
 
     worklets::UIScheduler::scheduleOnUI(std::move(job));
+    FrameWake::shared().signal();
 }
 
 void LinuxUIScheduler::discardPendingJobs() {

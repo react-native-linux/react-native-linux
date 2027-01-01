@@ -486,8 +486,16 @@ void TextInputController::publishPendingChange() {
     }
 }
 
-bool TextInputController::advanceCaretBlink(double frameMilliseconds) {
-    if (focusedField() == nullptr) {
+bool TextInputController::advanceCaretBlink(double frameMilliseconds, bool isWindowActive) {
+    if (isWindowActive != isWindowActive_) {
+        isWindowActive_ = isWindowActive;
+        isCaretVisible_ = true;
+        blinkMilliseconds_ = 0.0;
+
+        return focusedField() != nullptr;
+    }
+
+    if (!isWindowActive_ || focusedField() == nullptr) {
         return false;
     }
 
@@ -501,6 +509,14 @@ bool TextInputController::advanceCaretBlink(double frameMilliseconds) {
     isCaretVisible_ = !isCaretVisible_;
 
     return true;
+}
+
+std::optional<double> TextInputController::millisecondsUntilCaretBlink() const {
+    if (!isWindowActive_ || focusedField() == nullptr) {
+        return std::nullopt;
+    }
+
+    return kCaretBlinkMilliseconds - blinkMilliseconds_;
 }
 
 void TextInputController::setTextInputFocusSink(TextInputFocusSink* textInputFocusSink) noexcept {
@@ -611,7 +627,7 @@ void TextInputController::publish(TextInputField& field) {
             utf16LengthOfUtf8(displayed, field.editor.displayOffsetForByte(field.editor.compositionEndByte())),
         .scrollOffsetX = field.scrollOffsetX,
         .scrollOffsetY = field.scrollOffsetY,
-        .isCaretVisible = isFocused && isCaretVisible_,
+        .isCaretVisible = isFocused && isWindowActive_ && isCaretVisible_,
         .text = std::make_shared<const facebook::react::AttributedString>(
             isReactTreeText ? stateData.reactTreeAttributedString : makeAttributedString(props, displayed))};
 

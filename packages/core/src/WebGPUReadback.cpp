@@ -85,15 +85,18 @@ bool WebGPUReadback::share(const wgpu::Device& device, const wgpu::Texture& text
     return true;
 }
 
-void pollWebGPUFrames() {
+bool pollWebGPUFrames() {
     std::unique_lock deviceLock(WebGPUReadback::deviceMutex_, std::try_to_lock);
-    if (!deviceLock || WebGPUReadback::activeCanvases_.empty()) {
-        return;
+    if (!deviceLock) {
+        return true;
+    }
+    if (WebGPUReadback::activeCanvases_.empty()) {
+        return false;
     }
     if (renderer.context) {
         renderer.context->checkAsyncWorkCompletion();
     }
-    WebGPUReadback::publishReady(deviceLock, [](WebGPUReadback& canvas) {
+    return WebGPUReadback::publishReady(deviceLock, [](WebGPUReadback& canvas) {
         return canvas.pollShared([](auto& slot) { return webGPUReady(*slot.resource); },
                                  [](auto& slot) { return acquireWebGPUImage(*slot.resource); },
                                  [](auto& slot) { return webGPUReleased(*slot.resource); },
@@ -101,13 +104,15 @@ void pollWebGPUFrames() {
     });
 }
 
-void WebGPUReadback::publishReady(std::unique_lock<std::mutex>& deviceLock,
+bool WebGPUReadback::publishReady(std::unique_lock<std::mutex>& deviceLock,
                                   std::shared_ptr<void> (*poll)(WebGPUReadback&)) {
     std::vector<std::tuple<std::shared_ptr<WebGPUReadback>, uint64_t, std::shared_ptr<void>>> ready;
+    bool isWaiting = false;
     for (auto entry = activeCanvases_.begin(); entry != activeCanvases_.end();) {
         auto canvas = *entry++;
         std::lock_guard lock(canvas->mutex_);
         if (canvas->busy_ && canvas->route_ != Readback) {
+            isWaiting = true;
             continue;
         }
         if (auto token = poll(*canvas)) {
@@ -120,6 +125,7 @@ void WebGPUReadback::publishReady(std::unique_lock<std::mutex>& deviceLock,
             }
             activeCanvases_.erase(canvas);
         }
+        isWaiting = isWaiting || canvas->isWaitingForGpu();
     }
     deviceLock.unlock();
     for (auto& [canvas, generation, token] : ready) {
@@ -127,6 +133,8 @@ void WebGPUReadback::publishReady(std::unique_lock<std::mutex>& deviceLock,
         frame->frames.emplace_back(std::move(token));
         canvas->finish(generation, std::move(frame), true);
     }
+
+    return isWaiting;
 }
 #endif
 

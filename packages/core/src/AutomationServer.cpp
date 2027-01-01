@@ -1,5 +1,7 @@
 #include "AutomationServer.h"
 
+#include "FrameWake.h"
+
 #include <array>
 #include <cerrno>
 #include <cstddef>
@@ -163,13 +165,21 @@ std::optional<std::string> AutomationServer::takeRequestLine() {
 
     std::optional<std::string> line = received_.takeLine();
 
-    if (line.has_value()) {
-        return line;
+    if (!line.has_value()) {
+        readPendingBytes();
+        line = received_.takeLine();
     }
 
-    readPendingBytes();
+    if (line.has_value()) {
+        // The bytes behind it are off the socket already, so a second request in them would not end the loop's sleep.
+        FrameWake::shared().signal();
+    }
 
-    return received_.takeLine();
+    return line;
+}
+
+int AutomationServer::descriptor() const noexcept {
+    return clientDescriptor_ < 0 ? listenDescriptor_ : clientDescriptor_;
 }
 
 bool AutomationServer::waitUntilWritable() const {

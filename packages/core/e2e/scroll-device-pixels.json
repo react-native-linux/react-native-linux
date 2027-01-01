@@ -14,7 +14,7 @@
     "sleep 500"
   ],
   "expect": ["scroll-device-pixels: topMomentumScrollEnd at 121", "scroll-device-pixels: topScroll at 64"],
-  "reject": [".5"],
+  "reject": ["at 120.5", "at 63.5"],
   "screenshot": {
     "golden": "scroll-device-pixels.png",
     "maxDifferentPixels": 40

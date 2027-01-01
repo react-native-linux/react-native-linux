@@ -1,3 +1,4 @@
+#include "../FrameWakeTestSupport.h"
 #include "FantomTester.h"
 #include "ReactHost.h"
 
@@ -112,6 +113,7 @@ globalThis.nativeFabricUIManager.completeRoot(1, childSet);
 TEST(DevBundleModulesTest, DevSettingsReloadRaisesTheFlagTheHostPolls) {
     ReactHost reactHost;
 
+    takeFrameWake();
     EXPECT_FALSE(reactHost.isReloadRequested());
 
     reactHost.loadScript(std::make_unique<facebook::react::JSBigStdString>(R"JAVASCRIPT(
@@ -125,6 +127,7 @@ devSettings.reloadWithReason('DevBundleModulesTest');
     reactHost.drainJavaScriptThread();
 
     EXPECT_TRUE(reactHost.isReloadRequested());
+    EXPECT_TRUE(takeFrameWake());
 }
 
 } // namespace

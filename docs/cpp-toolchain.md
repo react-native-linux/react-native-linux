@@ -325,10 +325,8 @@ what puts it on `ListErrors` as well as the trace:
 ```
 
 It returns the classified outcome rather than a bare "did this close" bool, so `WaylandWindow::dispatchWithTimeout`
-can act on `Retry` instead of merely not closing on it: a `Retry` from `wl_display_flush` polls the display fd for
-`POLLOUT`, bounded by the same timeout the read side polls `POLLIN` with, and retries the flush — rather than
-falling through to a read poll that would leave the pending request unsent — and gives up (without closing) if
-that poll times out.
+can act on `Retry` instead of merely not closing on it: a `Retry` from `wl_display_flush` adds `POLLOUT` to the one
+poll that also watches for events and wakes, and the next call flushes the rest.
 
 `--inject-protocol-error` and `--inject-protocol-error-after-frame` are the fault-injection hooks this needed to
 prove end to end: both acknowledge the initial `xdg_surface.configure` a second time with a serial no `configure`
@@ -631,7 +629,7 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   landing just after the last change is still met by a callback. A timer draw restarts the settle too. These draws
   change nothing, so they commit without a buffer (*Damage tracking*). Skipping the draw is also what stops the
   callbacks, because only a draw re-arms `wl_surface.frame`; `WaylandWindow::skipFrame` consumes the fired callback
-  so the next wait sleeps the fallback interval instead of returning at once. The loop then polls on that interval,
+  so the next wait sleeps the fallback interval instead of returning at once. That interval is
   stretched from `FrameClock::pacingPeriod`: after a skip it is the display period `wp_presentation` reported (or,
   where the compositor reports zero, `FrameTiming::refreshNanoseconds`, the median of recent frame times above a 2
   ms floor), and after a draw, with a callback armed, it is two display periods and never under 60 Hz, so a slightly
@@ -641,8 +639,8 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   unchanged state `TextInputController` publishes every frame) is mounting damage, a `requestAnimationFrame` or a
   worklet job is `ReactHost::hasPendingFrameRequests`, and a running animation is the choreographer's flag. A JS
   timer is not a producer: `HostTimerRegistry` fires it on its own thread and what it changes arrives as a commit,
-  so an app holding a 60 s interval still goes idle. Input needs no signal: the loop takes it on every iteration,
-  drawn or not, and input arriving while no callback is armed ends the wait at once. A resize, a chrome change, a
+  so an app holding a 60 s interval still goes idle. Input needs no signal: it arrives on the Wayland socket, which
+  ends the wait. A resize, a chrome change, a
   pending capture and a discarded content update draw regardless, and so does every tick after a draw that presented
   nothing (`FrameClock::recordDrawOutcome`): that draw already took the damage and armed no callback. `IdleWakeTest`
   proves each producer wakes an idle clock from another thread and that a pending timer or an unchanged editor state
@@ -650,6 +648,27 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   frame presented after a skip starts a new `FrameTiming` run, also when the first update after the skip is
   discarded, so the idle span is not a frame time, and `--frames` counts idle ticks beside presented frames, so a
   fixture still ends.
+
+  **An idle loop sleeps (#711).** After an iteration that drew nothing the loop does not poll at the display's rate. It
+  waits on `FrameWake`'s eventfd, the Wayland socket, the clipboard's pipes, the desktop portal's and the
+  single-instance bus and the automation socket, until the caret's next blink, and never longer than a second. Whatever
+  publishes work from another thread calls `FrameWake::signal` after it, and the loop drains the eventfd before it
+  reads any state, so a change lands either in that read or in the next wait. A Debug build reports `[rnl-window] an
+  idle wait expired with work pending` when the second passes and there is something to draw nobody signalled, which
+  fails every e2e scenario. It sees draw work only, and only while no field is focused, because the caret ends that
+  wait first. So every other producer needs its own test with `takeFrameWake`. `idle-wake` also counts the sleeps
+  (`maxIdleWaits`), and `idle-wake-caret` does with a focused field.
+
+  A native delay on the frame thread is not a producer, so a new one needs a deadline in that wait. The caret blink is
+  the only one today. These keep the display's rate instead: an animated image on screen until its last repetition, an `onScroll` its throttle
+  still owes, a held key, a WebGPU canvas waiting for the GPU, a `--screenshot` run its driver does not hold open and
+  injected steps. JavaScript delays (Pressable, Gesture Handler, `Animated.delay`) are timers of their own thread,
+  Reanimated's `withDelay` asks for every frame, and LayoutAnimation is not driven yet (#123). The first iteration
+  after a sleep advances images, switches, spinners and scrolling by one display frame, because they start there; only
+  the caret and `scrollEventThrottle` count the sleep.
+
+  A window the compositor stopped pacing sleeps the same way once it has nothing to do. While it still animates, it
+  keeps the stretched fallback interval.
 - `onFallbackTimeout(now, hasPendingWork)`. An idle occluded window with a static picture must not spin the GPU on
   every fallback wakeup; a window with something still moving must not stall just because nothing sent it a
   callback.
@@ -7067,6 +7086,10 @@ accessible name is #216's e2e proof, not this one's.
 Frame-driven, not timer-driven: `FabricHost::advanceCaretBlink` is called once per frame from the window loop,
 flips the phase every 600 ms, and every flip goes through `RetainedScene::setEditorState`, which damages that one
 field's frame and nothing else. There is no timer in the frame path and ADR-0001 says there will not be one.
+
+A window that loses activation hides the caret and stops the blink, as Chromium does, so it can sleep (#711). When it
+is active again, the caret starts visible with a full interval. A compositor that never activates the window leaves the
+caret blinking.
 
 A headless run **never advances it**, so the caret in a golden is always in its visible phase and a checked-in
 picture is reproducible. Any edit or caret move also resets the phase to visible, which is what makes a caret

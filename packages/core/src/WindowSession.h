@@ -99,6 +99,20 @@ public:
     void deliverInput(std::vector<InputEvent> events);
 
     /**
+     * The loop is about to sleep because it has nothing to do (#711). Whatever counts frame time in the next
+     * `deliverInput` starts there, so it advances by one frame of `framePeriod` and not by the whole sleep; only the
+     * caret blink and `scrollEventThrottle` count the sleep itself.
+     */
+    void recordIdleWait(std::chrono::nanoseconds framePeriod);
+
+    /** `FabricHost::needsEveryFrame` and `FabricHost::millisecondsUntilCaretBlink`: what bounds that sleep. */
+    bool needsEveryFrame() const;
+    std::optional<double> millisecondsUntilCaretBlink() const;
+
+    /** The desktop portal's connection, for the same sleep to wait on; -1 when there is none. */
+    int appearanceDescriptor() const noexcept;
+
+    /**
      * Feeds an activation URL to `Linking` (#363): this process's own launch `argv`, seeded once before the
      * bundle loads, or a later instance's forwarded `argv`, delivered as it arrives. See `ActivationModel`.
      */
@@ -106,7 +120,8 @@ public:
 
     /**
      * Feeds the window's `xdg_toplevel` state to `AppState` (#765), once per frame; `AppStateModel` emits only when
-     * the activation or the suspension actually changed.
+     * the activation or the suspension actually changed. The caret follows the activation, once there has been one: a
+     * compositor that never activates a window leaves its caret blinking.
      */
     void deliverToplevelState(const ToplevelState& state);
 
@@ -185,6 +200,9 @@ private:
 #endif
     std::unique_ptr<FabricHost> fabricHost_;
     std::chrono::steady_clock::time_point lastFrameTime_{std::chrono::steady_clock::now()};
+    std::optional<double> idleFrameMilliseconds_;
+    bool hasBeenActivated_{false};
+    bool isWindowActive_{true};
     FrameClock frameClock_;
     FrameJournal frameJournal_;
     EventTimeMapper eventTimeMapper_;

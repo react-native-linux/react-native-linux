@@ -53,6 +53,9 @@ public:
      */
     bool isPrimaryInstance() const noexcept;
 
+    /** What the frame loop waits on for the next `takePendingActivationUrl`, or -1 once there is no bus to wait on. */
+    int descriptor() const noexcept;
+
     /**
      * Drains the bus and returns the URL a later instance's forwarded `argv` decoded to, if the last call since
      * this was last called carried one. Called once per frame, only meaningful when `isPrimaryInstance()`.

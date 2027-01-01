@@ -380,8 +380,9 @@ void ScrollController::dispatch(const std::vector<InputEvent>& events) {
     }
 }
 
-bool ScrollController::advance(double frameMilliseconds) {
-    const double elapsed = std::clamp(frameMilliseconds, kMinimumFrameMilliseconds, kMaximumFrameMilliseconds);
+bool ScrollController::advance(double frameMilliseconds, std::optional<double> elapsedMilliseconds) {
+    const double physicsMilliseconds =
+        std::clamp(frameMilliseconds, kMinimumFrameMilliseconds, kMaximumFrameMilliseconds);
     bool isScrolling = false;
 
     hasDispatchedScrollEvent_ = false;
@@ -399,7 +400,9 @@ bool ScrollController::advance(double frameMilliseconds) {
         }
 
         target.shadowNode = scrollView;
-        isScrolling = advanceTarget(target, *scrollView, elapsed) || isScrolling;
+        isScrolling = advanceTarget(target, *scrollView, physicsMilliseconds,
+                                    elapsedMilliseconds.value_or(physicsMilliseconds)) ||
+                      isScrolling;
         ++entry;
     }
 
@@ -421,6 +424,11 @@ bool ScrollController::isScrollActive() const noexcept {
     }
 
     return false;
+}
+
+bool ScrollController::hasUnreportedScroll() const noexcept {
+    return std::ranges::any_of(targets_,
+                               [](const auto& entry) { return entry.second.cadence.hasUnreportedMovement(); });
 }
 
 void ScrollController::route(const InputEvent& event) {
@@ -577,7 +585,7 @@ ScrollController::ScrollTarget* ScrollController::acquire(const InputEvent& even
 }
 
 bool ScrollController::advanceTarget(ScrollTarget& target, const facebook::react::ScrollViewShadowNode& scrollView,
-                                     double frameMilliseconds) {
+                                     double frameMilliseconds, double elapsedMilliseconds) {
     const ScrollViewMetrics metrics =
         takeMountedMetrics(scrollView, *mountingManager_, target.horizontal, target.vertical);
     const ScrollAxisBounds horizontalBounds = axisBounds(metrics, true);
@@ -624,7 +632,7 @@ bool ScrollController::advanceTarget(ScrollTarget& target, const facebook::react
         std::dynamic_pointer_cast<const facebook::react::ScrollViewEventEmitter>(scrollView.getEventEmitter());
 
     const ScrollCadenceEvents cadenceEvents =
-        target.cadence.advance(ScrollCadenceFrame{.frameMilliseconds = frameMilliseconds,
+        target.cadence.advance(ScrollCadenceFrame{.frameMilliseconds = elapsedMilliseconds,
                                                   .throttleMilliseconds = metrics.scrollEventThrottleMilliseconds,
                                                   .hasMoved = hasMoved,
                                                   .isDragging = target.isFingerDown,

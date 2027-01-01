@@ -538,8 +538,12 @@ void InputDispatcher::setTextInputFocusSink(TextInputFocusSink* textInputFocusSi
 
 bool InputDispatcher::canFieldScroll(facebook::react::Tag tag) const { return textInputController_.canScroll(tag); }
 
-bool InputDispatcher::advanceCaretBlink(double frameMilliseconds) {
-    return textInputController_.advanceCaretBlink(frameMilliseconds);
+bool InputDispatcher::advanceCaretBlink(double frameMilliseconds, bool isWindowActive) {
+    return textInputController_.advanceCaretBlink(frameMilliseconds, isWindowActive);
+}
+
+std::optional<double> InputDispatcher::millisecondsUntilCaretBlink() const {
+    return textInputController_.millisecondsUntilCaretBlink();
 }
 
 std::shared_ptr<const facebook::react::ShadowNode> InputDispatcher::rootShadowNode() const {

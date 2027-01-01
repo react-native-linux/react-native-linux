@@ -141,16 +141,18 @@ public:
      * `UIManagerAnimationBackend::trigger` — before it returns, so an `Animated.event` value bound to
      * `contentOffset` is applied in the frame the scroll is applied in rather than in the one after it. This is
      * the only place that pushes it: both frame loops reach it through this call. See *Event-driven Animated* in
-     * docs/cpp-toolchain.md.
+     * docs/cpp-toolchain.md. The two durations are those of `ScrollController::advance`.
      */
-    bool advanceScroll(double frameMilliseconds);
+    bool advanceScroll(double frameMilliseconds, std::optional<double> elapsedMilliseconds = std::nullopt);
 
     /**
      * Advances the focused `<TextInput>`'s caret blink by one frame, and reports whether it changed phase. The
      * blink lives on the frame clock rather than on a timer because there is no timer in the frame path; a
-     * headless run never calls it, which is what makes a caret in a golden reproducible.
+     * headless run never calls it, which is what makes a caret in a golden reproducible. An inactive window hides the
+     * caret and does not blink it (#711).
      */
-    bool advanceCaretBlink(double frameMilliseconds);
+    bool advanceCaretBlink(double frameMilliseconds, bool isWindowActive);
+    std::optional<double> millisecondsUntilCaretBlink() const;
 
     /**
      * Advances every animated `<Image>` by one frame of `frameMilliseconds`, and reports whether any of them
@@ -182,6 +184,9 @@ public:
      * dragged or gliding, or a running animation. See *Frame clock* in docs/cpp-toolchain.md.
      */
     bool hasPendingWork() const;
+
+    /** Whether something counts frames without drawing each: an animated image, or an `onScroll` under a throttle. */
+    bool needsEveryFrame() const;
     SceneFrame takeFrame();
 
     /** Fires `onShow` for every `<Modal>` a submitted frame painted for the first time. Frame thread only. */

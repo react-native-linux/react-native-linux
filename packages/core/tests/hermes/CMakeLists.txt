@@ -108,6 +108,7 @@ add_executable(rnl_core_hermes_tests
     ConsoleBindingTest.cpp
     CrossThreadPromiseStressTest.cpp
     FantomTesterTest.cpp
+    FrameWakeHostTest.cpp
     HotModuleReplacementSetupTest.cpp
     HermesRuntimeFactory.cpp
     CxxModuleTypeSurfaceTest.cpp

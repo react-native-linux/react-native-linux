@@ -1,6 +1,7 @@
 #include "I18n.h"
 
 #include "AsyncStorage.h"
+#include "FrameWake.h"
 
 #include <algorithm>
 #include <array>
@@ -172,6 +173,7 @@ void I18nModel::choose(bool Choices::*choice, std::string_view key, bool value) 
 
     choices_.*choice = value;
     hasPendingChange_ = true;
+    FrameWake::shared().signal();
 }
 
 bool I18nModel::isRightToLeftLocked() const {

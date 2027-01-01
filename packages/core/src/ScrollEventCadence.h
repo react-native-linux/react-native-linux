@@ -7,7 +7,7 @@ namespace react_native_linux {
  *
  * `hasMoved` is whether the content offset changed in this frame, `isDragging` whether a finger is on the
  * touchpad as of the end of it, and `isMomentumRunning` whether the deceleration curve is still moving after it.
- * `frameMilliseconds` is how long the frame took, which is what the throttle is measured in.
+ * `frameMilliseconds` is the time since the last frame, which is what the throttle is measured in.
  */
 struct ScrollCadenceFrame {
     double frameMilliseconds{0.0};
@@ -52,13 +52,16 @@ struct ScrollCadenceEvents {
  *   `onMomentumScrollBegin` and `onMomentumScrollEnd`. A frame that is both — the release — emits the drag's end
  *   before the momentum's beginning.
  *
- * There is no state here that is not per-ScrollView, and no clock: the caller hands over the frame time it
- * integrated the physics with, so a headless run at a fixed step and a window pacing off `wp_presentation` get
- * the same cadence for the same scroll.
+ * There is no state here that is not per-ScrollView, and no clock: the caller hands over the time since the last frame,
+ * so a headless run at a fixed step and a window pacing off `wp_presentation` get the same cadence for the same
+ * scroll. After an idle sleep (#711) that time is longer than the step the physics took.
  */
 class ScrollEventCadence final {
 public:
     ScrollCadenceEvents advance(const ScrollCadenceFrame& frame);
+
+    /** The throttle is holding a movement back: an `onScroll` is owed even though nothing moves any more. */
+    bool hasUnreportedMovement() const noexcept;
 
 private:
     double millisecondsSinceScroll_{0.0};

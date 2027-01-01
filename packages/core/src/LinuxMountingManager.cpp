@@ -1,5 +1,6 @@
 #include "LinuxMountingManager.h"
 
+#include "FrameWake.h"
 #include "ModalHostComponent.h"
 #include "SafeArea.h"
 
@@ -101,6 +102,7 @@ void LinuxMountingManager::damageImageSource(const std::string& uri,
 
     scene_.damageImageSource(uri, decoded);
     hasPendingDamage_ = true;
+    FrameWake::shared().signal();
 }
 
 void LinuxMountingManager::setDecodedImageProvider(RetainedScene::DecodedImageProvider decodedImages) {
@@ -152,6 +154,12 @@ bool LinuxMountingManager::advanceImageAnimations(double frameMilliseconds) {
     hasPendingDamage_ = hasPendingDamage_ || hasAdvanced;
 
     return hasAdvanced;
+}
+
+bool LinuxMountingManager::hasRunningImageAnimation() const {
+    const std::lock_guard<std::mutex> guard(sceneMutex_);
+
+    return scene_.hasRunningImageAnimation();
 }
 
 bool LinuxMountingManager::advanceControlAnimations(double frameMilliseconds) {
@@ -485,6 +493,7 @@ void LinuxMountingManager::dispatchCommand(const facebook::react::ShadowView& sh
 
     verifyTagIsKnown("Command", shadowView.tag);
     commands_.push_back(SceneCommand{.tag = shadowView.tag, .name = commandName, .args = args});
+    FrameWake::shared().signal();
 }
 
 void LinuxMountingManager::synchronouslyUpdateViewOnUIThread(facebook::react::Tag tag, const folly::dynamic& props) {
@@ -499,6 +508,7 @@ void LinuxMountingManager::synchronouslyUpdateViewOnUIThread(facebook::react::Ta
     }
 
     hasPendingDamage_ = true;
+    FrameWake::shared().signal();
 }
 
 bool LinuxMountingManager::verifyTagIsKnown(std::string_view operation, facebook::react::Tag tag) {

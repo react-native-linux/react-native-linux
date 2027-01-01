@@ -4,6 +4,7 @@
 #include "FrameJournal.h"
 #include "FrameProfiling.h"
 #include "FrameTiming.h"
+#include "FrameWake.h"
 #include "InputPipeline.h"
 #include "LinuxMountingManager.h"
 #include "OutputScale.h"
@@ -76,6 +77,8 @@ constexpr uint32_t kDefaultScreenshotFrames = 60;
 // multipliers make the deactivated fallback three periods, while an activated window whose callbacks stopped is
 // re-polled every period.
 constexpr std::chrono::milliseconds kThermalSampleInterval{1'000};
+// The longest an idle loop sleeps (#711). Everything it waits for wakes it, so this only bounds a wake that was missed.
+constexpr std::chrono::milliseconds kMaximumIdleWait{1'000};
 constexpr const char* kThermalRoot = "/sys/class/thermal";
 
 std::filesystem::path thermalRoot() {
@@ -289,6 +292,8 @@ public:
         return Step{.events = events};
     }
 
+    bool isFinished() const { return nextTokenIndex_ >= tokens_.size(); }
+
 private:
     static constexpr std::chrono::milliseconds kInjectKeySequenceInterval{200};
     static constexpr std::string_view kSessionLeaveToken = "{SessionLeave}";
@@ -324,6 +329,8 @@ public:
 
         return steps_[nextStepIndex_++];
     }
+
+    bool isFinished() const { return nextStepIndex_ >= steps_.size(); }
 
     /**
      * When the next step falls due, if it changes the toplevel state: only those land mid-wait (#770), which is where
@@ -841,8 +848,6 @@ void serveAutomation(AutomationChannel& automation, react_native_linux::WindowRe
             react_native_linux::AutomationCommand::TakeScreenshot,
             folly::dynamic::object("path", automation.pendingScreenshotPath.value())));
         automation.pendingScreenshotPath.reset();
-
-        return;
     }
 
     const std::optional<std::string> line = automation.server->takeRequestLine();
@@ -1475,6 +1480,8 @@ int main(int argc, char** argv) {
             uint32_t lastOutputEnterCount = 0;
             uint32_t lastOutputLeaveCount = 0;
             uint32_t injectedFaultCount = 0;
+            uint64_t idleWaits = 0;
+            bool hasSleptOut = false;
 
             if (parsedArguments.frameLogPath.has_value()) {
                 frameLog.emplace(parsedArguments.frameLogPath.value());
@@ -1499,6 +1506,9 @@ int main(int argc, char** argv) {
             };
 
             while (!window.isClosed() && !hasCaptured) {
+                // First, so a change published after any of the reads below still ends this iteration's wait (#711).
+                [[maybe_unused]] const bool isWakeSignalled = react_native_linux::FrameWake::shared().drain();
+
                 // Presentation feedback for the frames committed before this iteration arrived during the previous
                 // waitForRedraw, so the drain belongs at the top of the loop rather than beside the present.
                 if (frameLog.has_value()) {
@@ -1616,6 +1626,7 @@ int main(int argc, char** argv) {
 
                 bool presented = false;
                 bool skipped = false;
+                bool isCanvasBusy = false;
 
                 // Pumped once per frame, on the same beat as `AppearancePortal` (#363): a later instance's
                 // forwarded activation can arrive at any time this process keeps running, not only at startup.
@@ -1665,7 +1676,7 @@ int main(int argc, char** argv) {
                 }
 
 #ifdef RNL_ENABLE_WEBGPU_SHARING
-                react_native_linux::pollWebGPUFrames();
+                isCanvasBusy = react_native_linux::pollWebGPUFrames();
 #endif
                 if (session.has_value()) {
                     session->deliverToplevelState(window.toplevelState());
@@ -1682,6 +1693,14 @@ int main(int argc, char** argv) {
                                                        : react_native_linux::FrameClock::Source::Timer;
                     const std::chrono::steady_clock::time_point frameTime = std::chrono::steady_clock::now();
                     const react_native_linux::FrameClock::Tick tick = session->recordFrameTick(frameSource, frameTime);
+
+#ifndef NDEBUG
+                    if (hasSleptOut && tick.shouldDraw && !isWakeSignalled &&
+                        !react_native_linux::FrameWake::shared().isSignalled()) {
+                        react_native_linux::reportNativeError(
+                            kWindowErrorSource, "an idle wait expired with work pending: its producer never signalled");
+                    }
+#endif
 
                     // A pending capture is work in its own right: --screenshot and the automation channel's
                     // TakeScreenshot both read back a presented frame, and a static scene under a compositor that
@@ -1797,14 +1816,76 @@ int main(int argc, char** argv) {
                                                                                      .apply = applyInjectedWindowStep};
                     }
 
-                    if (!window.waitForRedraw(std::chrono::ceil<std::chrono::milliseconds>(fallbackInterval),
-                                              std::move(injection))) {
+                    // What still counts frames keeps the display's rate, and so does a run that captures after a number
+                    // of them, unless its driver holds it open.
+                    const bool isIdle =
+                        skipped && !isCanvasBusy && !window.isKeyHeld() && !session->needsEveryFrame() &&
+                        injectedWindowSequence.isFinished() &&
+                        (!parsedArguments.injectKeySequence.has_value() ||
+                         (injectedSequence.has_value() && injectedSequence->isFinished())) &&
+                        (!parsedArguments.screenshotPath.has_value() || parsedArguments.holdUntilStdinCloses);
+
+                    if (!isIdle) {
+                        hasSleptOut = false;
+
+                        if (!window.waitForRedraw(fallbackInterval, std::move(injection))) {
+                            break;
+                        }
+
+                        continue;
+                    }
+
+                    const std::chrono::nanoseconds framePeriod =
+                        react_native_linux::FrameClock::pacingPeriod(false, window.refreshInterval());
+                    std::chrono::nanoseconds idleWait = kMaximumIdleWait;
+                    std::vector<int> wakeDescriptors{react_native_linux::FrameWake::shared().descriptor(),
+                                                     session->appearanceDescriptor()};
+
+                    if (automation.server.has_value()) {
+                        wakeDescriptors.push_back(automation.server->descriptor());
+                    }
+#ifdef RNL_ENABLE_SINGLE_INSTANCE_ACTIVATION
+                    wakeDescriptors.push_back(singleInstanceCoordinator->descriptor());
+#endif
+
+                    if (parsedArguments.screenshotPath.has_value()) {
+                        const uint32_t remainingFrames =
+                            parsedArguments.frameCount - std::min(parsedArguments.frameCount, elapsedFrames + 1);
+
+                        if (remainingFrames == 0) {
+                            wakeDescriptors.push_back(STDIN_FILENO);
+                        } else {
+                            idleWait = std::min(idleWait, framePeriod * remainingFrames);
+                        }
+                    }
+
+                    hasSleptOut = idleWait == kMaximumIdleWait;
+
+                    if (const std::optional<double> untilBlink = session->millisecondsUntilCaretBlink();
+                        untilBlink.has_value()) {
+                        idleWait = std::min(idleWait, std::chrono::ceil<std::chrono::nanoseconds>(
+                                                          std::chrono::duration<double, std::milli>(*untilBlink)));
+                        hasSleptOut = false;
+                    }
+
+                    ++idleWaits;
+                    session->recordIdleWait(framePeriod);
+
+                    if (!window.waitForRedraw(idleWait, std::nullopt, wakeDescriptors)) {
                         break;
                     }
+
+                    // `--frames` is how long a run lasts, so a sleep counts for the frames it spanned.
+                    const std::chrono::nanoseconds slept = std::chrono::steady_clock::now() - fallbackNow;
+
+                    hasSleptOut = hasSleptOut && slept >= idleWait;
+                    elapsedFrames += static_cast<uint32_t>(slept / framePeriod);
                 }
             }
 
             if (frameLog.has_value()) {
+                frameLog.value() << "{\"idleWaits\":" << idleWaits << "}\n";
+
                 react_native_linux::WindowSession* sessionPointer = session.has_value() ? &session.value() : nullptr;
 
                 writeFrameLines(frameLog.value(), window, sessionPointer);
