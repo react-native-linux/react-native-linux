@@ -85,4 +85,4 @@ const exerciseCodeFence = async (
   });
 };
 
-export { exerciseCodeFence, exerciseThreads };
+export { checkWindow, exerciseCodeFence, exerciseThreads };
