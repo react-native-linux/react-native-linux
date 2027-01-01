@@ -370,6 +370,9 @@ bool SkiaVulkanRenderer::drawFrame(WaylandWindow& window, const SceneDamage& fra
     };
 
     const VkResult presentResult = vkQueuePresentKHR(queue_, &presentInfo);
+    if (presentResult != VK_SUCCESS && presentResult != VK_SUBOPTIMAL_KHR) {
+        window.clearRequestedFeedbackId();
+    }
 
     const VulkanRecovery presentRecovery = vulkanRecoveryFor(presentResult);
 

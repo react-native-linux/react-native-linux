@@ -14,6 +14,12 @@ constexpr size_t kMinimumSampleCapacity = 1;
 constexpr double kMedianFraction = 0.50;
 constexpr double kPercentile95Fraction = 0.95;
 
+void keepEarliest(std::optional<uint64_t>& earliest, std::optional<uint64_t> candidate) {
+    if (candidate && (!earliest || *candidate < *earliest)) {
+        earliest = candidate;
+    }
+}
+
 /** Nearest-rank percentile, matching `FrameTiming`'s own — see that file for why no interpolation. */
 uint64_t percentileNanoseconds(const std::vector<uint64_t>& sortedSamples, double fraction) {
     if (sortedSamples.empty()) {
@@ -34,28 +40,20 @@ FrameJournal::FrameJournal(uint64_t paintHangThresholdNanoseconds, uint64_t tota
       sampleCapacity_(std::max<size_t>(sampleCapacity, kMinimumSampleCapacity)) {}
 
 void FrameJournal::recordDamage(uint64_t nowNanoseconds) {
-    if (openInterval_.has_value()) {
-        ++openInterval_->invalidationCount;
-
-        return;
+    if (!openInterval_) {
+        openInterval_ = OpenInterval{.dirtyAtNanoseconds = nowNanoseconds};
     }
 
-    openInterval_ = OpenInterval{.dirtyAtNanoseconds = nowNanoseconds,
-                                 .invalidationCount = 1,
-                                 .inputEvents = pendingInputEvents_,
-                                 .earliestInputNanoseconds = pendingEarliestInputNanoseconds_};
+    ++openInterval_->invalidationCount;
+    openInterval_->inputEvents += pendingInputEvents_;
+    keepEarliest(openInterval_->earliestInputNanoseconds, pendingEarliestInputNanoseconds_);
     pendingInputEvents_ = 0;
     pendingEarliestInputNanoseconds_.reset();
 }
 
 void FrameJournal::recordInput(uint64_t eventCount, std::optional<uint64_t> earliestEventNanoseconds) {
     pendingInputEvents_ += eventCount;
-
-    if (earliestEventNanoseconds.has_value() &&
-        (!pendingEarliestInputNanoseconds_.has_value() ||
-         earliestEventNanoseconds.value() < pendingEarliestInputNanoseconds_.value())) {
-        pendingEarliestInputNanoseconds_ = earliestEventNanoseconds;
-    }
+    keepEarliest(pendingEarliestInputNanoseconds_, earliestEventNanoseconds);
 }
 
 void FrameJournal::recordPaintStart(uint64_t nowNanoseconds) {
@@ -73,9 +71,6 @@ void FrameJournal::recordPaintEnd(uint64_t nowNanoseconds) {
 void FrameJournal::recordSubmitted(uint32_t feedbackId) {
     if (!openInterval_) {
         return;
-    }
-    if (submitted_.size() == kMaxPendingFrames) {
-        submitted_.erase(submitted_.begin());
     }
     openInterval_->feedbackId = feedbackId;
     submitted_.push_back(*openInterval_);

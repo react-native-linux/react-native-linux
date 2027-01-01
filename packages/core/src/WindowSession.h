@@ -64,10 +64,8 @@ namespace react_native_linux {
  * to know about. See *Frame clock* in docs/cpp-toolchain.md for why the two are independent.
  *
  * `recordDrawOutcome` binds the dirty edge from `takeFrame` and the paint span to their feedback request.
- * `deliverInput` feeds the batch's size to `FrameJournal::recordInput` before dispatching, which is what makes
- * an injected input event traceable to the presented frame that answered it: the closed frame's log line names
- * how many input events the window had received but no presented frame had yet answered when its dirty edge
- * fired. See *Frame journal* in docs/cpp-toolchain.md.
+ * Each invalidation takes the pending input from `deliverInput`, including new damage on a retry.
+ * See *Frame journal* in docs/cpp-toolchain.md.
  *
  * Shutdown contract: destruction stops the surface, drains the JavaScript thread so the queued unmount runs while
  * the scheduler delegate is still alive, and only then destroys the Fabric host and the instance, in that order.

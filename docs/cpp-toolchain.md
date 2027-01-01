@@ -8894,14 +8894,13 @@ and the picture that answers it — GPUI's `PresentedFrame::dirty_to_present_dur
 invalidation a frame is answering to the moment that frame was presented, not from the start of its own paint.
 
 `FrameJournal` (`packages/core/src/FrameJournal.{h,cpp}`) is that metric, pure in the shape of `FrameClock` and
-`FrameTiming`: no clock reads, no Wayland, every timestamp a nanosecond count the caller supplies. `recordDamage`
-is the clean-to-dirty edge and only the edge — a call while an interval is already open is a coalesced
-invalidation, counted but not moving `dirtyAt`, exactly as GPUI's journal counts how many invalidations one frame
-answered. `recordPaintStart`/`recordPaintEnd` bracket the paint span of whichever frame closes the interval, and
+`FrameTiming`: no clock reads, no Wayland, every timestamp a nanosecond count the caller supplies. The first
+`recordDamage` sets `dirtyAt`. Further invalidations before submission increment the count without moving `dirtyAt`.
+`recordPaintStart`/`recordPaintEnd` bracket the paint span of whichever frame closes the interval, and
 are no-ops with no interval open, because a frame that changes nothing must not invent a dirty edge.
 `recordSubmitted` saves the dirty interval under the feedback ID, freeing the next dirty edge to start its own.
-A failed acquire leaves the interval open. The journal keeps up to 16 submissions awaiting feedback and drops
-the oldest on overflow. `recordFeedback` closes only the matching interval and ignores unknown or expired IDs.
+A failed acquire or present leaves the interval open for a retry.
+`recordFeedback` closes only the matching interval and ignores unknown IDs.
 A discard drops that interval and its input without recording a sample.
 
 **The hang rule has two independent triggers**, matching GPUI's `crates/gpui/src/profiler/hang.rs`: a paint whose
@@ -8940,11 +8939,10 @@ journal's own line for the same event:
 ```
 
 `paintNs` is absent when no paint span was recorded for that interval; `inputEvents` is absent when the frame
-answered no input, which is most frames; `hang` is always present. `inputEvents` is the input tag — the number of
-events the window had received but no presented frame had yet answered when the interval's dirty edge fired, fed
-by `WindowSession::deliverInput` from the batch's size before it dispatches. It is what makes an injected input
-event traceable to its frame. Input waiting for a dirty edge survives idle presentations and discards.
-Input charged to a discarded or expired interval never transfers to a later frame. The run ends
+answered no input, which is most frames; `hang` is always present. `WindowSession::deliverInput` records each
+batch before dispatch. Every `recordDamage` adds pending events to the interval's `inputEvents` and keeps the
+earliest event time. A retry without new damage leaves pending input for the next invalidation because the
+picture still answers only the earlier damage. A discard drops only the input charged to that interval. The run ends
 with the journal's own summary line, beside `FrameTiming`'s:
 
 ```json

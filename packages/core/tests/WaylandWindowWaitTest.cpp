@@ -1,10 +1,12 @@
 #include "FrameWake.h"
 #include "WaylandWindow.h"
+#include "presentation-time-server-protocol.h"
 #include "xdg-shell-server-protocol.h"
 
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <ctime>
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
@@ -23,9 +25,12 @@ constexpr std::chrono::milliseconds kShortWait{200};
 constexpr std::chrono::seconds kLongWait{10};
 
 template <typename Implementation>
-void createResource(wl_client* client, const wl_interface* interface, uint32_t id, const Implementation* methods,
-                    void* data) {
-    wl_resource_set_implementation(wl_resource_create(client, interface, 1, id), methods, data, nullptr);
+wl_resource* createResource(wl_client* client, const wl_interface* interface, uint32_t id,
+                            const Implementation* methods, void* data) {
+    auto* resource = wl_resource_create(client, interface, 1, id);
+    wl_resource_set_implementation(resource, methods, data, nullptr);
+
+    return resource;
 }
 
 void destroyResource(wl_client* /*client*/, wl_resource* resource) { wl_resource_destroy(resource); }
@@ -46,6 +51,7 @@ public:
 
         wl_global_create(display_, &wl_compositor_interface, 1, this, bindCompositor);
         wl_global_create(display_, &xdg_wm_base_interface, 1, this, bindWmBase);
+        wl_global_create(display_, &wp_presentation_interface, 1, this, bindPresentation);
         setenv("WAYLAND_SOCKET", std::to_string(sockets[1]).c_str(), 1);
         server_ = std::thread([this] { serve(); });
     }
@@ -104,12 +110,26 @@ private:
         createResource(client, &xdg_wm_base_interface, id, &methods, data);
     }
 
+    static void bindPresentation(wl_client* client, void* data, uint32_t /*version*/, uint32_t id) {
+        static const struct wp_presentation_interface methods {
+            .destroy = destroyResource,
+            .feedback = [](wl_client* client, wl_resource* resource, wl_resource* /*surface*/, uint32_t id) {
+                auto* compositor = static_cast<FakeCompositor*>(wl_resource_get_user_data(resource));
+                compositor->feedback_.push_back(wl_resource_create(client, &wp_presentation_feedback_interface, 1, id));
+            }
+        };
+
+        wp_presentation_send_clock_id(createResource(client, &wp_presentation_interface, id, &methods, data),
+                                      CLOCK_MONOTONIC);
+    }
+
     static const struct wl_surface_interface kSurfaceMethods;
     static const struct xdg_surface_interface kXdgSurfaceMethods;
     static const struct xdg_toplevel_interface kToplevelMethods;
 
     wl_display* display_{wl_display_create()};
     std::vector<wl_resource*> frames_;
+    std::vector<wl_resource*> feedback_;
     std::atomic<int> framesToFinish_{0};
     std::atomic<bool> isStopping_{false};
     std::thread server_;
@@ -129,8 +149,18 @@ const struct wl_surface_interface FakeCompositor::kSurfaceMethods {
             compositor->frames_.push_back(callback);
         },
     .set_opaque_region = nullptr, .set_input_region = nullptr,
-    .commit = [](wl_client* /*client*/, wl_resource* /*resource*/) {}, .set_buffer_transform = nullptr,
-    .set_buffer_scale = nullptr, .damage_buffer = nullptr, .offset = nullptr
+    .commit =
+        [](wl_client* /*client*/, wl_resource* resource) {
+            auto& feedback = static_cast<FakeCompositor*>(wl_resource_get_user_data(resource))->feedback_;
+            if (feedback.size() == 2) {
+                wp_presentation_feedback_send_discarded(feedback.back());
+                wl_resource_destroy(feedback.back());
+                wp_presentation_feedback_send_presented(feedback.front(), 0, 1, 0, 16'666'667, 0, 1, 0);
+                wl_resource_destroy(feedback.front());
+                feedback.clear();
+            }
+        },
+    .set_buffer_transform = nullptr, .set_buffer_scale = nullptr, .damage_buffer = nullptr, .offset = nullptr
 };
 
 const struct xdg_toplevel_interface FakeCompositor::kToplevelMethods {
@@ -174,24 +204,58 @@ protected:
         ASSERT_GE(wl_display_roundtrip(window_->display()), 0);
     }
 
+    void commitSurface() {
+        wl_surface_commit(window_->surface());
+        ASSERT_GE(wl_display_roundtrip(window_->display()), 0);
+    }
+
     // What the renderers do for a painted frame: arm its callback, then present, which commits.
     void presentFrame() {
         window_->requestFrameCallback();
-        wl_surface_commit(window_->surface());
-        ASSERT_GE(wl_display_roundtrip(window_->display()), 0);
+        commitSurface();
     }
 
     void SetUp() override {
         FrameWake::shared().drain();
         window_ = std::make_unique<WaylandWindow>(
             react_native_linux::WindowIdentity{.title = "test", .applicationIdentifier = "test"},
-            react_native_linux::WindowSize{.width = 64, .height = 64});
+            react_native_linux::WindowSize{.width = 64, .height = 64}, true);
     }
 
     FakeCompositor compositor_;
     std::unique_ptr<WaylandWindow> window_;
     std::atomic<bool> hasDamage_{false};
 };
+
+TEST_F(EmptyCommitWaitTest, OutOfOrderPresentationEventsKeepTheirRequestIds) {
+    window_->requestPresentationFeedback();
+    const auto first = window_->requestedFeedbackId();
+    ASSERT_TRUE(first);
+    commitSurface();
+    EXPECT_TRUE(window_->takePresentationEvents().empty());
+    EXPECT_FALSE(window_->requestedFeedbackId());
+
+    window_->requestPresentationFeedback();
+    const auto second = window_->requestedFeedbackId();
+    ASSERT_TRUE(second);
+    ASSERT_NE(first, second);
+    window_->clearRequestedFeedbackId();
+    EXPECT_FALSE(window_->requestedFeedbackId());
+    commitSurface();
+
+    const auto events = window_->takePresentationEvents();
+    ASSERT_EQ(events.size(), 2U);
+    EXPECT_EQ(events[0].feedbackId, *second);
+    EXPECT_FALSE(events[0].frame);
+    EXPECT_EQ(events[1].feedbackId, *first);
+    ASSERT_TRUE(events[1].frame);
+    EXPECT_EQ(events[1].frame->presentedNanoseconds, 1'000'000'000U);
+    EXPECT_FALSE(window_->requestedFeedbackId());
+
+    commitWithoutBuffer();
+    ASSERT_TRUE(window_->isAwaitingEmptyCommit());
+    EXPECT_FALSE(window_->requestedFeedbackId());
+}
 
 TEST_F(EmptyCommitWaitTest, DamagePublishedFromAnotherThreadEndsIt) {
     commitWithoutBuffer();

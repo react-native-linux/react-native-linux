@@ -170,21 +170,6 @@ TEST(FrameJournalTest, StartupAndCleanFeedbackCannotCloseDamageWaitingForASucces
     EXPECT_EQ(frame->paintNanoseconds, 2U);
 }
 
-TEST(FrameJournalTest, PendingLimitExpiresTheOldestSubmissionAndIgnoresItsLateFeedback) {
-    FrameJournal journal = buildJournal();
-    for (uint32_t id = 1; id <= FrameJournal::kMaxPendingFrames + 1; ++id) {
-        journal.recordDamage(id);
-        journal.recordSubmitted(id);
-    }
-    EXPECT_FALSE(journal.recordFeedback(1, 100));
-    for (uint32_t id = 2; id <= FrameJournal::kMaxPendingFrames + 1; ++id) {
-        const auto frame = journal.recordFeedback(id, 100);
-        ASSERT_TRUE(frame);
-        EXPECT_EQ(frame->dirtyToPresentNanoseconds, 100U - id);
-    }
-    EXPECT_EQ(journal.summarise().frames, FrameJournal::kMaxPendingFrames);
-}
-
 TEST(FrameJournalTest, ClosingAnIntervalStartsTheNextOneClean) {
     FrameJournal journal = buildJournal();
 
@@ -428,8 +413,6 @@ TEST(FrameJournalTest, AZeroSampleCapacityIsClampedToOneRatherThanPoppingAnEmpty
     EXPECT_EQ(summary.medianNanoseconds, 2U * kMillisecond);
 }
 
-// The input tag (#345): the number of events the window had received but no presented frame had answered when the
-// interval's dirty edge fired. This is what makes an injected input event traceable to the frame that answered it.
 TEST(FrameJournalTest, AnIntervalOpenedByInputCarriesTheInputCount) {
     FrameJournal journal = buildJournal();
 
@@ -478,23 +461,55 @@ TEST(FrameJournalTest, AnEventTimeAfterThePresentClampsTheLatencyToZeroRatherTha
     EXPECT_EQ(closed.inputToPresentNanoseconds.value(), 0U);
 }
 
-// An event that arrives while a frame is being painted is answered by the frame after it, not the one in flight.
-TEST(FrameJournalTest, InputArrivingAfterTheDirtyEdgeIsChargedToTheNextFrame) {
+TEST(FrameJournalTest, NewDamageOnRetryChargesPendingInputToTheOpenIntervalOnce) {
+    FrameJournal journal = buildJournal();
+
+    journal.recordDamage(1);
+    journal.recordInput(2, 3);
+    journal.recordDamage(4);
+    const auto frame = submitAndResolve(journal, 9);
+
+    ASSERT_TRUE(frame);
+    EXPECT_EQ(frame->dirtyToPresentNanoseconds, 8U);
+    EXPECT_EQ(frame->inputEvents, 2U);
+    EXPECT_EQ(frame->inputToPresentNanoseconds, 6U);
+    const auto next = closeOneInterval(journal, 10, 12);
+    EXPECT_EQ(next.inputEvents, 0U);
+    EXPECT_FALSE(next.inputToPresentNanoseconds);
+}
+
+TEST(FrameJournalTest, RetriesSumInputCountsAndKeepTheEarliestTimeAcrossInvalidations) {
+    FrameJournal journal = buildJournal();
+
+    journal.recordInput(1, 2);
+    journal.recordDamage(3);
+    journal.recordInput(2, 1);
+    journal.recordDamage(4);
+    journal.recordInput(3, 5);
+    journal.recordDamage(6);
+    const auto frame = submitAndResolve(journal, 9);
+
+    ASSERT_TRUE(frame);
+    EXPECT_EQ(frame->inputEvents, 6U);
+    EXPECT_EQ(frame->inputToPresentNanoseconds, 8U);
+}
+
+TEST(FrameJournalTest, RetryWithoutNewDamageLeavesPendingInputForTheNextFrame) {
     FrameJournal journal = buildJournal();
 
     journal.recordInput(1);
-    journal.recordDamage(1 * kMillisecond);
-    journal.recordInput(1);
-    const std::optional<FrameJournal::ClosedFrame> firstClosed = submitAndResolve(journal, 9 * kMillisecond);
+    journal.recordDamage(1);
+    journal.recordInput(2, 3);
+    journal.recordPaintStart(4);
+    journal.recordPaintEnd(5);
+    const auto frame = submitAndResolve(journal, 9);
 
-    ASSERT_TRUE(firstClosed.has_value());
-    EXPECT_EQ(firstClosed->inputEvents, 1U);
-
-    journal.recordDamage(20 * kMillisecond);
-    const std::optional<FrameJournal::ClosedFrame> secondClosed = submitAndResolve(journal, 25 * kMillisecond);
-
-    ASSERT_TRUE(secondClosed.has_value());
-    EXPECT_EQ(secondClosed->inputEvents, 1U);
+    ASSERT_TRUE(frame);
+    EXPECT_EQ(frame->inputEvents, 1U);
+    EXPECT_FALSE(frame->inputToPresentNanoseconds);
+    const auto next = closeOneInterval(journal, 10, 12);
+    EXPECT_EQ(next.inputEvents, 2U);
+    EXPECT_EQ(next.inputToPresentNanoseconds, 9U);
 }
 
 // Input nobody answered is still owed an answer: an idle-boundary present must not drop the charge.
