@@ -88,7 +88,6 @@ describe("createLinuxResolveRequest for Worklets", () => {
 
   it.each([
     [generated, "0.15.0", "linux"],
-    [scheduler, "0.14.0", "linux"],
     [".worklets/helper.js", "0.13.1", "linux"],
     [generated, "0.13.1", "android"],
     [generated, "0.13.1", "ios"],
@@ -101,6 +100,7 @@ describe("createLinuxResolveRequest for Worklets", () => {
 });
 
 it.each([
+  [scheduler, "0.14.0"],
   [worker, "0.13.1"],
   [relay, "0.1.0"],
 ])("warns once and keeps unrecognised %s on %s", (name, version) => {
@@ -168,19 +168,24 @@ it.each([worker, scheduler])("defers %s without losing cancellation or ordering"
   expect(results).toStrictEqual([...before, "resume", "first 20", "second 20"]);
 });
 
-it.each(["resume", "cancel", "replace", "stop"])("Kit relay releases the request once after %s", (action) => {
+it.each(["resume", "cancel", "replace", "stop", "no event loop"])("Kit releases running once on %s", (action) => {
   const adapted = resolveWorkletsModule(installedRelay)?.source ?? "";
   const source = `${adapted.slice(adapted.indexOf("function fire("), adapted.indexOf("function start("))}
   const value = { callback: time => results.push("frame " + time), id: 1 };
   const running = { setDirty: active => results.push("running " + active) };
   let stopped = false;
   requestAnimationFrame(time => {
+    if (action === "no event loop") delete globalThis.requestAnimationFrame;
     fire({ isHost: true, value }, running, { getDirty: () => stopped }, 1, time);
     if (action === "replace") value.id++;
     if (action === "cancel") value.callback = undefined;
     if (action === "stop") stopped = true;
   });`;
   const results = driveFrames(source, action);
+  if (action === "no event loop") {
+    expect(results).toStrictEqual(["frame 10", "running false", "resume"]);
+    return;
+  }
   expect(results).toStrictEqual(
     action === "resume" ? ["resume", "frame 20", "running false"] : ["resume", "running false"],
   );

@@ -411,6 +411,21 @@ TEST_F(WebGPUReadbackTest, AFrameStartsOnceTheGpuHasFinishedTheFrameBeforeTheLas
     EXPECT_FALSE(canvas_.full());
 }
 
+TEST_F(WebGPUReadbackTest, OnePendingFrameAndOneCopyInProgressOrOwedFillTheCanvas) {
+    mount();
+    presentShared(1);
+    EXPECT_FALSE(canvas_.full());
+    present(2);
+    EXPECT_TRUE(canvas_.full());
+    present(3);
+    complete();
+    ASSERT_EQ(scheduled_, 1);
+    EXPECT_TRUE(canvas_.full());
+    frames_.at(1).ready = true;
+    pollShared();
+    EXPECT_FALSE(canvas_.full());
+}
+
 TEST_F(WebGPUReadbackTest, AFrameOwedWhileAllImagesAreBorrowedDefersTheNextDrawUntilOneIsReleased) {
     mount();
     for (int value = 1; value <= 3; ++value) {

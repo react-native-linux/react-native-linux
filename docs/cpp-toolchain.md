@@ -8591,8 +8591,11 @@ a reload while its GPU work is pending. In [Bundle Mode](https://docs.swmansion.
 For a canvas presenting once per `requestAnimationFrame` tick, Linux limits unfinished frames to two (#1081).
 The presenting runtime defers frame callbacks when two frames are unfinished or a queued copy cannot start.
 Once the copy can start and only one frame remains, a worker can present again even if the JavaScript thread
-has yet to run the queued retry. Callbacks stay ordered and cancellable. Input and timers keep running.
-On the UI runtime, deferring Worklets’ `requestAnimationFrame` callbacks also slows Reanimated animations
+has yet to run the queued retry. When a new frame replaces one that waits for its copy, the replaced draw
+is no longer counted, so three draws can be unfinished until it completes.
+
+Callbacks stay ordered and cancellable. Input and timers on the main and worker runtimes keep running.
+UI timers use `requestAnimationFrame` and wait with it. Deferring UI frame callbacks also slows Reanimated animations
 such as `withTiming`, `withSpring` and `useFrameCallback`. Presenting on a worker avoids slowing the UI runtime.
 This limit does not cover synchronous bursts, submissions outside frame callbacks or independent GPU work.
 The pacing probe counts submissions awaiting `onSubmittedWorkDone` callbacks. Its peak can exceed two
@@ -8602,7 +8605,8 @@ The JavaScript frame queue checks the count natively. On Worklets, Linux Metro a
 checks the presenting runtime before a worker delivers a frame. Metro identifies the worker adapters by
 source hash alone. The reference files are `react-native-worklets` 0.13.1
 `src/runLoop/workletRuntime/requestAnimationFramePolyfill.ts` and `@typegpu/kit` 0.1.0 `dist/native/relay.js`.
-Metro warns once per file with a different hash and leaves it unchanged.
+Metro warns once per file with a different hash and leaves it unchanged. It also warns and leaves the Worklets
+0.14 UI scheduler unchanged. Without `requestAnimationFrame` on a worker, Kit delivers callbacks without deferral.
 
 Readback can stall JavaScript for the duration of GPU work. The thread waiting for the buffer map can hold
 [Dawn's `mFencesInFlight` lock during `vkWaitForFences`](https://github.com/google/dawn/blob/1716e88cc9e58398fab5d4473f7f2e858667b677/src/dawn/native/vulkan/QueueVk.cpp#L451-L471).

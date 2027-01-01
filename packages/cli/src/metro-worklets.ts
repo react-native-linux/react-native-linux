@@ -16,7 +16,8 @@ const relayPath = /[/\\]@typegpu[/\\]kit[/\\]dist[/\\]native[/\\]relay\.js$/u;
 const relayHash = "f2000018bb3101232f2e4d1fb5ca70c3b1dfde01a3b7e1538d88db7ab43aae9d";
 const pending = "globalThis.__rnlWebGPUFramePending?.()";
 
-const defer = `if (${pending} && !stopped.getDirty() && waiting.value.id === request && waiting.value.callback) {
+const defer = `if (typeof globalThis.requestAnimationFrame === "function" && ${pending} &&
+      !stopped.getDirty() && waiting.value.id === request && waiting.value.callback) {
     requestAnimationFrame(time => fire(waiting, running, stopped, request, time));
     return;
   }`;
@@ -93,7 +94,7 @@ const resolveWorkletsModule = (filePath: string): VirtualResolution | null => {
   const manifest = generated ? "../package.json" : "../../../package.json";
   const { version }: { readonly version: string } = createRequire(filePath)(manifest);
   if (!version.startsWith("0.13.") && !(generated && version.startsWith("0.14."))) {
-    return null;
+    return generated ? null : unrecognisedScheduler(filePath);
   }
   const source = readFileSync(filePath, "utf8");
   return { source: generated ? source : demandDrivenScheduler(source), type: "virtualModule", virtualPath: filePath };
