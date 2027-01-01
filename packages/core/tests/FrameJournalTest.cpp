@@ -1,5 +1,8 @@
 #include "FrameJournal.h"
 
+#include "FrameClock.h"
+
+#include <chrono>
 #include <cstdint>
 #include <ctime>
 #include <gtest/gtest.h>
@@ -17,7 +20,7 @@ FrameJournal buildJournal() { return FrameJournal(kPaintHangThreshold, kTotalHan
 
 std::optional<FrameJournal::ClosedFrame> submitAndResolve(FrameJournal& journal,
                                                           std::optional<uint64_t> presentedNanoseconds) {
-    journal.recordSubmitted(1);
+    journal.recordDrawOutcome(true, 1);
     return journal.recordFeedback(1, presentedNanoseconds);
 }
 
@@ -87,13 +90,13 @@ void submitOverlappingFrames(FrameJournal& journal) {
     journal.recordDamage(2);
     journal.recordPaintStart(3);
     journal.recordPaintEnd(5);
-    journal.recordSubmitted(44);
+    journal.recordDrawOutcome(true, 44);
 
     journal.recordInput(3, 6);
     journal.recordDamage(8);
     journal.recordPaintStart(9);
     journal.recordPaintEnd(12);
-    journal.recordSubmitted(17);
+    journal.recordDrawOutcome(true, 17);
 }
 
 TEST(FrameJournalTest, AnEarlyPaintKeepsItsOwnDirtyEdgePaintSpanAndInput) {
@@ -150,17 +153,19 @@ TEST(FrameJournalTest, DiscardDropsOnlyTheMatchingIntervalAndItsInput) {
 
 TEST(FrameJournalTest, StartupAndCleanFeedbackCannotCloseDamageWaitingForASuccessfulAcquire) {
     FrameJournal journal = buildJournal();
-    journal.recordSubmitted(2);
+    journal.recordDrawOutcome(true, 2);
     journal.recordInput(1, 1);
     journal.recordDamage(2);
+    journal.recordDrawOutcome(false, std::nullopt);
+    journal.recordDrawOutcome(true, std::nullopt);
     EXPECT_FALSE(journal.recordFeedback(99, 3));
     EXPECT_FALSE(journal.recordFeedback(2, 4));
     journal.recordDamage(5);
     EXPECT_EQ(journal.pendingInvalidations(), 2U);
     journal.recordPaintStart(6);
     journal.recordPaintEnd(8);
-    journal.recordSubmitted(3);
-    journal.recordSubmitted(4);
+    journal.recordDrawOutcome(true, 3);
+    journal.recordDrawOutcome(true, 4);
     EXPECT_FALSE(journal.recordFeedback(4, 9));
     EXPECT_FALSE(journal.recordFeedback(98, std::nullopt));
     const auto frame = journal.recordFeedback(3, 11);
@@ -168,6 +173,29 @@ TEST(FrameJournalTest, StartupAndCleanFeedbackCannotCloseDamageWaitingForASucces
     EXPECT_EQ(frame->dirtyToPresentNanoseconds, 9U);
     EXPECT_EQ(frame->inputToPresentNanoseconds, 10U);
     EXPECT_EQ(frame->paintNanoseconds, 2U);
+}
+
+TEST(FrameJournalTest, AFailedPresentRetriesWithoutNewDamageAndOnlyTheRetryClosesTheInterval) {
+    react_native_linux::FrameClock clock;
+    FrameJournal journal = buildJournal();
+    const std::chrono::steady_clock::time_point start{};
+
+    journal.recordInput(1, 0);
+    journal.recordDamage(kMillisecond);
+    clock.recordDrawOutcome(false);
+    journal.recordDrawOutcome(false, 7);
+
+    ASSERT_TRUE(clock.onFallbackTimeout(start + std::chrono::milliseconds(16), false).shouldDraw);
+    clock.recordDrawOutcome(true);
+    journal.recordDrawOutcome(true, 8);
+
+    EXPECT_FALSE(journal.recordFeedback(7, 24 * kMillisecond));
+    const auto frame = journal.recordFeedback(8, 24 * kMillisecond);
+    ASSERT_TRUE(frame);
+    EXPECT_EQ(frame->dirtyToPresentNanoseconds, 23 * kMillisecond);
+    EXPECT_EQ(frame->inputToPresentNanoseconds, 24 * kMillisecond);
+    EXPECT_EQ(journal.summarise().frames, 1U);
+    EXPECT_FALSE(clock.onFallbackTimeout(start + std::chrono::milliseconds(32), false).shouldDraw);
 }
 
 TEST(FrameJournalTest, ClosingAnIntervalStartsTheNextOneClean) {
@@ -568,9 +596,9 @@ TEST(FrameJournalTest, APresentedThenDiscardedPairKeepsThePresentationsRecord) {
     FrameJournal journal = buildJournal();
 
     journal.recordDamage(0);
-    journal.recordSubmitted(1);
+    journal.recordDrawOutcome(true, 1);
     journal.recordDamage(10 * kMillisecond);
-    journal.recordSubmitted(2);
+    journal.recordDrawOutcome(true, 2);
     const auto closed = journal.recordFeedback(1, kTotalHangThreshold);
     EXPECT_FALSE(journal.recordFeedback(2, std::nullopt));
     journal.recordDamage(100 * kMillisecond);

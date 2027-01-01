@@ -263,10 +263,8 @@ public:
         std::optional<FrameTiming::Frame> frame; // Empty for a discarded update.
     };
 
-    /** The frame log's feedback request since the last drain, absent for bufferless commits and failed presents. */
+    /** The frame log's feedback request since the last drain, absent for bufferless commits. */
     std::optional<uint32_t> requestedFeedbackId() const noexcept { return requestedFeedbackId_; }
-
-    void clearRequestedFeedbackId() noexcept { requestedFeedbackId_.reset(); }
 
     /** The feedback events recorded since the last call, in the order the compositor reported them. */
     std::vector<PresentationEvent> takePresentationEvents();

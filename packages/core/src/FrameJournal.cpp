@@ -68,11 +68,11 @@ void FrameJournal::recordPaintEnd(uint64_t nowNanoseconds) {
     }
 }
 
-void FrameJournal::recordSubmitted(uint32_t feedbackId) {
-    if (!openInterval_) {
+void FrameJournal::recordDrawOutcome(bool presented, std::optional<uint32_t> feedbackId) {
+    if (!presented || !feedbackId || !openInterval_) {
         return;
     }
-    openInterval_->feedbackId = feedbackId;
+    openInterval_->feedbackId = *feedbackId;
     submitted_.push_back(*openInterval_);
     openInterval_.reset();
 }

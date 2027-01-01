@@ -215,9 +215,7 @@ void WindowSession::tickAnimations(std::chrono::steady_clock::time_point now, bo
 
 void WindowSession::recordDrawOutcome(bool presented, std::optional<uint32_t> feedbackId) {
     frameClock_.recordDrawOutcome(presented);
-    if (feedbackId) {
-        frameJournal_.recordSubmitted(*feedbackId);
-    }
+    frameJournal_.recordDrawOutcome(presented, feedbackId);
 
     if (presented) {
         fabricHost_->emitShownOverlays();

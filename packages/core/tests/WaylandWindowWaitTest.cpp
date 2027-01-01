@@ -239,8 +239,6 @@ TEST_F(EmptyCommitWaitTest, OutOfOrderPresentationEventsKeepTheirRequestIds) {
     const auto second = window_->requestedFeedbackId();
     ASSERT_TRUE(second);
     ASSERT_NE(first, second);
-    window_->clearRequestedFeedbackId();
-    EXPECT_FALSE(window_->requestedFeedbackId());
     commitSurface();
 
     const auto events = window_->takePresentationEvents();
@@ -250,10 +248,6 @@ TEST_F(EmptyCommitWaitTest, OutOfOrderPresentationEventsKeepTheirRequestIds) {
     EXPECT_EQ(events[1].feedbackId, *first);
     ASSERT_TRUE(events[1].frame);
     EXPECT_EQ(events[1].frame->presentedNanoseconds, 1'000'000'000U);
-    EXPECT_FALSE(window_->requestedFeedbackId());
-
-    commitWithoutBuffer();
-    ASSERT_TRUE(window_->isAwaitingEmptyCommit());
     EXPECT_FALSE(window_->requestedFeedbackId());
 }
 

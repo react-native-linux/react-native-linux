@@ -642,7 +642,8 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   so an app holding a 60 s interval still goes idle. Input needs no signal: it arrives on the Wayland socket, which
   ends the wait. A resize, a chrome change, a
   pending capture and a discarded content update draw regardless, and so does every tick after a draw that presented
-  nothing (`FrameClock::recordDrawOutcome`): that draw already took the damage and armed no callback. `IdleWakeTest`
+  nothing (`FrameClock::recordDrawOutcome`). A failed acquire or present already took the damage, so the clock
+  retries even when the window has no new work and the compositor sends no callback. `IdleWakeTest`
   proves each producer wakes an idle clock from another thread and that a pending timer or an unchanged editor state
   does not, and the `idle-wake` and `text-input-typing` scenarios prove the window presents nothing while idle. The
   frame presented after a skip starts a new `FrameTiming` run, also when the first update after the skip is
@@ -8898,8 +8899,9 @@ invalidation a frame is answering to the moment that frame was presented, not fr
 `recordDamage` sets `dirtyAt`. Further invalidations before submission increment the count without moving `dirtyAt`.
 `recordPaintStart`/`recordPaintEnd` bracket the paint span of whichever frame closes the interval, and
 are no-ops with no interval open, because a frame that changes nothing must not invent a dirty edge.
-`recordSubmitted` saves the dirty interval under the feedback ID, freeing the next dirty edge to start its own.
-A failed acquire or present leaves the interval open for a retry.
+`recordDrawOutcome` saves the dirty interval under the feedback ID only when the draw committed a buffer.
+`vkQueuePresentKHR` commits on `VK_SUCCESS` or `VK_SUBOPTIMAL_KHR`. A failed present leaves the interval open
+for the retry even though the renderer already requested feedback.
 `recordFeedback` closes only the matching interval and ignores unknown IDs.
 A discard drops that interval and its input without recording a sample.
 

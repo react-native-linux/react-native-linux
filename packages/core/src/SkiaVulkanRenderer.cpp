@@ -308,7 +308,7 @@ bool SkiaVulkanRenderer::drawFrame(WaylandWindow& window, const SceneDamage& fra
         consecutiveAcquireStarvations_ = 0;
     }
 
-    if (acquireRecovery != VulkanRecovery::Proceed && acquireRecovery != VulkanRecovery::PresentThenRecreateSwapchain) {
+    if (!vulkanSwapchainOperationSucceeded(acquireRecovery)) {
         destroySemaphore(acquireSemaphore);
         applyRecovery(acquireRecovery, acquireResult, "vkAcquireNextImageKHR");
 
@@ -347,7 +347,6 @@ bool SkiaVulkanRenderer::drawFrame(WaylandWindow& window, const SceneDamage& fra
     // below hands it to the compositor, which makes this the only correct point to read it back.
     if (!pendingCapturePath_.empty()) {
         copyImageToPng(backbuffer.imageIndex, pendingCapturePath_);
-        pendingCapturePath_.clear();
     }
 
     // vkQueuePresentKHR is what commits the wl_surface, and wl_surface.frame applies to the next commit on the
@@ -370,10 +369,6 @@ bool SkiaVulkanRenderer::drawFrame(WaylandWindow& window, const SceneDamage& fra
     };
 
     const VkResult presentResult = vkQueuePresentKHR(queue_, &presentInfo);
-    if (presentResult != VK_SUCCESS && presentResult != VK_SUBOPTIMAL_KHR) {
-        window.clearRequestedFeedbackId();
-    }
-
     const VulkanRecovery presentRecovery = vulkanRecoveryFor(presentResult);
 
     // A suboptimal acquire drew and presented anyway, so the rebuild it still owes is issued here — unless the
@@ -383,6 +378,12 @@ bool SkiaVulkanRenderer::drawFrame(WaylandWindow& window, const SceneDamage& fra
     } else {
         applyRecovery(presentRecovery, presentResult, "vkQueuePresentKHR");
     }
+
+    if (!vulkanSwapchainOperationSucceeded(presentRecovery)) {
+        return false;
+    }
+
+    pendingCapturePath_.clear();
 
     return true;
 }

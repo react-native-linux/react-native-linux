@@ -19,7 +19,7 @@ namespace react_native_linux {
  * frame closes the interval, and are no-ops when no interval is open, because a callback-driven draw of an unchanged
  * picture still paints without ever having been dirty.
  *
- * `recordSubmitted` saves the dirty interval under its feedback ID so the next paint can start immediately.
+ * `recordDrawOutcome` saves the dirty interval under its feedback ID only when the draw committed a buffer.
  * `recordFeedback` closes only the matching interval. A discard (no timestamp) abandons it without a sample.
  *
  * `recordInput` is what makes an injected input event traceable to the presented frame that answered it — GPUI's
@@ -73,7 +73,7 @@ public:
     void recordInput(uint64_t eventCount, std::optional<uint64_t> earliestEventNanoseconds = std::nullopt);
     void recordPaintStart(uint64_t nowNanoseconds);
     void recordPaintEnd(uint64_t nowNanoseconds);
-    void recordSubmitted(uint32_t feedbackId);
+    void recordDrawOutcome(bool presented, std::optional<uint32_t> feedbackId);
     std::optional<ClosedFrame> recordFeedback(uint32_t feedbackId, std::optional<uint64_t> presentationTime);
 
     Summary summarise() const;

@@ -10,6 +10,7 @@ namespace {
 using react_native_linux::describeVulkanResult;
 using react_native_linux::VulkanRecovery;
 using react_native_linux::vulkanRecoveryFor;
+using react_native_linux::vulkanSwapchainOperationSucceeded;
 
 struct PolicyRow {
     int32_t result;
@@ -36,6 +37,14 @@ constexpr std::array<PolicyRow, 10> kPolicyTable{{
 TEST(VulkanResultPolicyTest, EveryTabledResultMapsToItsRecovery) {
     for (const PolicyRow& row : kPolicyTable) {
         EXPECT_EQ(vulkanRecoveryFor(row.result), row.recovery) << row.name;
+    }
+}
+
+TEST(VulkanResultPolicyTest, OnlySuccessAndSuboptimalAcquireOrPresentAnImage) {
+    for (const PolicyRow& row : kPolicyTable) {
+        const bool succeeded =
+            row.result == react_native_linux::kVulkanSuccess || row.result == react_native_linux::kVulkanSuboptimal;
+        EXPECT_EQ(vulkanSwapchainOperationSucceeded(vulkanRecoveryFor(row.result)), succeeded) << row.name;
     }
 }
 
