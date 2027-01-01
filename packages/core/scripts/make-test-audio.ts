@@ -1,69 +1,70 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
 
-const WAVE_HEADER_SIZE = 44;
-const PCM_FORMAT_SIZE = 16;
-const SAMPLE_SIZE = 2;
-const SAMPLE_BITS = 16;
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { tmpdir } from "node:os";
+
 const CD_RATE = 44_100;
 const STUDIO_RATE = 48_000;
 const HIGH_RATE = 192_000;
+const FULL_TURN = Math.PI + Math.PI;
+const HALF = 2;
+const QUARTER_TURN = Math.PI / HALF;
+const NO_PHASE = 0;
+const SILENCE = 0;
+/** Front left and right, centre, low frequencies, back left and right. */
+const SURROUND_FREQUENCIES = "500 1000 1500 60 2000 2500".split(" ").map(Number);
 
-const wave = (rate: number, channels: readonly (readonly number[])[]): Buffer => {
-  const frames = channels[0]?.length ?? 0;
-  const frameSize = channels.length * SAMPLE_SIZE;
-  const bytes = Buffer.alloc(WAVE_HEADER_SIZE + frames * frameSize);
-
-  bytes.write("RIFF", 0);
-  bytes.writeUInt32LE(bytes.length - 8, 4);
-  bytes.write("WAVEfmt ", 8);
-  bytes.writeUInt32LE(PCM_FORMAT_SIZE, 16);
-  bytes.writeUInt16LE(1, 20);
-  bytes.writeUInt16LE(channels.length, 22);
-  bytes.writeUInt32LE(rate, 24);
-  bytes.writeUInt32LE(rate * frameSize, 28);
-  bytes.writeUInt16LE(frameSize, 32);
-  bytes.writeUInt16LE(SAMPLE_BITS, 34);
-  bytes.write("data", 36);
-  bytes.writeUInt32LE(frames * frameSize, 40);
-
-  for (const [channel, samples] of channels.entries()) {
-    for (const [frame, sample] of samples.entries()) {
-      bytes.writeInt16LE(sample, WAVE_HEADER_SIZE + frame * frameSize + channel * SAMPLE_SIZE);
-    }
-  }
-
-  return bytes;
-};
+const NOISE_SEED = 1n;
+const NOISE_FACTOR = 1_103_515_245n;
+const NOISE_STEP = 12_345n;
+const NOISE_MODULUS = 2_147_483_648n;
+const NOISE_LOW_PART = 32_768n;
 
 /** AudioApiDecoderTest.cpp makes the same noise. It repeats nowhere, so it matches itself at one position only. */
-const noise = (count: number, span: number): number[] => {
-  let state = 1;
+const noise = ({ count, span }: { count: number; span: number }): number[] => {
+  let state = NOISE_SEED;
 
   return Array.from({ length: count }, () => {
-    state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7f_ff_ff_ff;
+    state = (state * NOISE_FACTOR + NOISE_STEP) % NOISE_MODULUS;
 
-    return ((state >> 15) % span) - Math.floor(span / 2);
+    return (Number(state / NOISE_LOW_PART) % span) - Math.floor(span / HALF);
   });
 };
 
-const tone = (count: number, rate: number, frequency: number, phase: number, peak: number): number[] =>
+interface Tone {
+  count: number;
+  frequency: number;
+  peak: number;
+  phase?: number;
+  rate: number;
+}
+
+const tone = ({ count, frequency, peak, phase = NO_PHASE, rate }: Tone): number[] =>
   Array.from({ length: count }, (_sample, index) =>
-    Math.round(peak * Math.sin((2 * Math.PI * frequency * index) / rate + phase)),
+    Math.round(peak * Math.sin((FULL_TURN * frequency * index) / rate + phase)),
   );
 
+const interleaved = (channels: readonly (readonly number[])[]): Buffer => {
+  const [first = []] = channels;
+  const samples = first.flatMap((_sample, frame) => channels.map((channel) => channel[frame] ?? SILENCE));
+
+  return Buffer.from(Int16Array.from(samples).buffer);
+};
+
 const sounds = {
-  loop: wave(CD_RATE, [tone(4410, CD_RATE, 440, Math.PI / 2, 16_384)]),
-  noise: wave(CD_RATE, [noise(8820, 16_384)]),
-  "noise-192k": wave(HIGH_RATE, [noise(38_400, 16)]),
-  "noise-8821": wave(CD_RATE, [noise(8821, 16)]),
-  surround: wave(
-    STUDIO_RATE,
-    [500, 1000, 1500, 60, 2000, 2500].map((frequency) => tone(9600, STUDIO_RATE, frequency, 0, 8000)),
-  ),
-  tiny: wave(CD_RATE, [noise(900, 256)]),
+  loop: {
+    channels: [tone({ count: 4410, frequency: 440, peak: 16_384, phase: QUARTER_TURN, rate: CD_RATE })],
+    rate: CD_RATE,
+  },
+  noise: { channels: [noise({ count: 8820, span: 16_384 })], rate: CD_RATE },
+  "noise-192k": { channels: [noise({ count: 38_400, span: 16 })], rate: HIGH_RATE },
+  "noise-8821": { channels: [noise({ count: 8821, span: 16 })], rate: CD_RATE },
+  surround: {
+    channels: SURROUND_FREQUENCIES.map((frequency) => tone({ count: 9600, frequency, peak: 8000, rate: STUDIO_RATE })),
+    rate: STUDIO_RATE,
+  },
+  tiny: { channels: [noise({ count: 900, span: 256 })], rate: CD_RATE },
 };
 
 const workDirectory = mkdtempSync(path.join(tmpdir(), "rnl-test-audio-"));
@@ -86,8 +87,12 @@ const ffmpeg = (name: keyof typeof sounds, output: string, ...options: string[])
 
 /** Needs macOS for `afconvert`, LAME 3.100 and FFmpeg 8. `afconvert` also stores the time of the run. */
 try {
-  for (const [name, bytes] of Object.entries(sounds)) {
-    writeFileSync(path.join(workDirectory, `${name}.wav`), bytes);
+  for (const [name, { channels, rate }] of Object.entries(sounds)) {
+    const raw = ["-f", "s16le", "-ar", `${rate}`, "-ac", `${channels.length}`, "-i", "-"];
+
+    execFileSync("ffmpeg", ["-v", "error", ...raw, path.join(workDirectory, `${name}.wav`)], {
+      input: interleaved(channels),
+    });
   }
 
   apple("noise", "noise.m4a", "-d", "aac", "-b", "96000");

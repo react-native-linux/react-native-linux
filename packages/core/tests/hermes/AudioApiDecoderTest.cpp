@@ -332,7 +332,7 @@ public:
     }
 
     audioapi::decoding::DecoderResult seekToTime(double /*seconds*/) override {
-        if (std::exchange(hasSeeked_, true)) {
+        if (std::exchange(hasStarted_, true)) {
             return audioapi::Err("gone");
         }
         return audioapi::Ok(audioapi::None);
@@ -343,7 +343,7 @@ public:
     [[nodiscard]] bool isOpen() const override { return true; }
 
 private:
-    bool hasSeeked_{false};
+    bool hasStarted_{false};
 };
 
 /** An open decoder without sound is at its end, which a file source ends with. A closed one it would ask forever. */
