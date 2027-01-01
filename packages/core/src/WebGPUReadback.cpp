@@ -28,10 +28,7 @@ std::function<bool()> webGPUFramePending(facebook::jsi::Runtime& runtime) {
     return [canvases] {
         std::erase_if(*canvases, [](const auto& weak) {
             auto canvas = weak.lock();
-            if (!canvas)
-                return true;
-            canvas->poll();
-            return !canvas->full();
+            return !canvas || !canvas->full();
         });
         return !canvases->empty();
     };

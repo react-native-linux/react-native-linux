@@ -20,6 +20,20 @@ const defer = `if (${pending} && !stopped.getDirty() && waiting.value.id === req
   }`;
 const retry = `if (${pending}) { setTimeout(flushAnimationFrame, timeoutInterval); return; }`;
 
+const paceFrameScheduler = (stock: string, relay: boolean): string =>
+  relay
+    ? stock.replace("const { callback, id } = waiting.value;", `${defer}\n  $&`)
+    : stock.replace("function flushAnimationFrame() {", `$&\n    ${retry}`);
+
+const warnedSchedulers = new Set<string>();
+const unrecognisedScheduler = (filePath: string, version: string): null => {
+  if (!warnedSchedulers.has(filePath)) {
+    warnedSchedulers.add(filePath);
+    process.stderr.write(`WebGPU frame pacing disabled for unrecognised scheduler ${filePath} (${version}).\n`);
+  }
+  return null;
+};
+
 const resolveFrameScheduler = (filePath: string): VirtualResolution | null => {
   const relay = relayPath.test(filePath);
   if (!relay && !workerPath.test(filePath)) {
@@ -33,12 +47,9 @@ const resolveFrameScheduler = (filePath: string): VirtualResolution | null => {
     : "cf45c918567fe895032085c0268c1780f82f9636e4e5dd0253aedce49f7d73b9";
   const stock = readFileSync(filePath, "utf8");
   if (version !== (relay ? "0.1.0" : "0.13.1") || hash("sha256", stock) !== expected) {
-    return null;
+    return unrecognisedScheduler(filePath, version);
   }
-  const source = relay
-    ? stock.replace("const { callback, id } = waiting.value;", `${defer}\n  $&`)
-    : stock.replace("function flushAnimationFrame() {", `$&\n    ${retry}`);
-  return { source, type: "virtualModule", virtualPath: filePath };
+  return { source: paceFrameScheduler(stock, relay), type: "virtualModule", virtualPath: filePath };
 };
 
 // Backport https://github.com/software-mansion/react-native-reanimated/pull/11237 for Worklets 0.13.
@@ -112,4 +123,4 @@ const withLinuxWorklets =
       : result;
   };
 
-export { type SourceFileResolution, resolveWorkletsModule, withLinuxWorklets };
+export { type SourceFileResolution, paceFrameScheduler, resolveWorkletsModule, withLinuxWorklets };

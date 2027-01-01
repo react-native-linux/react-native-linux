@@ -272,9 +272,10 @@ TEST_F(WebGPUReadbackTest, FailedAcquirePrefersNewerOwedFrameAndDiscardsPendingC
     frames_.at(1).failAcquire = true;
     EXPECT_TRUE(canvas_.full());
     pollShared();
-    EXPECT_FALSE(canvas_.full());
+    EXPECT_TRUE(canvas_.full());
     ASSERT_EQ(scheduled_, 1);
     retry();
+    EXPECT_FALSE(canvas_.full());
     frames_.at(2).ready = true;
     frames_.at(3).ready = true;
     pollShared();
@@ -411,12 +412,29 @@ TEST_F(WebGPUReadbackTest, AFrameStartsOnceTheGpuHasFinishedTheFrameBeforeTheLas
     EXPECT_FALSE(canvas_.full());
 }
 
+TEST_F(WebGPUReadbackTest, AFrameOwedWhileAllImagesAreBorrowedDefersTheNextDrawUntilCopied) {
+    mount();
+    for (int value = 1; value <= 3; ++value) {
+        presentShared(value);
+        frames_.at(value).ready = true;
+        pollShared();
+    }
+    ASSERT_EQ(freeSlot(), nullptr);
+    EXPECT_FALSE(canvas_.full());
+    presentShared(4);
+    EXPECT_TRUE(canvas_.full());
+    frames_.at(1).acquired = true;
+    frames_.at(1).released = true;
+    pollShared();
+    EXPECT_TRUE(canvas_.full());
+    retry();
+    EXPECT_FALSE(canvas_.full());
+    EXPECT_EQ(submitted_, (std::vector<int>{1, 2, 3, 4}));
+}
+
 TEST_F(WebGPUReadbackTest, ContendedCanvasDefersWithoutWaitingForTheProducer) {
     auto lock = holdCanvas();
-    std::jthread([&] {
-        canvas_.poll();
-        EXPECT_TRUE(canvas_.full());
-    }).join();
+    std::jthread([&] { EXPECT_TRUE(canvas_.full()); }).join();
     lock.unlock();
     EXPECT_FALSE(canvas_.full());
 }
@@ -483,9 +501,10 @@ TEST_F(WebGPUReadbackTest, ReconfigureRetiresOwedButKeepsBusyUntilOldMapComplete
     EXPECT_TRUE(canvas_.full());
     EXPECT_EQ(submitted_, std::vector<int>{10});
     complete();
-    EXPECT_FALSE(canvas_.full());
+    EXPECT_TRUE(canvas_.full());
     EXPECT_TRUE(displayed_.empty());
     retry();
+    EXPECT_FALSE(canvas_.full());
     EXPECT_EQ(displayed_, std::vector<int>{30});
 }
 
@@ -495,8 +514,9 @@ TEST_F(WebGPUReadbackTest, FailedMapRetriesLatestAndDelayedRetryDoesNotOverwrite
     present(20);
     EXPECT_TRUE(canvas_.full());
     complete(false);
-    EXPECT_FALSE(canvas_.full());
+    EXPECT_TRUE(canvas_.full());
     present(30, true);
+    EXPECT_FALSE(canvas_.full());
     retry();
     EXPECT_EQ(displayed_, std::vector<int>{30});
     EXPECT_EQ(submitted_, (std::vector<int>{10, 30}));

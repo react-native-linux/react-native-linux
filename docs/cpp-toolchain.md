@@ -8583,15 +8583,15 @@ a reload while its GPU work is pending. In [Bundle Mode](https://docs.swmansion.
   [upstream documents](https://github.com/wcandillon/react-native-webgpu/blob/06599f992c76dcf3f7b07ee787fc5f3f6d81d7d2/packages/webgpu/src/install.ts).
 
 For a canvas presenting once per `requestAnimationFrame` tick, Linux limits unfinished frames to two (#1081).
-Each canvas counts frames waiting on shared image fences, being copied or waiting for a copy. At two, only the
-presenting runtime (JavaScript, UI or worker) defers its frame callbacks, including unrelated ones. They stay
-ordered and cancellable until the next tick with room. Input and timers keep running. This does not limit
-synchronous bursts, submissions outside frame callbacks or independent GPU work.
+Two unfinished copies or a single frame waiting for a copy defer all frame callbacks on the presenting runtime.
+On the UI runtime this affects Worklets’ `requestAnimationFrame` callbacks. Reanimated’s own animations continue.
+Callbacks stay ordered and cancellable until the next tick with room. Input and timers keep running. This does
+not limit synchronous bursts, submissions outside frame callbacks or independent GPU work.
 
 The JavaScript frame queue checks the count natively. On Worklets, Linux Metro adapts the UI scheduler and
 checks the presenting runtime before a worker delivers a frame. The worker adapters require exact source hashes
 for `react-native-worklets` 0.13.1 `src/runLoop/workletRuntime/requestAnimationFramePolyfill.ts` and
-`@typegpu/kit` 0.1.0 `dist/native/relay.js`. Metro leaves unrecognised versions or sources unchanged.
+`@typegpu/kit` 0.1.0 `dist/native/relay.js`. Metro warns once per unrecognised file and leaves it unchanged.
 
 Readback can stall JavaScript for the duration of GPU work. The thread waiting for the buffer map can hold
 [Dawn's `mFencesInFlight` lock during `vkWaitForFences`](https://github.com/google/dawn/blob/1716e88cc9e58398fab5d4473f7f2e858667b677/src/dawn/native/vulkan/QueueVk.cpp#L451-L471).
