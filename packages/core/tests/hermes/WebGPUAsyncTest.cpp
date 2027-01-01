@@ -5,9 +5,12 @@
 #ifdef RNL_ENABLE_WEBGPU_SHARING
 #include "../FrameWakeTestSupport.h"
 #include "../SceneTestSupport.h"
+#include "ReactHost.h"
 #include "ScenePainter.h"
+#include "SurfaceRegistry.h"
 #include "WebGPUReadback.h"
 #include "WebGPUSharedImage.h"
+#include "api/GPUCanvasContext.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
@@ -192,6 +195,13 @@ protected:
 
     void submit() { canvas->push(*canvas->shared_.freeSlot()); }
 
+    void simulatePendingMap() {
+        canvas->offer(scheduled, [](int, uint64_t) {});
+        canvas->submit();
+        canvas->offer(scheduled, [](int, uint64_t) {});
+        canvas->poll_ = [this] { canvas->finish(canvas->generation_, nullptr); };
+    }
+
     void watch() {
         canvas->retire([this] { ++scheduled; });
         canvas->attach([this](auto frame) {
@@ -284,6 +294,108 @@ protected:
     int displayed{};
     int scheduled{};
 };
+
+TEST_F(WebGPUAsyncTestDevice, FramePacingIsLocalToThePresentingRuntimeAndDropsRetiredCanvases) {
+    auto main = facebook::hermes::makeHermesRuntime();
+    auto worker = facebook::hermes::makeHermesRuntime();
+    auto pending = webGPUFramePending(*main);
+    auto surface = std::make_shared<rnwgpu::SurfaceInfo>(nullptr, 1, 1);
+    canvas = surface->readback;
+    auto context = std::make_shared<rnwgpu::GPUCanvasContext>(nullptr, surface, 1, 1);
+    worker->global().setProperty(*worker, "__RUNTIME_KIND", 3);
+    worker->global().setProperty(*worker, "context", rnwgpu::GPUCanvasContext::create(*worker, context));
+    const auto present = [&] {
+        worker->evaluateJavaScript(std::make_shared<jsi::StringBuffer>("context.present()"), "worker.js");
+    };
+    watch();
+    present();
+    constexpr auto name = "__rnlWebGPUFramePending";
+    EXPECT_FALSE(worker->global().hasProperty(*worker, name));
+    beginReadback();
+    offerShared(1);
+    present();
+    const auto workerPending = [&] {
+        return worker->global().getPropertyAsFunction(*worker, name).call(*worker).getBool();
+    };
+    EXPECT_TRUE(workerPending());
+    EXPECT_FALSE(pending());
+    publish(false);
+    EXPECT_EQ(scheduled, 1);
+    EXPECT_FALSE(workerPending());
+    present();
+    EXPECT_EQ(submitted, std::vector<int>{1});
+    submit();
+    present();
+    canvas->pace(*main);
+    EXPECT_TRUE(pending());
+    auto first = canvas;
+    canvas = std::make_shared<WebGPUReadback>();
+    surface->readback = canvas;
+    watch();
+    submit();
+    submit();
+    present();
+    first->attach({});
+    EXPECT_TRUE(workerPending());
+    EXPECT_FALSE(pending());
+    main.reset();
+    main = facebook::hermes::makeHermesRuntime();
+    EXPECT_FALSE(webGPUFramePending(*main)());
+    EXPECT_TRUE(workerPending());
+    clearWebGPUDevice();
+    EXPECT_FALSE(workerPending());
+}
+
+TEST_F(WebGPUAsyncTestDevice, PresentDefersTheNextAnimationFrameUntilTheCanvasDrains) {
+    ReactHost host;
+    attachWebGPUCanvas(1, 1, 1, {});
+    canvas = rnwgpu::SurfaceRegistry::getInstance().getSurfaceInfo(1)->readback;
+    watch();
+    submit();
+    submit();
+    constexpr auto script = R"JS(
+globalThis.nativeModuleProxy.WebGPUModule.install();
+RNWebGPU.MakeWebGPUCanvasContext(1, 1, 1).present();
+requestAnimationFrame(globalThis.__rnlMarkTestPassed);
+)JS";
+    host.loadScript(std::make_unique<facebook::react::JSBigStdString>(script), "present.js");
+    host.drainJavaScriptThread();
+    const auto tick = [&] {
+        host.dispatchAnimationFrames(std::chrono::steady_clock::now());
+        host.drainJavaScriptThread();
+    };
+    tick();
+    EXPECT_TRUE(host.hasPendingFrameRequests());
+    EXPECT_FALSE(host.hasMarkedTestPassed());
+    clearWebGPUDevice();
+    tick();
+    EXPECT_TRUE(host.hasMarkedTestPassed());
+    EXPECT_FALSE(host.hasPendingFrameRequests());
+    detachWebGPUCanvas(1);
+}
+
+TEST_F(WebGPUAsyncTestDevice, DeferredFrameDoesNotPollTheMapOrKeepTheCanvasAlive) {
+    auto runtime = facebook::hermes::makeHermesRuntime();
+    auto pending = webGPUFramePending(*runtime);
+    watch();
+    simulatePendingMap();
+    canvas->pace(*runtime);
+    EXPECT_TRUE(pending());
+    EXPECT_EQ(scheduled, 0);
+    canvas->poll();
+    EXPECT_EQ(scheduled, 1);
+    watch();
+    EXPECT_FALSE(pending());
+    submit();
+    submit();
+    canvas->pace(*runtime);
+    EXPECT_TRUE(pending());
+    const std::weak_ptr<WebGPUReadback> weak = canvas;
+    clearWebGPUDevice();
+    canvas = std::make_shared<WebGPUReadback>();
+    EXPECT_TRUE(weak.expired());
+    EXPECT_FALSE(pending());
+}
 
 TEST_F(WebGPUAsyncTestDevice, ProducerTakingDeviceLockDuringFirstPublicationCannotStarveSecond) {
     std::promise<void> acquired, release;

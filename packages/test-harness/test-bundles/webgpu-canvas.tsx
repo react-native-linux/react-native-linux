@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { AppRegistry, StyleSheet, TurboModuleRegistry, View, type TurboModule } from "react-native";
 import { Canvas, type CanvasRef, type RNCanvasContext } from "react-native-webgpu";
+import { reportFramePacing } from "./webgpu-pacing.ts";
 
 interface DevSettingsSpec extends TurboModule {
   readonly reload: () => void;
@@ -256,6 +257,7 @@ const WebGPUCanvasScene = (): React.JSX.Element => {
       await afterMount();
       setOpaqueStage("full");
       await afterMount();
+      await reportFramePacing(device, context);
       const presented = context.getCurrentTexture();
       paint(device, context, pipeline, opaque.clear, BURST_LENGTH);
 

@@ -49,6 +49,9 @@ void AnimationFrameQueue::clear() {
 }
 
 size_t AnimationFrameQueue::dispatchFrame(double frameTimestampMilliseconds) {
+    if (framePending_ && framePending_()) {
+        return 0;
+    }
     std::unique_lock<std::mutex> lock(mutex_);
 
     dispatchingRequests_.swap(pendingRequests_);

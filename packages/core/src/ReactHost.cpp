@@ -9,6 +9,10 @@
 #include "ReanimatedModule.h"
 #include "WorkletsModule.h"
 
+#ifdef RNL_ENABLE_WEBGPU
+#include "WebGPUReadback.h"
+#endif
+
 #ifdef RNL_ENABLE_TEXT_GEOMETRY
 #include "TextGeometry.h"
 #endif
@@ -91,6 +95,9 @@ void installMarkTestPassedBinding(facebook::jsi::Runtime& runtime,
  * destroyed.
  */
 void installAnimationFrameBinding(facebook::jsi::Runtime& runtime, AnimationFrameQueue& animationFrameQueue) {
+#ifdef RNL_ENABLE_WEBGPU
+    animationFrameQueue.setFramePending(webGPUFramePending(runtime));
+#endif
     runtime.global().setProperty(
         runtime, "requestAnimationFrame",
         facebook::jsi::Function::createFromHostFunction(

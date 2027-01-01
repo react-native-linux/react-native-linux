@@ -9,6 +9,43 @@ const schedulerHashes = new Set([
   "49e13cb578698ef14875c629924579c2f5022a702c1cbdbab582e38475fb47ae",
   "c4e0835710e0969d3bc6d1cb0dd7d417572f96cd46178e0a160648c1e8fb90e5",
 ]);
+const workerPath =
+  /[/\\]react-native-worklets[/\\]src[/\\]runLoop[/\\]workletRuntime[/\\]requestAnimationFramePolyfill\.ts$/u;
+const workerHash = "cf45c918567fe895032085c0268c1780f82f9636e4e5dd0253aedce49f7d73b9";
+const relayPath = /[/\\]@typegpu[/\\]kit[/\\]dist[/\\]native[/\\]relay\.js$/u;
+const relayHash = "f2000018bb3101232f2e4d1fb5ca70c3b1dfde01a3b7e1538d88db7ab43aae9d";
+const pending = "globalThis.__rnlWebGPUFramePending?.()";
+
+const defer = `if (typeof globalThis.requestAnimationFrame === "function" && ${pending} &&
+      !stopped.getDirty() && waiting.value.id === request && waiting.value.callback) {
+    requestAnimationFrame(time => fire(waiting, running, stopped, request, time));
+    return;
+  }`;
+const retry = `if (${pending}) { setTimeout(flushAnimationFrame, timeoutInterval); return; }`;
+
+const warnedSchedulers = new Set<string>();
+const unrecognisedScheduler = (filePath: string): null => {
+  if (!warnedSchedulers.has(filePath)) {
+    warnedSchedulers.add(filePath);
+    process.stderr.write(`WebGPU frame pacing disabled for unrecognised scheduler ${filePath}.\n`);
+  }
+  return null;
+};
+
+const resolveFrameScheduler = (filePath: string): VirtualResolution | null => {
+  const relay = relayPath.test(filePath);
+  if (!relay && !workerPath.test(filePath)) {
+    return null;
+  }
+  const stock = readFileSync(filePath, "utf8");
+  if (hash("sha256", stock) !== (relay ? relayHash : workerHash)) {
+    return unrecognisedScheduler(filePath);
+  }
+  const source = relay
+    ? stock.replace("const { callback, id } = waiting.value;", `${defer}\n  $&`)
+    : stock.replace("function flushAnimationFrame() {", `$&\n    ${retry}`);
+  return { source, type: "virtualModule", virtualPath: filePath };
+};
 
 // Backport https://github.com/software-mansion/react-native-reanimated/pull/11237 for Worklets 0.13.
 const demandDrivenScheduler = (source: string): string => {
@@ -23,6 +60,14 @@ const demandDrivenScheduler = (source: string): string => {
   }
   function nativeFlushQueue(timestamp: number) {
     nativeFrameRequested = false;
+    if (queuedCallbacks.length && ${pending}) {
+      requestNativeFrame();
+      globalThis.__drainMicrotasks();
+      const finalizers = queuedFinalizers;
+      queuedFinalizers = [];
+      for (const finalizer of finalizers) finalizer();
+      return;
+    }
     try {
       flushQueue(timestamp);
     } finally {
@@ -44,12 +89,12 @@ const demandDrivenScheduler = (source: string): string => {
 const resolveWorkletsModule = (filePath: string): VirtualResolution | null => {
   const generated = generatedPath.test(filePath);
   if (!generated && !schedulerPath.test(filePath)) {
-    return null;
+    return resolveFrameScheduler(filePath);
   }
   const manifest = generated ? "../package.json" : "../../../package.json";
   const { version }: { readonly version: string } = createRequire(filePath)(manifest);
   if (!version.startsWith("0.13.") && !(generated && version.startsWith("0.14."))) {
-    return null;
+    return generated ? null : unrecognisedScheduler(filePath);
   }
   const source = readFileSync(filePath, "utf8");
   return { source: generated ? source : demandDrivenScheduler(source), type: "virtualModule", virtualPath: filePath };

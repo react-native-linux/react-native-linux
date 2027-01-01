@@ -76,6 +76,26 @@ TEST(AnimationFrameQueueTest, ARequestIsPendingUntilTheFrameThatRunsIt) {
     EXPECT_EQ(trace.entries, std::vector<std::string>{"only@16"});
 }
 
+TEST(AnimationFrameQueueTest, DeferredFrameKeepsCancellationOrderAndUsesTheNextTimestamp) {
+    AnimationFrameQueue queue;
+    FrameTrace trace;
+    size_t checks = 0;
+    queue.setFramePending([&] { return ++checks == 1; });
+    queue.request(trace.recorder("first"));
+    const auto cancelled = queue.request(trace.recorder("cancelled"));
+    queue.request([](double) { throw std::runtime_error("deferred"); });
+
+    EXPECT_EQ(queue.dispatchFrame(kFirstFrameTimestamp), 0U);
+    EXPECT_EQ(checks, 1U);
+    EXPECT_TRUE(queue.hasPendingRequests());
+    EXPECT_TRUE(trace.entries.empty());
+    queue.cancel(cancelled);
+    queue.request(trace.recorder("last"));
+    EXPECT_THROW(queue.dispatchFrame(kSecondFrameTimestamp), std::runtime_error);
+    EXPECT_EQ(trace.entries, (std::vector<std::string>{"first@32", "last@32"}));
+    EXPECT_FALSE(queue.hasPendingRequests());
+}
+
 TEST(AnimationFrameQueueTest, CallbacksRunInRegistrationOrderWithOneTimestampForTheFrame) {
     AnimationFrameQueue queue;
     FrameTrace trace;
