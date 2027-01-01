@@ -17,7 +17,7 @@
     "packages/core": {
       "entry": ["goldens/*.spec.ts", "scripts/*.ts", "src-linux/**/*.linux.{ts,tsx}"],
       "project": ["goldens/**/*.ts", "scripts/**/*.ts", "src-linux/**/*.{ts,tsx}"],
-      "ignoreBinaries": ["cmake"],
+      "ignoreBinaries": ["afconvert", "cmake", "ffmpeg", "lame"],
       "ignoreDependencies": [
         "@formatjs/intl-displaynames",
         "@formatjs/intl-getcanonicallocales",
@@ -29,6 +29,7 @@
       "entry": [
         "index.ts",
         "scripts/*.ts",
+        "test-bundles/audio-api.tsx",
         "test-bundles/expo-router/**/*.{cjs,tsx}",
         "test-bundles/native-stack.tsx",
         "test-bundles/native-stack-focus.tsx",

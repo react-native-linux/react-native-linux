@@ -205,6 +205,11 @@ if(RNL_WEBGPU_CPP)
         INCLUDE_DIRECTORIES "${RNL_WEBGPU_CPP};${RNL_WEBGPU_CPP}/rnwgpu;${RNL_WEBGPU_CPP}/jsi;${RNL_WEBGPU_CPP}/rnwgpu/api;${RNL_WEBGPU_CPP}/rnwgpu/api/descriptors;${dawn_SOURCE_DIR}/include")
 endif()
 
+if(RNL_AUDIO_API_ROOT)
+    target_sources(rnl_core_hermes_tests PRIVATE AudioApiDecoderTest.cpp AudioApiModuleTest.cpp AudioApiPipeWireTest.cpp AudioApiPlayerTest.cpp)
+    target_link_libraries(rnl_core_hermes_tests PRIVATE rnl_audio_api)
+endif()
+
 if(RNL_OP_SQLITE_ROOT)
     target_sources(rnl_core_hermes_tests PRIVATE OpSQLiteModuleTest.cpp)
 endif()
@@ -219,9 +224,9 @@ if(TARGET rnl_skia)
                    RemoteImageTest.cpp ResizeTextCostTest.cpp ScenePainterTest.cpp)
     target_link_libraries(rnl_core_hermes_tests PRIVATE rnl_scene_painter)
     target_compile_definitions(rnl_core_hermes_tests
-        PRIVATE "RNL_VENDORED_FONT_DIR=\"${CMAKE_SOURCE_DIR}/packages/core/fonts\""
-                "RNL_TEST_ASSET_DIR=\"${CMAKE_SOURCE_DIR}/packages/core/assets\"")
+        PRIVATE "RNL_VENDORED_FONT_DIR=\"${CMAKE_SOURCE_DIR}/packages/core/fonts\"")
 endif()
+target_compile_definitions(rnl_core_hermes_tests PRIVATE "RNL_TEST_ASSET_DIR=\"${CMAKE_SOURCE_DIR}/packages/core/assets\"")
 
 # Two upstream cases are not discovered in the TSan configure, and only there; both run in dev, in asan and
 # locally. Each is a filter on one named case rather than a sanitizer suppression file, of which this

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { sonameStem } from "@react-native-linux/cli/dependency-floor.ts";
 
 interface StagedCopy {
   readonly from: string;
@@ -13,28 +14,28 @@ interface CoreBinarySources {
   readonly shippedLibraries: ReadonlySet<string>;
 }
 
+interface LinkedLibrary {
+  readonly name: string;
+  readonly resolvedPath: string;
+}
+
 const NONE = 0;
 
-/** `ldd`'s `name => /path (address)` lines, keyed by name. `not found` and path-less lines are absent. */
-const parseResolvedLibraries = (lddOutput: string): ReadonlyMap<string, string> =>
-  new Map(
-    lddOutput.split("\n").flatMap((line) => {
-      const [name, arrow, resolved] = line.trim().split(" ");
+/** `ldd`'s `name => /path (address)` and `name => not found` lines. Path-less lines are absent. */
+const parseLinkedLibraries = (lddOutput: string): readonly LinkedLibrary[] =>
+  lddOutput.split("\n").flatMap((line) => {
+    const [name, arrow, resolved] = line.trim().split(" ");
 
-      return arrow === "=>" && String(resolved).startsWith("/") ? [[String(name), String(resolved)] as const] : [];
-    }),
-  );
-
-/** `libfmt.so.12` and `libfmt.so.10` are one library at two host versions; `libfmt.so` is what they share. */
-const sonameStem = (name: string): string => name.replace(/\.so(?:\.\d+)*$/u, ".so");
+    return arrow === "=>" ? [{ name: String(name), resolvedPath: String(resolved) }] : [];
+  });
 
 /**
  * What `bun run pack:local` copies into `packages/core/bin`: the release `rnl_window`, every library the dependency
  * floor names as shipped payload rather than a host dependency (#357), taken from wherever `ldd` resolved it for
  * this build and found again through the binary's `$ORIGIN` runpath, and the vendored fonts. `portable.marker`,
  * written beside them, is what makes `ResourceResolver` read the fonts from there (#361). A shipped library is
- * matched by its name up to `.so`, because the soname version is the host's: the floor names Arch's `libfmt.so.12`
- * and ubuntu-24.04 links `libfmt.so.10`. One that `ldd` did not resolve at all fails the plan by name.
+ * matched by its name up to `.so`, because the soname version is the host's: Arch links `libfmt.so.12` and
+ * ubuntu-24.04 `libfmt.so.9`. One that `ldd` does not list, or lists as not found in any version, fails the plan.
  */
 const planCoreBinary = ({
   binaryPath,
@@ -43,18 +44,18 @@ const planCoreBinary = ({
   lddOutput,
   shippedLibraries,
 }: CoreBinarySources): readonly StagedCopy[] => {
-  const resolved = [...parseResolvedLibraries(lddOutput)].map(([name, resolvedPath]) => ({ name, resolvedPath }));
-  const findShipped = (shipped: string): (typeof resolved)[number] | null =>
-    resolved.find(({ name }) => sonameStem(name) === sonameStem(shipped)) ?? null;
-  const unresolved = [...shippedLibraries].filter((shipped) => findShipped(shipped) === null);
+  const linked = parseLinkedLibraries(lddOutput);
+  const unresolved = [...shippedLibraries].filter((shipped) => {
+    const versions = linked.filter(({ name }) => sonameStem(name) === shipped);
+
+    return versions.length === NONE || versions.some(({ resolvedPath }) => !resolvedPath.startsWith("/"));
+  });
 
   if (unresolved.length > NONE) {
     throw new Error(`rnl_window does not resolve the shipped libraries ${unresolved.join(", ")}`);
   }
 
-  const found = resolved.filter(({ name }) =>
-    [...shippedLibraries].some((shipped) => sonameStem(name) === sonameStem(shipped)),
-  );
+  const found = linked.filter(({ name }) => shippedLibraries.has(sonameStem(name)));
 
   return [
     { from: binaryPath, to: path.join(binDirectory, "rnl_window") },

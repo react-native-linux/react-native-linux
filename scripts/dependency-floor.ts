@@ -1,9 +1,7 @@
-import {
-  archDependencyList,
-  computeDependencyFloor,
-  debianDependencyLine,
-} from "@react-native-linux/cli/dependency-floor.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import type { DistributionDependencies } from "@react-native-linux/cli/distribution-dependencies.ts";
+import { computeDependencyFloor } from "@react-native-linux/cli/dependency-floor.ts";
+import { distributionDependencies } from "@react-native-linux/cli/distribution-dependencies.ts";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
@@ -16,16 +14,10 @@ const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const defaultBinaryPath = path.join(repositoryRoot, "build", "dev", "bin", "rnl_window");
 const lockPath = path.join(repositoryRoot, "packages", "cli", "dependency-floor.lock.json");
 
-interface ComputedFloor {
-  readonly arch: readonly string[];
+type ComputedFloor = DistributionDependencies & {
   readonly binary: string;
-  readonly debian: string;
-  readonly symbolFloor: {
-    readonly cxxabi: string | null;
-    readonly glibc: string | null;
-    readonly glibcxx: string | null;
-  };
-}
+  readonly symbolFloor: ReturnType<typeof computeDependencyFloor>["symbolFloor"];
+};
 
 const computedFloorFromBinary = (binaryPath: string): ComputedFloor => {
   const readelfArguments = ["-V", "-d"];
@@ -33,9 +25,8 @@ const computedFloorFromBinary = (binaryPath: string): ComputedFloor => {
   const floor = computeDependencyFloor(readelfOutput);
 
   return {
-    arch: archDependencyList(floor),
+    ...distributionDependencies(floor, readFileSync("/etc/os-release", "utf8")),
     binary: path.basename(binaryPath),
-    debian: debianDependencyLine(floor),
     symbolFloor: floor.symbolFloor,
   };
 };
@@ -65,7 +56,7 @@ const compareLock = (computed: ComputedFloor): number => {
   }
 
   process.stderr.write(
-    `the dependency floor changed — a toolchain bump moved it. Review the diff and re-run with ${UPDATE_FLAG}:\n` +
+    `the dependency floor changed: a linked library or the toolchain moved it. Review the diff and re-run with ${UPDATE_FLAG}:\n` +
       `locked:    ${JSON.stringify(locked)}\n` +
       `computed:  ${JSON.stringify(computed)}\n`,
   );

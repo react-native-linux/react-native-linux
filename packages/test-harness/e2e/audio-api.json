@@ -1,0 +1,16 @@
+{
+  "name": "audio-api",
+  "bundle": "audio-api.tsx",
+  "harnessAutolinking": true,
+  "ready": "audio-api: complete",
+  "steps": ["sleep 100"],
+  "expect": [
+    "audio-api: 48000 Hz, recording Denied",
+    "audio-api: rendered 480 frames, all 0.25",
+    "audio-api: AAC decoded 9600 frames, 0.2 seconds",
+    "audio-api: FLAC decoded 9600 frames, 0.2 seconds",
+    "audio-api: MP3 decoded 9600 frames, 0.2 seconds",
+    "audio-api: suspended without a server"
+  ],
+  "reject": ["audio-api: FAILED"]
+}

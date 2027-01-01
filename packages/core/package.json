@@ -5,6 +5,7 @@
   "files": [
     "index.ts",
     "notices/Dawn.NOTICE",
+    "notices/react-native-audio-api.NOTICE",
     "notices/react-native-webgpu.NOTICE",
     "src-linux",
     "!**/*.spec.ts",
@@ -19,6 +20,7 @@
   },
   "scripts": {
     "assets:test-animation": "bun scripts/make-test-animation.ts",
+    "assets:test-audio": "node scripts/make-test-audio.ts",
     "assets:test-image": "node scripts/make-test-image.ts",
     "build": "cmake --build ../../build/dev",
     "configure": "cmake -S ../.. --preset dev",

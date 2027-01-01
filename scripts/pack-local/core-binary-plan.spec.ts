@@ -14,7 +14,7 @@ describe("planCoreBinary", () => {
         binaryPath: "/build/release/bin/rnl_window",
         fontDirectory: "/core/fonts",
         lddOutput: LDD_OUTPUT,
-        shippedLibraries: new Set(["libhermesvm.so", "libfmt.so.12"]),
+        shippedLibraries: new Set(["libhermesvm.so", "libfmt.so"]),
       }),
     ).toStrictEqual([
       { from: "/build/release/bin/rnl_window", to: "/core/bin/rnl_window" },
@@ -31,8 +31,20 @@ describe("planCoreBinary", () => {
         binaryPath: "/rnl_window",
         fontDirectory: "/f",
         lddOutput: `${LDD_OUTPUT}\n\tlibx.so => not found`,
-        shippedLibraries: new Set(["libjsi.so", "libfmt.so.12", "libx.so"]),
+        shippedLibraries: new Set(["libjsi.so", "libfmt.so", "libx.so"]),
       }),
     ).toThrow("rnl_window does not resolve the shipped libraries libjsi.so, libx.so");
+  });
+
+  it("fails when one version of a shipped library is not found, though another resolves", () => {
+    expect(() =>
+      planCoreBinary({
+        binDirectory: "/b",
+        binaryPath: "/rnl_window",
+        fontDirectory: "/f",
+        lddOutput: `${LDD_OUTPUT}\n\tlibfmt.so.9 => not found`,
+        shippedLibraries: new Set(["libfmt.so"]),
+      }),
+    ).toThrow("rnl_window does not resolve the shipped libraries libfmt.so");
   });
 });

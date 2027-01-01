@@ -3227,6 +3227,8 @@ sudo apt-get install -y build-essential git cmake ninja-build ccache python3 pkg
   clang-18 clang-tools-18 libboost-dev libdouble-conversion-dev libfmt-dev libgoogle-glog-dev \
   libcurl4-openssl-dev libsqlite3-dev libssl-dev libicu-dev libfreetype-dev libfontconfig-dev \
   libwebp-dev
+# react-native-audio-api, which the test harness links
+sudo apt-get install -y libfdk-aac-dev libpipewire-0.3-dev pipewire pipewire-bin wireplumber dbus-daemon
 export CC=clang-18 CXX=clang++-18
 
 # Unit tests, coverage and sanitizers
@@ -3261,7 +3263,8 @@ two acquisition paths.
 
 The compiler is `clang-18`, Ubuntu 24.04's default clang, and not the clang 22 the fix ledgers below were written
 against. Newer clang is stricter than older clang, not laxer, so the ledger entries are a superset of what 18
-needs; the libstdc++ include-hygiene workarounds are keyed to the standard library, which is libstdc++ 13 here.
+needs; the libstdc++ include-hygiene workarounds are keyed to the standard library, which is libstdc++ 14 on the CI runner
+image, where clang picks the newest GCC installed, and 13 on a stock Ubuntu 24.04.
 Two packages exist only because Debian splits them out of `clang`: `libclang-rt-18-dev` carries the ASan, UBSan
 and TSan runtimes, without which the sanitizer presets fail at link, and `clang-tools-18` carries
 `clang-scan-deps`, which CMake demands if any subproject resets `CMP0155` to `OLD` and re-enables C++20 module
@@ -8475,6 +8478,61 @@ tarballs it unpacks. A scenario that needs this sets `"harnessAutolinking": true
 `build/dev/CMakeCache.txt` and refuses to start the run, with exit status 2 and both commands above, when the
 window was configured without that file.
 
+### Sound (#1060, #1061)
+
+An app that links [react-native-audio-api 1.0.1](https://www.npmjs.com/package/react-native-audio-api/v/1.0.1) plays
+through PipeWire 0.3.50 or newer and decodes AAC with fdk-aac 2.0 or newer. Other apps link neither. CMake accepts only
+that package version, because [the patch](../packages/core/patches/react-native-audio-api.patch) belongs to it. Drop a
+hunk when upstream stops unlocking a `Locker` twice, releases an offline context's promises before the runtime goes,
+marks a render as running before its thread starts, drains the graph of a finished render, suspends a context whose
+player waits for an output, cleans up a failed decoder once (1.0.3 does), rejects when a promise job throws, refuses
+sound with more channels than its 32, limits the memory a file's header can claim, limits a decoded sound to 2^28
+samples, keeps the decoder's own error message, or drains a file source's old frames before the audio thread reads again
+after a seek and counts every seek. The first hunk in `AudioFileSourceNode.cpp` can go when an empty file source sets up
+its channels. Those that turn MP3 and FLAC on, hand MP4 to our decoder and replace miniaudio's resampling stay.
+
+CMake downloads [miniaudio 0.11.26](https://github.com/mackron/miniaudio/releases/tag/0.11.26) by checksum and uses it in
+place of the package's 0.11.21, which keeps an MP3 encoder's padding in the sound.
+
+| Sound | Result |
+| --- | --- |
+| WAV, MP3, FLAC | decoded |
+| AAC-LC in an MP4 file (`.m4a`, `.mp4`) | decoded |
+| HE-AAC in an MP4 file | decoded by the complete fdk-aac, such as Arch's. Ubuntu and Fedora ship it without HE-AAC, and the sound is then rejected. Convert it to AAC-LC |
+| Ogg, HLS, AAC without a container (ADTS), xHE-AAC, encrypted or fragmented MP4 | rejected by name |
+
+A decoded sound starts and ends where the original did, without the encoder's padding, so it loops without a gap. Every
+format is resampled by the package's r8brain, which repeats the first and the last frame beyond the edges.
+
+- Add `flac` to `resolver.assetExts` in the app's Metro config to bundle such a file, as on Android and iOS.
+- A damaged AAC frame becomes silence of its length. What a damaged MP3 or FLAC gives is up to miniaudio. A file that is
+  cut off ends there.
+- A sound of more than 2^28 samples of all channels, 46 minutes of stereo at 48 kHz, is rejected.
+- HE-AAC that is marked only inside its frames, not in the file's index, plays without its treble and without an error
+  where fdk-aac has no HE-AAC.
+- HE-AAC files whose encoder counts the decoder's own delay in the edit list start about 20 ms late in the sound. Apple's
+  do not.
+- `createFileSource` plays these files too, but its loop has a gap (#1069).
+- fdk-aac's licence grants no patent rights. Whether an app that ships or uses AAC needs a patent licence is for its
+  publisher to check.
+
+- While no sound server or output is there, a started context stays `running` and its `currentTime` stands still. Sound
+  returns with the output, within 5 seconds after a server restart. Everything started in between then begins together,
+  and `onEnded` waits until then. `onerror` is never called.
+- Starting or resuming a suspended context rejects when no server runs. The next `source.start()` or `resume()` tries
+  again.
+- A playing context that the app forgets keeps playing until `suspend()`, `close()` or a reload. A silent one still
+  renders, so suspend it to save power.
+- Recording, FFmpeg, volume, route and interruption events are missing (#1070). `AudioManager` denies
+  permissions, lists no devices and reports a system volume of 1.
+
+`AudioApiPipeWireTest` starts its own server and session bus and records what its sinks play. The `audio-api` scenario
+runs the package's JavaScript and decodes one bundled file each of AAC, MP3 and FLAC. CI has Ubuntu's fdk-aac, so there
+the HE-AAC tests are skipped once the rejection came. Run `AudioApiDecoderTest.cpp` with the complete library after a change to the
+decoder.
+
+`bun run --filter @react-native-linux/core assets:test-audio` makes the sounds `rnl-test-*.{m4a,mp3,flac}` on macOS.
+
 ### WebGPU canvas presentation (#924, #925)
 
 Linking [react-native-webgpu 0.23.0](https://www.npmjs.com/package/react-native-webgpu/v/0.23.0) requires
@@ -9833,8 +9891,8 @@ What the shipped binary demands of the machine it lands on is read off the ELF, 
 (`.dynamic`), and `packages/cli/src/dependency-floor.ts` turns that into the floor — the `GLIBC_*`/`GLIBCXX_*`/
 `CXXABI_*` maxima per family, and every needed library resolved to a host package per target distribution. It is
 pure over the tool's text output, so the fixture in its spec is the same text `readelf` prints, at 100%.
-`libc.so.6` and `libm.so.6` resolve to one `libc6`; the vendored Hermes, JSI, double-conversion and fmt are
-payload the package ships and are not dependencies; anything else fails by name — `namcap` reads a `PKGBUILD`,
+`libc.so.6` and `libm.so.6` resolve to one `libc6`; Hermes, JSI, double-conversion and fmt are payload the package
+ships, at whatever soname version the host linked, and are not dependencies; anything else fails by name — `namcap` reads a `PKGBUILD`,
 not a binary, and a missing `Depends` entry is a `dlopen` failure on a user's machine, not a build error.
 
 The constraints spell differently per format: the `.deb` `Depends:` value constrains `libc6 (>= glibc-floor)`
@@ -9846,10 +9904,13 @@ names — a rolling release has no meaningful per-symbol epoch.
 `bun run dependency-floor:check` recomputes the floor from `build/dev/bin/rnl_window` and compares it against the
 checked-in `packages/cli/dependency-floor.lock.json`; `--update` rewrites the lock. The lock is the review
 artifact: a toolchain bump that silently raises the floor shows up as a reviewed diff, not as a user report.
-The floor is set by the build host and cannot be lowered afterwards — the machine that builds release artifacts
-must be the oldest distribution support is claimed for (the checked-in lock is an Arch build floor, which is
-why its `glibc>=2.44` is so high; a release built on an older baseline lowers it deliberately, in a reviewed
-lock change). Still open on the issue: the per-distribution clean-container install-and-launch gate, which
+The `window` job runs the check on the binary it builds, so a change that links a new library updates the table and
+the lock in the same pull request. The floor is set by the build host and cannot be lowered afterwards — the machine
+that builds release artifacts must be the oldest distribution support is claimed for. Sonames are exact, so a lock
+holds for one distribution: it names it, Ubuntu 24.04, and carries only that distribution's dependency list. A build
+host with a new ICU or OpenSSL soname needs a table row before `--update`. To rewrite the lock, build `rnl_window` as
+the `window` job does, with `libstdc++-14-dev` installed as on its runner, and run
+`bun run dependency-floor:check --update`. Still open on the issue: the per-distribution clean-container install-and-launch gate, which
 shares the container-matrix decision with #349 and #356's e2e.
 
 ## Known hazards

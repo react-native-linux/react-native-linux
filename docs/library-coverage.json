@@ -1208,5 +1208,75 @@
         "test": "packages/core/tests/hermes/NitroModulesTest.cpp"
       }
     ]
+  },
+  "react-native-audio-api": {
+    "version": "1.0.1",
+    "entries": [
+      {
+        "owners": ["AudioAPIModule"],
+        "members": ["method.install", "method.getDevicePreferredSampleRate", "method.isFfmpegEnabled"],
+        "state": "implemented",
+        "test": "packages/core/tests/hermes/AudioApiModuleTest.cpp"
+      },
+      {
+        "owners": ["AudioAPIModule"],
+        "members": [
+          "method.setSystemOptions",
+          "method.disableSessionManagement",
+          "method.setAudioSessionActivity",
+          "method.activelyReclaimSession",
+          "method.setCommunicationDevice"
+        ],
+        "state": "deviating",
+        "reason": "They configure a phone's audio session and do nothing on Linux.",
+        "issue": "#1070"
+      },
+      {
+        "owners": ["AudioAPIModule"],
+        "members": ["method.observeAudioInterruptions", "method.observeVolumeChanges"],
+        "state": "deviating",
+        "reason": "They are accepted, but no event follows.",
+        "issue": "#1070"
+      },
+      {
+        "owners": ["AudioAPIModule"],
+        "members": ["method.getSystemVolume"],
+        "state": "deviating",
+        "reason": "It is always 1.",
+        "issue": "#1070"
+      },
+      {
+        "owners": ["AudioAPIModule"],
+        "members": ["method.getDevicesInfo", "method.getCommunicationDevice"],
+        "state": "deviating",
+        "reason": "They report no devices.",
+        "issue": "#1070"
+      },
+      {
+        "owners": ["AudioAPIModule"],
+        "members": [
+          "method.requestRecordingPermissions",
+          "method.checkRecordingPermissions",
+          "method.requestNotificationPermissions",
+          "method.checkNotificationPermissions"
+        ],
+        "state": "deviating",
+        "reason": "They answer Denied, because recording and media notifications are missing.",
+        "issue": "#1070"
+      },
+      {
+        "owners": ["AudioAPIModule"],
+        "members": ["method.showNotification", "method.hideNotification", "method.isNotificationActive"],
+        "state": "deviating",
+        "reason": "They report that no notification was shown.",
+        "issue": "#1070"
+      },
+      {
+        "owners": ["AudioAPIModule"],
+        "members": ["method.setInputDevice", "method.readAndroidReleaseAssetBytesAsBase64"],
+        "state": "not-implemented",
+        "issue": "#1070"
+      }
+    ]
   }
 }

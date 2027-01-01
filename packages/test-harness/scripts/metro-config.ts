@@ -23,12 +23,15 @@ const resolveRequest: ResolveRequest = (context, moduleName, platform) =>
     platform,
   );
 
-const harnessMetroConfig = mergeConfig(getDefaultConfig(projectRoot), {
+const defaultConfig = getDefaultConfig(projectRoot);
+
+const harnessMetroConfig = mergeConfig(defaultConfig, {
   // Off /tmp, whose per-user quota this machine's other work shares.
   cacheStores: [new FileStore({ root: path.join(repositoryRoot, "build", "metro-cache") })],
   cacheVersion: babelCacheVersion(projectRoot),
   resolver: {
     ...linuxResolver,
+    assetExts: [...(defaultConfig.resolver?.assetExts ?? []), "flac"],
     extraNodeModules: {
       // The t3-expo-ui bundle's stand-in for the T3 Code package its CustomSnoozeSheet variant imports.
       "@t3tools/client-runtime": path.join(projectRoot, "modules", "t3-expo-ui", "client-runtime"),

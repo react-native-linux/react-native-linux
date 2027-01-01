@@ -464,6 +464,7 @@ target_sources(rnl_core_tests
 set(RNL_TEST_PACKAGES "${CMAKE_SOURCE_DIR}/packages/test-harness/node_modules")
 rnl_add_nitro("${RNL_TEST_PACKAGES}/react-native-nitro-modules/cpp")
 set(RNL_UNISTYLES_SHARED "${RNL_TEST_PACKAGES}/react-native-unistyles/nitrogen/generated/shared/c++")
+target_sources(rnl_core_tests PRIVATE AudioApiMp4Test.cpp ../src/AudioApiMp4.cpp)
 target_sources(rnl_core_tests PRIVATE NitroTest.cpp ../src/NitroPlatform.cpp ../src/LinuxUIScheduler.cpp
     ${RNL_WORKLETS_DIR}/Common/cpp/worklets/Tools/UIScheduler.cpp
     UnistylesTest.cpp "${RNL_UNISTYLES_SHARED}/HybridNativePlatformSpec.cpp")

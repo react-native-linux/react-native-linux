@@ -134,14 +134,27 @@ const symbolFloor = (versions: readonly string[]): SymbolFloor => {
   };
 };
 
-/** The host-owned libraries, and the package providing each on the two target distributions. */
+/**
+ * The host-owned libraries, and the package providing each on the two target distributions. Sonames are exact, so the
+ * names hold for the distribution the binary was built on: a new ICU or OpenSSL soname needs its own row before the
+ * lock can be rewritten.
+ */
 const hostLibraries: ReadonlyMap<string, LibraryPackage> = new Map([
   ["ld-linux-x86-64.so.2", { arch: "glibc", debian: "libc6" }],
+  ["libatomic.so.1", { arch: "gcc-libs", debian: "libatomic1" }],
   ["libc.so.6", { arch: "glibc", debian: "libc6" }],
+  ["libcrypto.so.3", { arch: "openssl-3", debian: "libssl3t64" }],
+  ["libcurl.so.4", { arch: "curl", debian: "libcurl4t64" }],
+  ["libfdk-aac.so.2", { arch: "libfdk-aac", debian: "libfdk-aac2" }],
   ["libfontconfig.so.1", { arch: "fontconfig", debian: "libfontconfig1" }],
   ["libfreetype.so.6", { arch: "freetype2", debian: "libfreetype6" }],
   ["libgcc_s.so.1", { arch: "gcc-libs", debian: "libgcc-s1" }],
+  ["libicui18n.so.74", { arch: "icu", debian: "libicu74" }],
+  ["libicuuc.so.74", { arch: "icu", debian: "libicu74" }],
   ["libm.so.6", { arch: "glibc", debian: "libc6" }],
+  ["libpipewire-0.3.so.0", { arch: "libpipewire", debian: "libpipewire-0.3-0t64" }],
+  ["libsqlite3.so.0", { arch: "sqlite", debian: "libsqlite3-0" }],
+  ["libssl.so.3", { arch: "openssl-3", debian: "libssl3t64" }],
   ["libstdc++.so.6", { arch: "gcc-libs", debian: "libstdc++6" }],
   ["libsystemd.so.0", { arch: "systemd-libs", debian: "libsystemd0" }],
   ["libvulkan.so.1", { arch: "vulkan-icd-loader", debian: "libvulkan1" }],
@@ -152,17 +165,17 @@ const hostLibraries: ReadonlyMap<string, LibraryPackage> = new Map([
 
 /**
  * Libraries the package itself ships — the vendored Hermes, JSI, double-conversion and fmt. They are payload,
- * not dependencies, and the portable-bundle issue owns that list.
+ * not dependencies, and the portable-bundle issue owns that list. Named up to `.so`: the soname version is the host's.
  */
 const shippedLibraries: ReadonlySet<string> = new Set([
-  "libdouble-conversion.so.3",
-  "libfmt.so.12",
+  "libdouble-conversion.so",
+  "libfmt.so",
   "libhermesvm.so",
   "libjsi.so",
 ]);
 
-/** Libraries whose floor need not constrain a version, because their packages ship the whole family. */
-const unconstrainedLibraries: ReadonlySet<string> = new Set(["libatomic.so.1"]);
+/** `libfmt.so.12` and `libfmt.so.9` are one library at two host versions; `libfmt.so` is what they share. */
+const sonameStem = (name: string): string => name.replace(/\.so(?:\.\d+)*$/u, ".so");
 
 /**
  * The libstdc++ release epoch that first shipped each `GLIBCXX_*` version — the anchors of the libstdc++ ABI
@@ -206,7 +219,7 @@ const libstdcxxEpoch = (floor: SymbolFloor): string | null => {
 const resolveLibrary = (library: string): ResolvedDependency | null => {
   const resolved = hostLibraries.get(library) ?? null;
 
-  if (resolved === null && !shippedLibraries.has(library) && !unconstrainedLibraries.has(library)) {
+  if (resolved === null && !shippedLibraries.has(sonameStem(library))) {
     throw new DependencyFloorError(
       `the binary needs "${library}", which is neither a known host package nor shipped by the package itself; ` +
         "add it to the library table or stop linking it",
@@ -276,5 +289,6 @@ export {
   parseNeededLibraries,
   parseSymbolVersions,
   shippedLibraries,
+  sonameStem,
   symbolFloor,
 };

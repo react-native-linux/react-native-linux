@@ -1608,6 +1608,55 @@ if(RNL_OP_SQLITE_ROOT)
     target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_OP_SQLITE)
 endif()
 
+if(RNL_AUDIO_API_ROOT)
+    set(RNL_AUDIO_API_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/patches/react-native-audio-api.patch")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RNL_AUDIO_API_ROOT}/package.json" "${RNL_AUDIO_API_PATCH}")
+    file(READ "${RNL_AUDIO_API_ROOT}/package.json" RNL_AUDIO_API_PACKAGE_JSON)
+    string(JSON RNL_AUDIO_API_VERSION GET "${RNL_AUDIO_API_PACKAGE_JSON}" version)
+    if(NOT RNL_AUDIO_API_VERSION STREQUAL "1.0.1")
+        message(FATAL_ERROR "Linux requires react-native-audio-api 1.0.1, found ${RNL_AUDIO_API_VERSION}")
+    endif()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(RNL_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=0.3.50)
+    pkg_check_modules(RNL_FDK_AAC IMPORTED_TARGET fdk-aac>=2.0.0)
+    if(NOT RNL_FDK_AAC_FOUND)
+        message(FATAL_ERROR "react-native-audio-api needs fdk-aac 2.0 or newer: libfdk-aac-dev on Debian and Ubuntu, "
+            "libfdk-aac on Arch, fdk-aac-free-devel on Fedora")
+    endif()
+    # The package's miniaudio 0.11.21 keeps an MP3 encoder's padding in the sound.
+    file(DOWNLOAD https://raw.githubusercontent.com/mackron/miniaudio/0.11.26/miniaudio.h
+        "${CMAKE_CURRENT_BINARY_DIR}/miniaudio/miniaudio.h"
+        EXPECTED_HASH SHA256=6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e)
+
+    set(RNL_AUDIO_API_CPP "${CMAKE_CURRENT_BINARY_DIR}/react-native-audio-api/cpp")
+    file(REMOVE_RECURSE "${RNL_AUDIO_API_CPP}")
+    file(COPY "${RNL_AUDIO_API_ROOT}/common/cpp/" DESTINATION "${RNL_AUDIO_API_CPP}")
+    execute_process(COMMAND patch --batch --forward --fuzz=0 -p1 -i "${RNL_AUDIO_API_PATCH}"
+        WORKING_DIRECTORY "${RNL_AUDIO_API_CPP}" COMMAND_ERROR_IS_FATAL ANY)
+    file(COPY "${CMAKE_CURRENT_BINARY_DIR}/miniaudio/miniaudio.h" DESTINATION "${RNL_AUDIO_API_CPP}/audioapi/libs/miniaudio")
+
+    # FFmpeg, Opus and Vorbis are binaries the package downloads for phones. AudioThreadGuard replaces the global
+    # operator new, which only its own test may do. React Native's targets pass C++ flags on, so the C FFT stands alone.
+    file(GLOB_RECURSE RNL_AUDIO_API_SOURCES "${RNL_AUDIO_API_CPP}/audioapi/*.cpp")
+    list(FILTER RNL_AUDIO_API_SOURCES EXCLUDE REGEX "/(FfmpegDecoder|AudioThreadGuard)\\.cpp$")
+    add_library(rnl_audio_fft OBJECT
+        "${RNL_AUDIO_API_CPP}/audioapi/libs/pffft/pffft.c" "${RNL_AUDIO_API_CPP}/audioapi/dsp/r8brain/fft/pffft_double.c")
+    target_include_directories(rnl_audio_fft SYSTEM PUBLIC "${RNL_AUDIO_API_CPP}")
+    target_compile_options(rnl_audio_fft PRIVATE -w)
+    add_library(rnl_audio_api OBJECT ${RNL_AUDIO_API_SOURCES})
+    target_compile_definitions(rnl_audio_api PUBLIC RN_AUDIO_API_STATIC_EXTERNAL_LIBS_DISABLED=1
+        PRIVATE MA_NO_LIBOPUS=1 MA_NO_LIBVORBIS=1 $<$<STREQUAL:${CMAKE_SYSTEM_PROCESSOR},x86_64>:HAVE_X86_SSE2=1>)
+    target_compile_options(rnl_audio_api PRIVATE -w -fexceptions -frtti)
+    target_include_directories(rnl_audio_api PRIVATE src)
+    target_link_libraries(rnl_audio_api PUBLIC callinvoker jsi rnl_audio_fft)
+
+    target_sources(rnl_react_core PRIVATE src/AudioApiDecoder.cpp src/AudioApiModule.cpp src/AudioApiMp4.cpp
+        src/AudioApiPipeWire.cpp src/AudioApiPlayer.cpp src/AudioApiResampler.cpp)
+    target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_AUDIO_API)
+    target_link_libraries(rnl_react_core PRIVATE rnl_audio_api rnl_audio_fft PkgConfig::RNL_FDK_AAC
+        PkgConfig::RNL_PIPEWIRE)
+endif()
+
 if(RNL_WEBGPU_ROOT)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" OR NOT TARGET rnl_skia)
         message(FATAL_ERROR "react-native-webgpu requires Linux x86_64 with Skia")
