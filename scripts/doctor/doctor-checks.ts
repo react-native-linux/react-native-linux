@@ -143,7 +143,7 @@ const doctorChecks: readonly DoctorCheck[] = [
     remedy: { arch: "sudo pacman -S --needed pkgconf", ubuntu: "sudo apt-get install -y pkg-config" },
     required: true,
     tier: "window",
-    why: "packages/core/CMakeLists.txt uses find_package(PkgConfig) to locate freetype2, fontconfig, wayland-client, xkbcommon, wayland-scanner and wayland-protocols.",
+    why: "packages/core/CMakeLists.txt uses find_package(PkgConfig) to locate freetype2, fontconfig, libwebp, wayland-client, xkbcommon, wayland-scanner and wayland-protocols.",
   },
   {
     name: "FreeType",
@@ -160,6 +160,14 @@ const doctorChecks: readonly DoctorCheck[] = [
     required: true,
     tier: "window",
     why: "RNL_ENABLE_SKIA probes pkg-config for fontconfig alongside freetype2.",
+  },
+  {
+    name: "libwebp",
+    probe: { kind: "pkg-config", moduleName: "libwebp" },
+    remedy: { arch: "sudo pacman -S --needed libwebp", ubuntu: "sudo apt-get install -y libwebp-dev" },
+    required: true,
+    tier: "window",
+    why: "RNL_ENABLE_SKIA probes pkg-config for libwebp, which decodes the WebP pictures the vendored Skia cannot.",
   },
   {
     name: "Wayland client",

@@ -199,7 +199,7 @@ if(TARGET rnl_unistyles)
 endif()
 
 if(RNL_WEBGPU_CPP)
-    target_sources(rnl_core_hermes_tests PRIVATE WebGPUAsyncTest.cpp)
+    target_sources(rnl_core_hermes_tests PRIVATE WebGPUAsyncTest.cpp WebGPUImageBitmapTest.cpp)
     set_source_files_properties(WebGPUAsyncTest.cpp PROPERTIES
         COMPILE_DEFINITIONS "RNL_ENABLE_WEBGPU;$<$<TARGET_EXISTS:rnl_window>:RNL_ENABLE_WEBGPU_SHARING>"
         INCLUDE_DIRECTORIES "${RNL_WEBGPU_CPP};${RNL_WEBGPU_CPP}/rnwgpu;${RNL_WEBGPU_CPP}/jsi;${RNL_WEBGPU_CPP}/rnwgpu/api;${RNL_WEBGPU_CPP}/rnwgpu/api/descriptors;${dawn_SOURCE_DIR}/include")
@@ -210,17 +210,17 @@ if(RNL_OP_SQLITE_ROOT)
 endif()
 
 # Two things exist only where rnl_react_core links Skia, and the sanitizer presets build without it: the decoder
-# behind CrossThreadMountingStressTest's image-decode leg and RemoteImageTest, and the text pipeline
+# behind CrossThreadMountingStressTest's image-decode leg, ImagePixelsTest and RemoteImageTest, and the text pipeline
 # ResizeTextCostTest shapes through and ApplicationFontsTest and ExpoFontLoaderModuleTest register into.
 if(TARGET rnl_skia)
     target_compile_definitions(rnl_core_hermes_tests PRIVATE RNL_ENABLE_IMAGES)
     target_sources(rnl_core_hermes_tests PRIVATE ApplicationFontsTest.cpp BidiHitTestTest.cpp EditorGeometryTest.cpp
-                   ExpoFontLoaderModuleTest.cpp LinkFocusTest.cpp NestedTextHitTest.cpp RemoteImageTest.cpp ResizeTextCostTest.cpp
-                   ScenePainterTest.cpp)
+                   ExpoFontLoaderModuleTest.cpp ImagePixelsTest.cpp LinkFocusTest.cpp NestedTextHitTest.cpp
+                   RemoteImageTest.cpp ResizeTextCostTest.cpp ScenePainterTest.cpp)
     target_link_libraries(rnl_core_hermes_tests PRIVATE rnl_scene_painter)
     target_compile_definitions(rnl_core_hermes_tests
         PRIVATE "RNL_VENDORED_FONT_DIR=\"${CMAKE_SOURCE_DIR}/packages/core/fonts\""
-                "RNL_TEST_IMAGE=\"${CMAKE_SOURCE_DIR}/packages/core/assets/rnl-test-image.png\"")
+                "RNL_TEST_ASSET_DIR=\"${CMAKE_SOURCE_DIR}/packages/core/assets\"")
 endif()
 
 # Two upstream cases are not discovered in the TSan configure, and only there; both run in dev, in asan and

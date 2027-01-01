@@ -140,7 +140,7 @@ const expectUnsupported = async (device: GPUDevice, context: RNCanvasContext): P
     () => null,
     (error: unknown) => error,
   );
-  expectMessage(bitmapError, "createImageBitmap is unsupported");
+  expectMessage(bitmapError, "createImageBitmap could not decode");
 };
 
 const expectReleased = async (device: GPUDevice, texture: GPUTexture): Promise<void> => {

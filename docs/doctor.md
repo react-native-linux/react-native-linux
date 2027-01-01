@@ -16,7 +16,7 @@ command. Optional checks only warn.
 | Flag | Required probes | Optional probes |
 | --- | --- | --- |
 | `--core` | CMake ≥3.28, Ninja, Git, Python, double-conversion, fmt and ICU headers | ccache, clang, Boost, glog |
-| `--window` | pkg-config, FreeType, Fontconfig, Wayland client, protocols, scanner, xkbcommon and Vulkan | `WAYLAND_DISPLAY` is set |
+| `--window` | pkg-config, FreeType, Fontconfig, libwebp, Wayland client, protocols, scanner, xkbcommon and Vulkan | `WAYLAND_DISPLAY` is set |
 | `--goldens` | Weston and a lavapipe ICD or `libvulkan_lvp.so` | |
 | `--coverage` | llvm-cov and llvm-profdata | |
 

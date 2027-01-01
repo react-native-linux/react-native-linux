@@ -1,5 +1,7 @@
 #pragma once
 
+#include "SerialWorker.h"
+
 #include <ReactCommon/TurboModule.h>
 #include <memory>
 
@@ -10,7 +12,7 @@ class RNWebGPUManager;
 namespace react_native_linux {
 
 /** `install` runs on the JavaScript thread. The host invalidates after that thread stops and before destroying the
- * runtime.
+ * runtime; that waits for a picture still decoding, so no promise outlives the runtime.
  */
 class WebGPUModule final : public facebook::react::TurboModule {
 public:
@@ -18,6 +20,7 @@ public:
     void invalidate() noexcept;
 
 private:
+    std::unique_ptr<SerialWorker> decoder_;
     std::shared_ptr<rnwgpu::RNWebGPUManager> manager_;
 };
 

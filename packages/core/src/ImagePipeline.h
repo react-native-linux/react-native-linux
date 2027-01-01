@@ -17,8 +17,8 @@ using ImageDecodeCompletion = std::function<void(const std::shared_ptr<const Dec
 /**
  * Turns an `<Image>` source into decoded pixels. This is the whole image pipeline: source resolution and the
  * bounded cache are `ImageContent.h`, an `http` or `https` source is downloaded by a `CurlHttpClient` the pipeline
- * owns, decoding is Skia's own PNG, JPEG and GIF codecs inside `libskia.a`, and there is no image abstraction
- * between them. A download that fails, or answers with a status other than 2xx, completes with null.
+ * owns, and `ImagePixels.h` decodes PNG, JPEG and GIF with Skia and WebP with libwebp. A download that fails, or
+ * answers with a status other than 2xx, completes with null.
  *
  * `ImageManager::requestImage` calls `requestImageDecode` during layout, on whichever thread commits; the decode
  * itself runs on one process-wide worker thread, so a frame is never blocked on a codec. Two requests for the same

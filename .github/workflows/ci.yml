@@ -359,6 +359,7 @@ jobs:
             libsqlite3-dev \
             libssl-dev \
             libsystemd-dev \
+            libwebp-dev \
             libxkbcommon-dev \
             libicu-dev \
             llvm-18 \
@@ -825,6 +826,7 @@ jobs:
             libsqlite3-dev \
             libssl-dev \
             libsystemd-dev \
+            libwebp-dev \
             libicu-dev \
             libvulkan-dev \
             libwayland-dev \
@@ -944,7 +946,7 @@ jobs:
       - name: Test WebGPU runtime teardown
         run: |
           cmake --build build/dev --target rnl_core_hermes_tests
-          ctest --preset dev -R WebGPUAsyncTest
+          ctest --preset dev -R 'WebGPU(Async|ImageBitmap)Test'
 
       - name: Report ccache and disk usage
         if: always()

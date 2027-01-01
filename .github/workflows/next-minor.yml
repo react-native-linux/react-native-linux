@@ -53,6 +53,7 @@ jobs:
             libicu-dev \
             libsqlite3-dev \
             libssl-dev \
+            libwebp-dev \
             ninja-build \
             pkg-config \
             python3

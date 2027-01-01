@@ -22,7 +22,7 @@ constexpr int kTestImageHeight = 48;
 using Decoded = std::shared_ptr<const DecodedImageFrames>;
 
 std::string testImageBytes() {
-    std::ifstream file(RNL_TEST_IMAGE, std::ios::binary);
+    std::ifstream file(RNL_TEST_ASSET_DIR "/rnl-test-image.png", std::ios::binary);
 
     return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
@@ -79,7 +79,7 @@ TEST(RemoteImageTest, AStalledDownloadHoldsUpNoLocalDecodeAndFailsWhenTheServerH
 
         stalled = requestDecode(server.url("/stalled.png"));
 
-        std::future<Decoded> local = requestDecode(std::string("file://") + RNL_TEST_IMAGE);
+        std::future<Decoded> local = requestDecode("file://" RNL_TEST_ASSET_DIR "/rnl-test-image.png");
         const std::optional<Decoded> localDecoded = awaitDecode(local);
 
         ASSERT_TRUE(localDecoded.has_value());

@@ -7,10 +7,11 @@
     "wayland",
     "glibc>=2.44",
     "libxkbcommon",
+    "libwebp",
     "gcc-libs"
   ],
   "binary": "rnl_window",
-  "debian": "libvulkan1, libsystemd0, libfreetype6, libfontconfig1, libwayland-client0, libc6 (>= 2.44), libxkbcommon0, libstdc++6 (>= 13.2), libgcc-s1",
+  "debian": "libvulkan1, libsystemd0, libfreetype6, libfontconfig1, libwayland-client0, libc6 (>= 2.44), libxkbcommon0, libwebp7, libstdc++6 (>= 13.2), libgcc-s1",
   "symbolFloor": {
     "cxxabi": "1.3.13",
     "glibc": "2.44",

@@ -3163,7 +3163,7 @@ sudo pacman -S --needed base-devel git cmake ninja ccache python \
 
 ```bash
 sudo pacman -S --needed wayland wayland-protocols libxkbcommon vulkan-headers vulkan-icd-loader \
-  freetype2 fontconfig
+  freetype2 fontconfig libwebp
 ```
 
 For tests and desktop integration add `systemd-libs` and `libxkbcommon`. See the [window checks](../packages/core/CMakeLists.txt)
@@ -3173,7 +3173,7 @@ Typing CJK into the window needs an input method, which is a developer-machine d
 and is never installed in CI: `sudo pacman -S --needed fcitx5 fcitx5-configtool fcitx5-chinese-addons`. See the
 checklist in *IME*.
 
-`hello_react --golden` needs only `freetype2` and `fontconfig` from that list, plus the vendored Skia archive and,
+`hello_react --golden` needs only `freetype2`, `fontconfig` and `libwebp` from that list, plus the vendored Skia archive and,
 for anything with text in it, the vendored fonts. It never opens a Wayland connection and never loads a Vulkan
 driver.
 
@@ -3213,7 +3213,8 @@ Install the groups needed for your [CI jobs](../.github/workflows/ci.yml) on Ubu
 # Core and raster rendering
 sudo apt-get install -y build-essential git cmake ninja-build ccache python3 pkg-config \
   clang-18 clang-tools-18 libboost-dev libdouble-conversion-dev libfmt-dev libgoogle-glog-dev \
-  libcurl4-openssl-dev libsqlite3-dev libssl-dev libicu-dev libfreetype-dev libfontconfig-dev
+  libcurl4-openssl-dev libsqlite3-dev libssl-dev libicu-dev libfreetype-dev libfontconfig-dev \
+  libwebp-dev
 export CC=clang-18 CXX=clang++-18
 
 # Unit tests, coverage and sanitizers
@@ -3228,7 +3229,7 @@ sudo apt-get install -y weston mesa-vulkan-drivers
 sudo apt-get install -y cage dbus-daemon wlr-randr wl-clipboard
 ```
 
-`pkg-config`, `libfreetype-dev` and `libfontconfig-dev` are what `RNL_ENABLE_SKIA` probes for; without them
+`pkg-config`, `libfreetype-dev`, `libfontconfig-dev` and `libwebp-dev` are what `RNL_ENABLE_SKIA` probes for; without them
 configure disables the painter and `hello_react --golden`, and the golden-image rig has nothing to run.
 
 Version caveats on Ubuntu 24.04, all understood and accepted:
@@ -3371,8 +3372,8 @@ mise exec cmake@latest ninja@latest -- cmake --build build/dev --target rnl_wind
 
 Two options gate the drawing targets, both defaulting to `ON`:
 
-- `RNL_ENABLE_SKIA` covers everything that draws. When Skia, freetype, fontconfig or `pkg-config` is absent,
-  configure prints `Skia is unavailable, missing: ...` and skips `rnl_scene_painter`, `rnl_window` and
+- `RNL_ENABLE_SKIA` covers everything that draws. When Skia, freetype, fontconfig, libwebp or `pkg-config` is
+  absent, configure prints `Skia is unavailable, missing: ...` and skips `rnl_scene_painter`, `rnl_window` and
   `hello_react --golden`. `hello_react` itself still builds and still runs bundles.
 - `RNL_ENABLE_WINDOW` covers the Wayland host. [Core CMake](../packages/core/CMakeLists.txt) checks the Wayland
   client and scanner, xkbcommon, protocol XMLs, Vulkan loader and headers and the scene painter. Missing
@@ -4188,7 +4189,7 @@ bug in a GPU renderer.
 
 Shaping is HarfBuzz, compiled into `libskshaper.a`. Segmentation — grapheme, word and line breaks — is ICU 78,
 compiled with its data into `libskunicode_icu.a`. Rasterisation is FreeType. None of them is a system dependency:
-only freetype and fontconfig are linked from the machine, which `RNL_ENABLE_SKIA` already probed for.
+only freetype, fontconfig and libwebp are linked from the machine, which `RNL_ENABLE_SKIA` already probed for.
 
 ### Replacing the upstream stub
 
@@ -4825,11 +4826,18 @@ so an image behind a session cookie or an `Authorization` header fails with its 
 packaging, and inventing one before the CLI exists is the kind of scaffolding the Prime Directive rejects. Real
 asset packaging belongs with M3.
 
-Decoding is Skia's own codecs, compiled into `libskia.a`: `SkPngDecoder` and `SkJpegDecoder` are passed to
-`SkCodec::MakeFromData` as an explicit decoder list rather than relying on `SkCodecs::Register`, so the supported
-set is visible in the source instead of depending on which objects the linker happened to pull in. libpng, zlib
-and libjpeg-turbo are inside the archive, so images add no system dependency — the pinned release's name carries
-`jpegd` and `jpege`.
+`ImagePixels.cpp` holds the decoders. PNG, JPEG and GIF use Skia's own codecs, compiled into `libskia.a` with libpng,
+zlib and libjpeg-turbo, and passed to `SkCodec::MakeFromData` as an explicit list so the supported set is visible in
+the source. The archive has no WebP codec, so WebP uses the system's libwebp (#1059): `libwebp` on Arch, `libwebp-dev`
+to build and `libwebp7` to run on Debian and Ubuntu.
+
+`decodeImagePixels` is the one function for everything that needs plain pixels: encoded bytes in, width, height and
+RGBA8 out, straight or premultiplied, from any thread. Image files are untrusted input. A picture that declares more
+than 128 Mi pixels (512 MiB decoded) is refused before its pixels are allocated, for `<Image>` too, and a WebP that is
+broken or cut short decodes to nothing. WebP colour profiles are ignored: the pixels are drawn as sRGB. The `image-webp`
+golden shows lossless and lossy WebP next to the PNG they were made from, then a 4x2 picture with transparency, whose
+invisible orange pixel must not tint its neighbours. `cwebp` made the first two assets from `rnl-test-image.png`
+(`-lossless -exact -m 6` and `-q 60 -m 6`).
 
 ### Props implemented
 
@@ -4896,9 +4904,8 @@ the reverse — the placeholder decoding while the real source is still pending 
 
 An animated source is decoded whole. `SkCodec::getFrameCount` above one sends the decode down
 `decodeAnimatedImage`, which composes every frame into its own `SkImage` and reads the per-frame durations and the
-loop count off `SkCodec::getFrameInfo` and `getRepetitionCount`. GIF is the one animated format this build has —
-`SkGifDecoder` is in `libskia.a`, over the decoder Skia vendors; the archive carries no WebP symbols at all, so
-animated WebP is a separate issue once the Skia build gains that codec, and APNG is not in Skia.
+loop count off `SkCodec::getFrameInfo` and `getRepetitionCount`. GIF is the one animated format this build has:
+`SkGifDecoder` is in `libskia.a`, over the decoder Skia vendors. Animated WebP is not decoded, and APNG is not in Skia.
 
 A source is therefore one cache entry with N frames, accounted for the bytes of all of them, and a node drawing it
 holds every frame for as long as it draws it — the lifetime rule of #108 with N bitmaps instead of one. Composing
@@ -4968,8 +4975,8 @@ Each is deliberate, and each is a thing to fix rather than a thing to argue abou
   was never attempted. `source.headers` is one instance of this rather than a separate gap: upstream's own
   `fromRawValue<ImageSource>` already parses it onto `ImageSource::headers`, but nothing passes it to a fetch, so it
   is read and never used. Owned by #79's remote-image slice, not tracked as its own deviation.
-- **Animated GIF only.** See *Animated GIF (#257)*. Animated WebP needs a codec this Skia archive does not carry,
-  and APNG is not in Skia at all; both decode to a first frame at best.
+- **Animated GIF only.** See *Animated GIF (#257)*. Animated WebP fails to decode, and APNG, which
+  is not in Skia, decodes to its first frame at best.
 - **No `srcSet` or scale selection.** `ImageShadowNode` picks the best area fit among several sources and we paint
   what it picked, but nothing here reasons about `scale` or a device pixel ratio, because there is no fractional
   scale support yet either.
@@ -7591,9 +7598,9 @@ slice does not do that, deliberately:
 `ScenePainter.cpp` or `GoldenRenderer.cpp` names `GrDirectContext`, `GrBackendRenderTargets` or any `vk*` entry
 point, so no Ganesh or Vulkan object is pulled and `hello_react` needs no Vulkan loader. libpng and zlib are
 compiled **into** the archive (`png_create_write_struct` and `deflate` are defined there, not undefined), so PNG
-encoding adds no system dependency either. The only new link inputs are freetype and fontconfig, which Skia's font
-ports reference and which `rnl_window` already required; they are what `RNL_ENABLE_SKIA` checks for alongside the
-archive itself.
+encoding adds no system dependency either. The new link inputs are freetype and fontconfig, which Skia's font ports
+reference and which `rnl_window` already required, and libwebp; they are what `RNL_ENABLE_SKIA` checks for alongside
+the archive itself.
 
 `rnl_scene_painter` still carries `SK_GANESH;SK_VULKAN;SK_RELEASE`, unchanged from what the window target used to
 set. Those are header-layout switches against a prebuilt archive, not feature switches for this build: dropping
@@ -8463,8 +8470,9 @@ bun run e2e --scenario webgpu-canvas
 ```
 
 A standalone consumer outside the workspace generated autolinking and codegen output from an independent
-copy of the installed package. The consumer has yet to be compiled or run. The `window` job runs `WebGPUAsyncTest`.
-CI sanitizer jobs exercise state tests but omit the real WebGPU Vulkan path and `WebGPUAsyncTest`.
+copy of the installed package. The consumer has yet to be compiled or run. The `window` job runs `WebGPUAsyncTest` and
+`WebGPUImageBitmapTest`. CI's sanitizer jobs build without Skia, so they exercise state tests but omit the real WebGPU
+Vulkan path, both of these tests and `ImagePixelsTest`. Run those under ASan and TSan locally, with Skia enabled.
 
 CMake applies [the patch](../packages/core/patches/react-native-webgpu.patch) to a build copy of the package's
 `cpp/`. Remove the `SurfaceRegistry.h` hook when upstream exposes offscreen frame presentation and attachment.
@@ -8475,12 +8483,20 @@ Drop the `RuntimeContext` overload when upstream can await a future by Dawn inst
 Remove the `AsyncTaskHandle`, `RuntimeContext` and `GPUDevice` teardown hooks when upstream releases pending
 promises, `device.lost` callbacks and undelivered worker jobs before runtime destruction and ignores late completions
 after reload.
+Remove the `RNWebGPU::createImageBitmap` runtime check when upstream settles that promise on the calling runtime, and give
+the decode thread a lifetime of its own first.
 Drop the `GPURenderPassEncoder.cpp` fix when upstream uses `std::nullptr_t` in both `setBindGroup` checks.
 
 Skia uses shared Vulkan images when supported and CPU readback otherwise. The canvas accepts sRGB with `rgba8unorm` or
 `bgra8unorm` and opaque or premultiplied alpha. Configuration rejects Display P3, HDR and devices without
-`implicitDeviceSynchronization` (enabled by default). `createImageBitmap`, view snapshots, video playback and
+`implicitDeviceSynchronization` (enabled by default). View snapshots, video playback and
 native frame import report unsupported errors. `NativeBufferView` logs a warning and mounts empty.
+`createImageBitmap` takes an `ArrayBuffer` or a typed array with a PNG, JPEG, GIF or WebP file and decodes it on a
+worker thread with `decodeImagePixels`. It does not convert colours, and it does not pass on a colour profile. It works
+on the main runtime only and throws on any other: upstream settles it through the main runtime's invoker on every
+platform, and the decode thread ends with the module. It honours `premultiplyAlpha`; upstream ignores the crop, resize,
+orientation and colour space options on every platform. A `Blob` is refused, because this platform has no `BlobModule`
+to make one. The `webgpu-image-bitmap` scenario checks exact texture bytes and a drawn picture.
 A canvas restored after hiding or suspension can remain empty until the next draw.
 Renderer device loss copies each shared canvas's latest frame again, so each canvas keeps that frame's source
 texture (width × height × 4 bytes) until its next draw. A frame presented before Vulkan returns can use readback
