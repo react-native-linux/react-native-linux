@@ -955,14 +955,16 @@ jobs:
           cmake --build build/dev --target rnl_core_hermes_tests
           ctest --preset dev -R 'WebGPU(Async|ImageBitmap)Test'
 
-      # The PipeWire suite skips itself without a server to start, so a skip here means an incomplete apt list. The
-      # allocation test replaces operator new, which the sanitizer jobs cannot.
+      # The PipeWire suite, which skips itself without a server to start, runs only here and so without a sanitizer. The
+      # allocation test replaces operator new, which the sanitizer jobs cannot. So a skip or an empty filter must fail.
       - name: Test sound against PipeWire
         run: |
           set -euo pipefail
-          build/dev/bin/rnl_core_hermes_tests \
-            --gtest_filter='AudioApiPipeWireTest.*:AudioApiPlayerTest.AllocatesNothingOnTheRealtimeThread' | tee /tmp/rnl-audio.log
-          ! grep -q SKIPPED /tmp/rnl-audio.log
+          for filter in 'AudioApiPipeWireTest.*' AudioApiPlayerTest.AllocatesNothingOnTheRealtimeThread; do
+            build/dev/bin/rnl_core_hermes_tests --gtest_filter="$filter" | tee /tmp/rnl-audio.log
+            grep -q '^\[  PASSED  \] [1-9]' /tmp/rnl-audio.log
+            if grep -q SKIPPED /tmp/rnl-audio.log; then exit 1; fi
+          done
 
       - name: Report ccache and disk usage
         if: always()
@@ -1123,8 +1125,19 @@ jobs:
       - *window_restore_ccache
       - *window_configure_ccache
       - *autolink_cpp_libraries
+      # #1060: T3 Code plays no sound, so this window must not need the sound library.
+      - name: Autolink without react-native-audio-api
+        run: |
+          jq 'del(.dependencies["react-native-audio-api"])' /tmp/rnl-autolink-config.json > /tmp/rnl-t3code-autolink.json
+          node scripts/autolink.ts /tmp/rnl-t3code-autolink.json build/autolinking-harness
       - *window_configure
       - *window_build
+      - name: Require a window without libpipewire
+        run: |
+          set -euo pipefail
+          readelf -d build/dev/bin/rnl_window | tee /tmp/rnl-window.dynamic
+          grep -q libwayland-client /tmp/rnl-window.dynamic
+          if grep libpipewire /tmp/rnl-window.dynamic; then exit 1; fi
       - name: Build rnl_inject
         run: cmake --build build/dev --target rnl_inject
       - *window_install_cage
