@@ -579,6 +579,7 @@ TEST_F(ProgrammaticFocusRingTest, OptionsInTheCommandHelpersListCount) {
                                     .name = "focus",
                                     .args = folly::dynamic::array(folly::dynamic::object("focusVisible", false))}});
 
+    EXPECT_EQ(takeFocusedTags(), (std::vector<Tag>{kInvokerTag}));
     EXPECT_FALSE(drawsFocusRing(kInvokerTag));
 
     dispatcher_->dispatchCommands({{.tag = kFirstButtonTag, .name = "focus", .args = folly::dynamic::array()}});
