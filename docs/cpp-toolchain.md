@@ -3216,7 +3216,7 @@ sudo apt-get install -y build-essential git cmake ninja-build ccache python3 pkg
   libcurl4-openssl-dev libsqlite3-dev libssl-dev libicu-dev libfreetype-dev libfontconfig-dev \
   libwebp-dev
 # react-native-audio-api, which the test harness links
-sudo apt-get install -y libpipewire-0.3-dev pipewire pipewire-bin wireplumber dbus-daemon
+sudo apt-get install -y libfdk-aac-dev libpipewire-0.3-dev pipewire pipewire-bin wireplumber dbus-daemon
 export CC=clang-18 CXX=clang++-18
 
 # Unit tests, coverage and sanitizers
@@ -8465,19 +8465,41 @@ tarballs it unpacks. A scenario that needs this sets `"harnessAutolinking": true
 `build/dev/CMakeCache.txt` and refuses to start the run, with exit status 2 and both commands above, when the
 window was configured without that file.
 
-### Sound (#1060)
+### Sound (#1060, #1061)
 
 An app that links [react-native-audio-api 1.0.1](https://www.npmjs.com/package/react-native-audio-api/v/1.0.1) plays
-through PipeWire 0.3.50 or newer. Other apps do not link it. CMake accepts only that package version, because
-[the patch](../packages/core/patches/react-native-audio-api.patch) belongs to it. Drop a hunk when upstream stops
-unlocking a `Locker` twice, releases an offline context's promises before the runtime goes, marks a render as running
-before its thread starts, drains the graph of a finished render, suspends a context whose player waits for an output,
-cleans up a failed decoder once (1.0.3 does), rejects when a promise job throws, refuses sound with more channels than
-its 32, or limits the memory a file's header can claim. The hunk that turns MP3 and FLAC on stays.
+through PipeWire 0.3.50 or newer and decodes AAC with fdk-aac 2.0 or newer. Other apps link neither. CMake accepts only
+that package version, because [the patch](../packages/core/patches/react-native-audio-api.patch) belongs to it. Drop a
+hunk when upstream stops unlocking a `Locker` twice, releases an offline context's promises before the runtime goes,
+marks a render as running before its thread starts, drains the graph of a finished render, suspends a context whose
+player waits for an output, cleans up a failed decoder once (1.0.3 does), rejects when a promise job throws, refuses
+sound with more channels than its 32, limits the memory a file's header can claim, limits a decoded sound to 2^28
+samples, keeps the decoder's own error message, or drains a file source's old frames before the audio thread reads again
+after a seek. The hunk in `AudioFileSourceNode.cpp` can go when an empty file source sets up its channels. Those that
+turn MP3 and FLAC on, hand MP4 to our decoder and replace miniaudio's resampling stay.
 
 CMake downloads [miniaudio 0.11.26](https://github.com/mackron/miniaudio/releases/tag/0.11.26) by checksum and uses it in
-place of the package's 0.11.21, which keeps an MP3 encoder's padding in the sound. WAV, MP3 and FLAC decode. Add
-`flac` to `resolver.assetExts` in the app's Metro config to bundle such a file.
+place of the package's 0.11.21, which keeps an MP3 encoder's padding in the sound.
+
+| Sound | Result |
+| --- | --- |
+| WAV, MP3, FLAC | decoded |
+| AAC-LC in an MP4 file (`.m4a`, `.mp4`) | decoded |
+| HE-AAC in an MP4 file | decoded by the complete fdk-aac, such as Arch's. Ubuntu and Fedora ship it without HE-AAC, and the sound is then rejected |
+| Ogg, HLS, AAC without a container (ADTS), xHE-AAC, encrypted or fragmented MP4 | rejected by name |
+
+A decoded sound starts and ends where the original did, without the encoder's padding, so it loops without a gap. Every
+format is resampled by the package's r8brain, which repeats the first and the last frame beyond the edges.
+
+- Add `flac` to `resolver.assetExts` in the app's Metro config to bundle such a file, as on Android and iOS.
+- A damaged AAC frame becomes silence of its length. What a damaged MP3 or FLAC gives is up to miniaudio. A file that is
+  cut off ends there.
+- A sound of more than 2^28 samples of all channels, 46 minutes of stereo at 48 kHz, is rejected.
+- HE-AAC files whose encoder counts the decoder's own delay in the edit list start about 20 ms late in the sound. Apple's
+  do not.
+- `createFileSource` plays these files too, but its loop has a gap (#1069).
+- fdk-aac's licence grants no patent rights. Whether an app that ships or uses AAC needs a patent licence is for its
+  publisher to check.
 
 - While no sound server or output is there, a started context stays `running` and its `currentTime` stands still. Sound
   returns with the output, within 5 seconds after a server restart. Everything started in between then begins together,
@@ -8486,11 +8508,59 @@ place of the package's 0.11.21, which keeps an MP3 encoder's padding in the soun
   again.
 - A playing context that the app forgets keeps playing until `suspend()`, `close()` or a reload. A silent one still
   renders, so suspend it to save power.
-- Recording, FFmpeg, AAC, volume, route and interruption events are missing (#1061, #1070). `AudioManager` denies
+- Recording, FFmpeg, volume, route and interruption events are missing (#1070). `AudioManager` denies
   permissions, lists no devices and reports a system volume of 1.
 
 `AudioApiPipeWireTest` starts its own server and session bus and records what its sinks play. The `audio-api` scenario
-runs the package's JavaScript.
+runs the package's JavaScript and decodes one bundled file each of AAC, MP3 and FLAC. CI has Ubuntu's fdk-aac, so there
+the HE-AAC tests only expect the rejection. Run `AudioApiDecoderTest.cpp` with the complete library after a change to the
+decoder.
+
+The sounds `packages/core/assets/rnl-test-*.{m4a,mp3,flac}` come from this script and macOS's `afconvert`, LAME 3.100 and
+FFmpeg 8 (`afconvert` also stores the time of the run):
+
+```python
+# fixtures.py
+import math, struct, wave
+
+def write(name, rate, channels):
+    with wave.open(name + ".wav", "wb") as file:
+        file.setparams((len(channels), 2, rate, 0, "NONE", ""))
+        file.writeframes(b"".join(struct.pack("<%dh" % len(channels), *frame) for frame in zip(*channels)))
+
+def noise(count, span):
+    state, samples = 1, []
+    for _ in range(count):
+        state = (state * 1103515245 + 12345) & 0x7FFFFFFF
+        samples.append((state >> 15) % span - span // 2)
+    return samples
+
+def tone(count, rate, frequency, phase, peak):
+    return [round(peak * math.sin(2 * math.pi * frequency * index / rate + phase)) for index in range(count)]
+
+write("noise", 44100, [noise(8820, 16384)])
+write("noise-8821", 44100, [noise(8821, 16)])
+write("noise-192k", 192000, [noise(38400, 16)])
+write("loop", 44100, [tone(4410, 44100, 440, math.pi / 2, 16384)])
+write("surround", 48000, [tone(9600, 48000, frequency, 0, 8000) for frequency in (500, 1000, 1500, 60, 2000, 2500)])
+write("tiny", 44100, [noise(900, 256)])
+```
+
+```bash
+python3 fixtures.py
+for name in noise loop; do afconvert -f m4af -d aac -b 96000 $name.wav rnl-test-$name.m4a; done
+afconvert -f m4af -d aach -b 32000 noise.wav rnl-test-noise-he.m4a
+lame -b 128 --cbr noise.wav rnl-test-noise-cbr.mp3
+lame -V 4 noise.wav rnl-test-noise-vbr.mp3
+lame -b 128 --cbr loop.wav rnl-test-loop.mp3
+lame -b 32 --cbr --resample 44.1 tiny.wav rnl-test-tiny.mp3
+encode() { ffmpeg -y -i "$1.wav" "${@:3}" -fflags +bitexact -flags:a +bitexact "rnl-test-$2"; }
+# The encoder's noise substitution is random, so a seek would not repeat it.
+encode noise noise-edit.m4a -c:a aac -aac_pns 0 -b:a 96k
+encode surround surround.m4a -c:a aac -b:a 192k
+encode tiny tiny.m4a -c:a aac -b:a 24k
+for name in noise noise-8821 noise-192k loop tiny; do encode $name $name.flac -metadata_header_padding 0; done
+```
 
 ### WebGPU canvas presentation (#924, #925)
 
