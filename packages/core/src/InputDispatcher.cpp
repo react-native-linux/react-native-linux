@@ -39,6 +39,8 @@
 namespace react_native_linux {
 
 namespace {
+bool isModifierKey(std::string_view key) { return key == "Shift" || key == "Control" || key == "Alt" || key == "Meta"; }
+
 /** The content purpose as the `[rnl-ime]` trace spells it, which is what an e2e scenario asserts on. */
 std::string_view describeContentPurpose(TextInputContentPurpose contentPurpose) {
     switch (contentPurpose) {
@@ -88,9 +90,8 @@ bool readPreventScroll(const folly::dynamic& args) {
 }
 
 /**
- * The `focusVisible` a `focus` command named explicitly, or nothing when it did not — missing and malformed both
- * read as absent, the same tolerance `readPreventScroll` applies, so an absent value falls back to the ordinary
- * keyboard-visible default rather than to a guessed boolean.
+ * The `focusVisible` a `focus` command named, or nothing when it is missing or malformed; `dispatchCommands` then
+ * decides.
  */
 std::optional<bool> readFocusVisible(const folly::dynamic& args) {
     if (!args.isObject()) {
@@ -431,6 +432,14 @@ void InputDispatcher::dispatch(const std::vector<InputEvent>& events) {
     syncFocusables();
 
     for (const InputEvent& event : events) {
+        // A release, a motion or a wheel says nothing new about what the user is holding. Nor does a modifier press:
+        // the Super or Alt of a window switch arrives alone from someone who is using the mouse.
+        if (event.kind == InputEventKind::KeyPress && !isModifierKey(event.key)) {
+            focusModel_.noteInput(FocusOrigin::Keyboard);
+        } else if (event.kind == InputEventKind::PointerButtonPress || event.kind == InputEventKind::TouchDown) {
+            focusModel_.noteInput(FocusOrigin::Pointer);
+        }
+
         if (isKeyEvent(event)) {
             dispatchKeyEvent(event);
 
@@ -501,17 +510,19 @@ void InputDispatcher::dispatchCommands(const std::vector<SceneCommand>& commands
         refreshFocusables();
 
         // A hidden view refuses focus, so a `focus()` from its own `onBlur` must not take it from the screen over it.
-        if (const auto target = syncedRoot_ == nullptr ? nullptr : shadowNodeWithTag(syncedRoot_, command.tag);
-            target != nullptr && mountedNode(target->getFamily()).isHidden) {
+        const auto target = syncedRoot_ == nullptr ? nullptr : shadowNodeWithTag(syncedRoot_, command.tag);
+        if (target != nullptr && mountedNode(target->getFamily()).isHidden) {
             continue;
         }
 
-        const std::optional<bool> focusVisible = readFocusVisible(command.args);
-        const FocusTransition transition = focusVisible.has_value()
-                                               ? focusModel_.focusTagWithVisibility(command.tag, focusVisible.value())
-                                               : focusModel_.focusTag(command.tag, FocusOrigin::Keyboard);
+        // A text field shows its ring however it was focused, as browsers match `:focus-visible` on one.
+        const bool isRingVisible =
+            readFocusVisible(command.args)
+                .value_or((target != nullptr && isTextInputComponent(target->getComponentName())) ||
+                          focusModel_.showsRingOnProgrammaticFocus());
 
-        applyFocusTransition(transition, readPreventScroll(command.args));
+        applyFocusTransition(focusModel_.focusTagWithVisibility(command.tag, isRingVisible),
+                             readPreventScroll(command.args));
     }
 }
 

@@ -112,6 +112,24 @@ TEST(FocusModelTest, AKeyboardFocusShowsTheRingAndAPointerFocusHidesItAgain) {
     EXPECT_FALSE(model.isFocusVisible());
 }
 
+TEST(FocusModelTest, AProgrammaticFocusDrawsTheRingAfterAKeyOrWhileTheFocusedNodeShowsOne) {
+    FocusModel model = modelWithThreeFocusables();
+
+    EXPECT_FALSE(model.showsRingOnProgrammaticFocus());
+
+    model.noteInput(FocusOrigin::Keyboard);
+
+    EXPECT_TRUE(model.showsRingOnProgrammaticFocus());
+
+    model.noteInput(FocusOrigin::Pointer);
+
+    EXPECT_FALSE(model.showsRingOnProgrammaticFocus());
+
+    model.focusTagWithVisibility(kAlpha, true);
+
+    EXPECT_TRUE(model.showsRingOnProgrammaticFocus());
+}
+
 struct FocusVisibilityCase {
     bool requestedVisibility;
 };

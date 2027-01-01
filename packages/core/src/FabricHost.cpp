@@ -434,7 +434,7 @@ void FabricHost::injectFocusCommand(facebook::react::Tag tag) {
     facebook::react::ShadowView syntheticFocusTarget;
 
     syntheticFocusTarget.tag = tag;
-    mountingManager_->dispatchCommand(syntheticFocusTarget, "focus", folly::dynamic::object());
+    mountingManager_->dispatchCommand(syntheticFocusTarget, "focus", folly::dynamic::object("focusVisible", true));
 }
 
 bool FabricHost::advanceScroll(double frameMilliseconds, std::optional<double> elapsedMilliseconds) {

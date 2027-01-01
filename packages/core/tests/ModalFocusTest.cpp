@@ -117,6 +117,13 @@ protected:
         dispatcher_->dispatchCommands({{.tag = tag, .name = "focus", .args = folly::dynamic::object()}});
     }
 
+    bool drawsFocusRing(Tag tag) {
+        const react_native_linux::SceneSnapshot scene = mountingManager_->snapshotScene();
+
+        return std::ranges::any_of(
+            scene, [tag](const auto& primitive) { return primitive.tag == tag && primitive.focusRing; });
+    }
+
     /** Every `tag:type` the emitters produced since the last call. */
     std::vector<std::string> takeEvents() { return std::exchange(*events_, {}); }
 
@@ -391,13 +398,6 @@ protected:
         return takeFocusedTags();
     }
 
-    bool drawsFocusRing(Tag tag) {
-        const react_native_linux::SceneSnapshot scene = mountingManager_->snapshotScene();
-
-        return std::ranges::any_of(
-            scene, [tag](const auto& primitive) { return primitive.tag == tag && primitive.focusRing; });
-    }
-
     const std::shared_ptr<const ShadowNode> first_{screen(kFirstScreenTag, {field(kFieldTag)})};
     const std::shared_ptr<const ShadowNode> second_{screen(kSecondScreenTag, {field(kModalFieldTag)})};
 };
@@ -517,6 +517,74 @@ TEST_F(FocusAcrossScreensTest, RestoringDoesNotScrollTheNodeIntoView) {
 
     EXPECT_EQ(commitAndTakeFocusedTags({shown(page)}), (std::vector<Tag>{kInvokerTag}));
     EXPECT_TRUE(mountingManager_->takeCommands().empty());
+}
+
+class ProgrammaticFocusRingTest : public ModalFocusTest {
+protected:
+    void SetUp() override {
+        ModalFocusTest::SetUp();
+        present({button(kInvokerTag), button(kFirstButtonTag), field(kFieldTag)});
+        dispatcher_->dispatch({});
+    }
+
+    bool ringsAfterFocusing(Tag tag) {
+        focus(tag);
+
+        return drawsFocusRing(tag);
+    }
+};
+
+TEST_F(ProgrammaticFocusRingTest, NoInputYetDrawsNoRing) { EXPECT_FALSE(ringsAfterFocusing(kFirstButtonTag)); }
+
+TEST_F(ProgrammaticFocusRingTest, AClickOrATouchAfterAKeyDrawsNoRing) {
+    dispatcher_->dispatch({keyPress("a"), press(700, 500)});
+
+    EXPECT_FALSE(ringsAfterFocusing(kFirstButtonTag));
+
+    dispatcher_->dispatch({keyPress("a"), InputEvent{.kind = InputEventKind::TouchDown, .surfacePoint = {700, 500}}});
+
+    EXPECT_FALSE(ringsAfterFocusing(kInvokerTag));
+}
+
+TEST_F(ProgrammaticFocusRingTest, AKeyAsTheLastInputDrawsTheRing) {
+    dispatcher_->dispatch({press(700, 500), keyPress("a")});
+
+    EXPECT_TRUE(ringsAfterFocusing(kFirstButtonTag));
+}
+
+TEST_F(ProgrammaticFocusRingTest, ALoneModifierAfterAClickDrawsNoRing) {
+    dispatcher_->dispatch({press(700, 500), keyPress("Shift"), keyPress("Control"), keyPress("Alt"), keyPress("Meta")});
+
+    EXPECT_FALSE(ringsAfterFocusing(kFirstButtonTag));
+}
+
+TEST_F(ProgrammaticFocusRingTest, TheRingOfTheFocusedViewCarriesOver) {
+    dispatcher_->dispatchCommands(
+        {{.tag = kInvokerTag, .name = "focus", .args = folly::dynamic::object("focusVisible", true)}});
+
+    EXPECT_TRUE(ringsAfterFocusing(kFirstButtonTag));
+}
+
+TEST_F(ProgrammaticFocusRingTest, AnExplicitFocusVisibleStillWins) {
+    dispatcher_->dispatch({keyPress("a")});
+    dispatcher_->dispatchCommands(
+        {{.tag = kInvokerTag, .name = "focus", .args = folly::dynamic::object("focusVisible", false)}});
+
+    EXPECT_FALSE(drawsFocusRing(kInvokerTag));
+}
+
+TEST_F(ProgrammaticFocusRingTest, TabAfterwardsDrawsTheRing) {
+    dispatcher_->dispatch({press(700, 500)});
+    focus(kInvokerTag);
+    dispatcher_->dispatch({keyPress("Tab")});
+
+    EXPECT_TRUE(drawsFocusRing(kFirstButtonTag));
+}
+
+TEST_F(ProgrammaticFocusRingTest, ATextFieldKeepsItsRingAfterAClick) {
+    dispatcher_->dispatch({press(700, 500)});
+
+    EXPECT_TRUE(ringsAfterFocusing(kFieldTag));
 }
 
 /** `onShow`'s `ref.focus()` and `autoFocus` arrive as commands, which drain after the present and so win. */

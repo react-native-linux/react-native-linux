@@ -6202,9 +6202,13 @@ a node Tab or `focus()` reaches inside a `<ScrollView>` is revealed rather than 
   same `SceneCommand` queue `ScrollController::dispatchCommands` already drains; `FabricHost::advanceScroll` hands
   the frame's commands to both, exactly as `dispatchInput` splits one frame's events between the scroll and
   pointer routers. A `focus` call that names `focusVisible` explicitly gets exactly that ring state, through
-  `FocusModel::focusTagWithVisibility`; one that does not defaults to `FocusOrigin::Keyboard` — programmatic focus
-  draws the ring, matching the `:focus-visible` spec's own default for script-initiated focus. `preventScroll:
-  true` is the one thing that suppresses the scroll-into-view below; `blur()` and `isFocused()` remain deferred.
+  `FocusModel::focusTagWithVisibility`. One that does not follows the browsers' `:focus-visible` rule (#1066):
+  the ring is drawn when the focused node shows one or the last input was a key, and not after a click or a touch
+  or before any input; a `<TextInput>` always draws it. A lone Shift, Ctrl, Alt or Super press is not a key here, so
+  switching windows from the keyboard draws none. react-native-windows reads the previous focus state the same way. The
+  platform's own `Alert` names `focusVisible`, because Enter presses the button it focuses.
+  `preventScroll: true` is the one thing that suppresses the scroll-into-view below; `blur()` and `isFocused()`
+  remain deferred.
 - **Scroll-into-view.** Every focus change that lands on a node inside a `<ScrollView>` reveals it, unless the
   `focus()` call that caused it asked for `preventScroll`. `computeScrollIntoViewOffset` in `FocusModel.cpp` is
   the whole of the arithmetic — one axis of `Element.scrollIntoView({block: "nearest"})`, kept where the coverage
@@ -6236,7 +6240,8 @@ ring at all. `hello_react --focus-click <bundle> <output.png> <x> <y>` is the se
 
 `packages/core/goldens/focus-command.png` is the scroll-into-view regression proof: `hello_react
 --focus-command-golden <bundle> <output.png> <tag>` runs `packages/core/test-bundles/focus-scroll-list.js`, then
-`FabricHost::injectFocusCommand` synthesises a `focus` `dispatchCommand` for `tag` directly — the same way
+`FabricHost::injectFocusCommand` synthesises a `focus` `dispatchCommand` for `tag` directly, naming
+`focusVisible` so that the ring shows which row took the focus — the same way
 `--focus-click` synthesises the pointer events a click would have produced, rather than relying on the bundle's
 own `dispatchCommand` call, which schedules a rendering update on the runtime scheduler instead of queuing
 synchronously — and `runFocusCommandedFabricBundle` reads the scene back after exactly one frame.

@@ -1,0 +1,20 @@
+{
+  "name": "focus-programmatic-tab",
+  "bundle": "focus-programmatic.js",
+  "ready": "focus-programmatic: committed",
+  "frames": 600,
+  "steps": [
+    "sleep 500",
+    "click 100 120",
+    "await focus-programmatic: topFocus on beta",
+    "sleep 200",
+    "key Tab press",
+    "key Tab release",
+    "sleep 500"
+  ],
+  "expect": ["focus-programmatic: topFocus on beta", "focus-programmatic: topFocus on gamma"],
+  "screenshot": {
+    "golden": "focus-programmatic-tab.png",
+    "maxDifferentPixels": 1
+  }
+}
