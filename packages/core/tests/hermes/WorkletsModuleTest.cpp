@@ -230,8 +230,9 @@ TEST(WorkletsModuleTest, UIJobsRunWithoutAnAnimationFrame) {
     reactHost.loadScript(std::make_unique<facebook::react::JSBigStdString>("requestAnimationFrame(() => {});"),
                          "frame.js");
     reactHost.drainJavaScriptThread();
+    const auto uiScheduler = reactHost.worklets().uiScheduler();
     int runs = 0;
-    std::thread([&reactHost, &runs] { reactHost.worklets().uiScheduler()->scheduleOnUI([&runs] { ++runs; }); }).join();
+    std::thread([&uiScheduler, &runs] { uiScheduler->scheduleOnUI([&runs] { ++runs; }); }).join();
 
     reactHost.dispatchAnimationFrames(kFirstTick, true);
     reactHost.drainJavaScriptThread();
