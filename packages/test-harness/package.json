@@ -45,6 +45,7 @@
     "metro-symbolicate": "0.87.4",
     "nullthrows": "1.1.1",
     "pretty-format": "29.7.0",
+    "react-native-audio-api": "1.0.1",
     "react-native-document-scanner-plugin": "2.0.4",
     "react-native-nitro-modules": "0.37.2",
     "react-native-screens": "4.28.0",

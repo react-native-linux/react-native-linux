@@ -1729,6 +1729,38 @@ if(RNL_OP_SQLITE_ROOT)
     target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_OP_SQLITE)
 endif()
 
+if(RNL_AUDIO_API_ROOT)
+    set(RNL_AUDIO_API_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/patches/react-native-audio-api.patch")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RNL_AUDIO_API_ROOT}/package.json" "${RNL_AUDIO_API_PATCH}")
+    file(READ "${RNL_AUDIO_API_ROOT}/package.json" RNL_AUDIO_API_PACKAGE_JSON)
+    string(JSON RNL_AUDIO_API_VERSION GET "${RNL_AUDIO_API_PACKAGE_JSON}" version)
+    if(NOT RNL_AUDIO_API_VERSION STREQUAL "1.0.1")
+        message(FATAL_ERROR "Linux requires react-native-audio-api 1.0.1, found ${RNL_AUDIO_API_VERSION}")
+    endif()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(RNL_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=0.3.50)
+
+    set(RNL_AUDIO_API_CPP "${CMAKE_CURRENT_BINARY_DIR}/react-native-audio-api/cpp")
+    file(REMOVE_RECURSE "${RNL_AUDIO_API_CPP}")
+    file(COPY "${RNL_AUDIO_API_ROOT}/common/cpp/" DESTINATION "${RNL_AUDIO_API_CPP}")
+    execute_process(COMMAND patch --batch --forward --fuzz=0 -p1 -i "${RNL_AUDIO_API_PATCH}"
+        WORKING_DIRECTORY "${RNL_AUDIO_API_CPP}" COMMAND_ERROR_IS_FATAL ANY)
+
+    # FFmpeg, Opus and Vorbis are binaries the package downloads for phones. AudioThreadGuard replaces the global
+    # operator new, which only its own test may do. React Native's targets pass C++ flags on, so the C FFT stands alone.
+    file(GLOB_RECURSE RNL_AUDIO_API_SOURCES "${RNL_AUDIO_API_CPP}/audioapi/*.cpp")
+    list(FILTER RNL_AUDIO_API_SOURCES EXCLUDE REGEX "/(FfmpegDecoder|AudioThreadGuard)\\.cpp$")
+    add_library(rnl_audio_fft OBJECT
+        "${RNL_AUDIO_API_CPP}/audioapi/libs/pffft/pffft.c" "${RNL_AUDIO_API_CPP}/audioapi/dsp/r8brain/fft/pffft_double.c")
+    target_include_directories(rnl_audio_fft SYSTEM PUBLIC "${RNL_AUDIO_API_CPP}")
+    target_compile_options(rnl_audio_fft PRIVATE -w)
+    add_library(rnl_audio_api OBJECT ${RNL_AUDIO_API_SOURCES})
+    target_compile_definitions(rnl_audio_api PUBLIC RN_AUDIO_API_STATIC_EXTERNAL_LIBS_DISABLED=1
+        PRIVATE MA_NO_LIBOPUS=1 MA_NO_LIBVORBIS=1 $<$<STREQUAL:${CMAKE_SYSTEM_PROCESSOR},x86_64>:HAVE_X86_SSE2=1>)
+    target_compile_options(rnl_audio_api PRIVATE -w -fexceptions -frtti)
+    target_link_libraries(rnl_audio_api PUBLIC callinvoker jsi rnl_audio_fft)
+endif()
+
 if(RNL_WEBGPU_ROOT)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" OR NOT TARGET rnl_skia)
         message(FATAL_ERROR "react-native-webgpu requires Linux x86_64 with Skia")

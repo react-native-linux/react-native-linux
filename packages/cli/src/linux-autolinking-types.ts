@@ -48,10 +48,11 @@ const documentScanner = {
   rule: "document-scanner",
 } as const;
 
-type CoreLibraryRule = "nitro" | "op-sqlite" | "unistyles" | "webgpu";
+type CoreLibraryRule = "audio-api" | "nitro" | "op-sqlite" | "unistyles" | "webgpu";
 
 const coreLibraryRules: ReadonlyMap<string, CoreLibraryRule> = new Map([
   ["@op-engineering/op-sqlite", "op-sqlite"],
+  ["react-native-audio-api", "audio-api"],
   ["react-native-nitro-modules", "nitro"],
   ["react-native-unistyles", "unistyles"],
   ["react-native-webgpu", "webgpu"],

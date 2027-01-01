@@ -142,6 +142,7 @@ const hostLibraries: ReadonlyMap<string, LibraryPackage> = new Map([
   ["libfreetype.so.6", { arch: "freetype2", debian: "libfreetype6" }],
   ["libgcc_s.so.1", { arch: "gcc-libs", debian: "libgcc-s1" }],
   ["libm.so.6", { arch: "glibc", debian: "libc6" }],
+  ["libpipewire-0.3.so.0", { arch: "libpipewire", debian: "libpipewire-0.3-0t64" }],
   ["libstdc++.so.6", { arch: "gcc-libs", debian: "libstdc++6" }],
   ["libsystemd.so.0", { arch: "systemd-libs", debian: "libsystemd0" }],
   ["libvulkan.so.1", { arch: "vulkan-icd-loader", debian: "libvulkan1" }],

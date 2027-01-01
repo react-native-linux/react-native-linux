@@ -206,6 +206,7 @@ jobs:
             libfmt-dev \
             libgoogle-glog-dev \
             libcurl4-openssl-dev \
+            libpipewire-0.3-dev \
             libsqlite3-dev \
             libssl-dev \
             libsystemd-dev \
@@ -356,6 +357,7 @@ jobs:
             libfreetype-dev \
             libgoogle-glog-dev \
             libcurl4-openssl-dev \
+            libpipewire-0.3-dev \
             libsqlite3-dev \
             libssl-dev \
             libsystemd-dev \
@@ -510,6 +512,7 @@ jobs:
               "cxxModuleCMakeListsPath": "$scaffolded_library/android/CMakeLists.txt",
               "cxxModuleHeaderName": "CppSmokeImpl"}}},
             "@op-engineering/op-sqlite": {"root": "$op_sqlite", "platforms": {}},
+            "react-native-audio-api": {"root": "$GITHUB_WORKSPACE/packages/test-harness/node_modules/react-native-audio-api", "platforms": {}},
             "react-native-document-scanner-plugin": {"root": "$GITHUB_WORKSPACE/packages/test-harness/node_modules/react-native-document-scanner-plugin", "platforms": {}},
             "react-native-nitro-modules": {"root": "$nitro", "platforms": {}},
             "react-native-share": {"root": "$GITHUB_WORKSPACE/packages/test-harness/node_modules/react-native-share", "platforms": {}},
@@ -823,6 +826,7 @@ jobs:
             libfreetype-dev \
             libgoogle-glog-dev \
             libcurl4-openssl-dev \
+            libpipewire-0.3-dev \
             libsqlite3-dev \
             libssl-dev \
             libsystemd-dev \

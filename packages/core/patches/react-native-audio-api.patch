@@ -1,0 +1,120 @@
+--- a/audioapi/core/AudioContext.cpp
++++ b/audioapi/core/AudioContext.cpp
+@@ -130,7 +130,8 @@
+     return false;
+   }
+ 
+-  if (getState() != ContextState::SUSPENDED) {
++  // getState() answers SUSPENDED while the player waits for its output, which still has to be told to suspend.
++  if (state_.load(std::memory_order_acquire) != ContextState::SUSPENDED) {
+     audioPlayer_->suspend();
+     waitForRenderQuiescence();
+ 
+--- a/audioapi/core/OfflineAudioContext.cpp
++++ b/audioapi/core/OfflineAudioContext.cpp
+@@ -56,6 +56,10 @@
+   // Control-message body: no locking. Serialized by `scheduleAudioEvent`
+   // (sync under `driverMutex_`, or drained on the offline render thread which
+   // already holds `driverMutex_` around `processGraph`).
++  if (refuseAfterShutdown(*promise)) {
++    return;
++  }
++
+   if (!renderingStarted_ || getState() == ContextState::CLOSED) {
+     promise->reject(
+         "Cannot resume an offline audio context that is not started or already closed.");
+@@ -74,6 +78,10 @@
+     double when,
+     const std::shared_ptr<ContextStateResolver> &promise) {
+   // Control-message body: no locking (see `resume`).
++  if (refuseAfterShutdown(*promise)) {
++    return false;
++  }
++
+   auto frame = static_cast<size_t>(when * getSampleRate());
+   frame = RENDER_QUANTUM_SIZE * ((frame + RENDER_QUANTUM_SIZE - 1) / RENDER_QUANTUM_SIZE);
+ 
+@@ -153,6 +161,10 @@
+ }
+ 
+ void OfflineAudioContext::startRendering(const std::shared_ptr<ContextRenderResolver> &promise) {
++  if (refuseAfterShutdown(*promise)) {
++    return;
++  }
++
+   if (renderingStarted_) {
+     promise->reject("Offline audio rendering has already started.");
+     return;
+@@ -161,6 +173,31 @@
+   renderingStarted_ = true;
+   resultPromise_ = promise;
+   renderAudio(nullptr);
++}
++
++bool OfflineAudioContext::refuseAfterShutdown(const ContextPromiseResolver &promise) const {
++  const bool stopped = stopRendering_.load(std::memory_order_acquire);
++  if (stopped) {
++    promise.reject("The offline audio context was shut down.");
++  }
++  return stopped;
++}
++
++void OfflineAudioContext::shutdown() {
++  {
++    std::scoped_lock lock(driverMutex_);
++    stopRendering_.store(true, std::memory_order_release);
++  }
++  if (renderThread_.joinable()) {
++    renderThread_.join();
++  }
++
++  std::unordered_map<size_t, std::shared_ptr<ContextStateResolver>> suspends;
++  std::shared_ptr<ContextRenderResolver> result;
++  std::scoped_lock lock(driverMutex_);
++  getGraph()->enableProducerSelfDrain();
++  suspends.swap(scheduledSuspends_);
++  result.swap(resultPromise_);
+ }
+ 
+ std::shared_ptr<ConvolverThreadPool> OfflineAudioContext::getConvolverThreadPool() {
+--- a/audioapi/core/OfflineAudioContext.h
++++ b/audioapi/core/OfflineAudioContext.h
+@@ -26,6 +26,11 @@
+   bool suspend(double when, const std::shared_ptr<ContextStateResolver> &promise);
+   void startRendering(const std::shared_ptr<ContextRenderResolver> &promise);
+ 
++  /// @brief Ends rendering for good and releases the promises this context stores, which own it in turn.
++  /// Operations still queued on the promise lane are refused afterwards.
++  /// @note Call before the runtime goes, and never from the render thread.
++  void shutdown();
++
+   /// @brief Always null, so convolver tails are computed inline on the render thread.
+   std::shared_ptr<ConvolverThreadPool> getConvolverThreadPool() override;
+ 
+@@ -45,6 +50,7 @@
+   std::thread renderThread_;
+   std::atomic<bool> stopRendering_{false};
+ 
++  bool refuseAfterShutdown(const ContextPromiseResolver &promise) const;
+   void renderAudio(const std::shared_ptr<ContextStateResolver> &resumePromise);
+ 
+   bool isDriverRunning() const override;
+--- a/audioapi/core/utils/Locker.h
++++ b/audioapi/core/utils/Locker.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <mutex>
++#include <utility>
+ 
+ namespace audioapi {
+ 
+@@ -43,7 +44,7 @@
+ 
+   void unlock() {
+     if (lockPtr_ != nullptr) {
+-      lockPtr_->unlock();
++      std::exchange(lockPtr_, nullptr)->unlock();
+     }
+   }
+ 
