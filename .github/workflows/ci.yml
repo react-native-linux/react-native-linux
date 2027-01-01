@@ -206,6 +206,7 @@ jobs:
             libfmt-dev \
             libgoogle-glog-dev \
             libcurl4-openssl-dev \
+            libfdk-aac-dev \
             libpipewire-0.3-dev \
             libsqlite3-dev \
             libssl-dev \
@@ -357,6 +358,7 @@ jobs:
             libfreetype-dev \
             libgoogle-glog-dev \
             libcurl4-openssl-dev \
+            libfdk-aac-dev \
             libpipewire-0.3-dev \
             libsqlite3-dev \
             libssl-dev \
@@ -826,6 +828,7 @@ jobs:
             libfreetype-dev \
             libgoogle-glog-dev \
             libcurl4-openssl-dev \
+            libfdk-aac-dev \
             libpipewire-0.3-dev \
             libsqlite3-dev \
             libssl-dev \
@@ -1132,12 +1135,12 @@ jobs:
           node scripts/autolink.ts /tmp/rnl-t3code-autolink.json build/autolinking-harness
       - *window_configure
       - *window_build
-      - name: Require a window without libpipewire
+      - name: Require a window without libpipewire and fdk-aac
         run: |
           set -euo pipefail
           readelf -d build/dev/bin/rnl_window | tee /tmp/rnl-window.dynamic
           grep -q libwayland-client /tmp/rnl-window.dynamic
-          if grep libpipewire /tmp/rnl-window.dynamic; then exit 1; fi
+          if grep -E "libpipewire|libfdk-aac" /tmp/rnl-window.dynamic; then exit 1; fi
       - name: Build rnl_inject
         run: cmake --build build/dev --target rnl_inject
       - *window_install_cage

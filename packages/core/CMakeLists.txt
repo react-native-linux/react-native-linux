@@ -1739,12 +1739,22 @@ if(RNL_AUDIO_API_ROOT)
     endif()
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(RNL_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=0.3.50)
+    pkg_check_modules(RNL_FDK_AAC IMPORTED_TARGET fdk-aac>=2.0.0)
+    if(NOT RNL_FDK_AAC_FOUND)
+        message(FATAL_ERROR "react-native-audio-api needs fdk-aac 2.0 or newer: libfdk-aac-dev on Debian and Ubuntu, "
+            "libfdk-aac on Arch, fdk-aac-free-devel on Fedora")
+    endif()
+    # The package's miniaudio 0.11.21 keeps an MP3 encoder's padding in the sound.
+    file(DOWNLOAD https://raw.githubusercontent.com/mackron/miniaudio/0.11.26/miniaudio.h
+        "${CMAKE_CURRENT_BINARY_DIR}/miniaudio/miniaudio.h"
+        EXPECTED_HASH SHA256=6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e)
 
     set(RNL_AUDIO_API_CPP "${CMAKE_CURRENT_BINARY_DIR}/react-native-audio-api/cpp")
     file(REMOVE_RECURSE "${RNL_AUDIO_API_CPP}")
     file(COPY "${RNL_AUDIO_API_ROOT}/common/cpp/" DESTINATION "${RNL_AUDIO_API_CPP}")
     execute_process(COMMAND patch --batch --forward --fuzz=0 -p1 -i "${RNL_AUDIO_API_PATCH}"
         WORKING_DIRECTORY "${RNL_AUDIO_API_CPP}" COMMAND_ERROR_IS_FATAL ANY)
+    file(COPY "${CMAKE_CURRENT_BINARY_DIR}/miniaudio/miniaudio.h" DESTINATION "${RNL_AUDIO_API_CPP}/audioapi/libs/miniaudio")
 
     # FFmpeg, Opus and Vorbis are binaries the package downloads for phones. AudioThreadGuard replaces the global
     # operator new, which only its own test may do. React Native's targets pass C++ flags on, so the C FFT stands alone.
@@ -1758,11 +1768,14 @@ if(RNL_AUDIO_API_ROOT)
     target_compile_definitions(rnl_audio_api PUBLIC RN_AUDIO_API_STATIC_EXTERNAL_LIBS_DISABLED=1
         PRIVATE MA_NO_LIBOPUS=1 MA_NO_LIBVORBIS=1 $<$<STREQUAL:${CMAKE_SYSTEM_PROCESSOR},x86_64>:HAVE_X86_SSE2=1>)
     target_compile_options(rnl_audio_api PRIVATE -w -fexceptions -frtti)
+    target_include_directories(rnl_audio_api PRIVATE src)
     target_link_libraries(rnl_audio_api PUBLIC callinvoker jsi rnl_audio_fft)
 
-    target_sources(rnl_react_core PRIVATE src/AudioApiModule.cpp src/AudioApiPipeWire.cpp src/AudioApiPlayer.cpp)
+    target_sources(rnl_react_core PRIVATE src/AudioApiDecoder.cpp src/AudioApiModule.cpp src/AudioApiMp4.cpp
+        src/AudioApiPipeWire.cpp src/AudioApiPlayer.cpp src/AudioApiResampler.cpp)
     target_compile_definitions(rnl_react_core PRIVATE RNL_ENABLE_AUDIO_API)
-    target_link_libraries(rnl_react_core PRIVATE rnl_audio_api rnl_audio_fft PkgConfig::RNL_PIPEWIRE)
+    target_link_libraries(rnl_react_core PRIVATE rnl_audio_api rnl_audio_fft PkgConfig::RNL_FDK_AAC
+        PkgConfig::RNL_PIPEWIRE)
 endif()
 
 if(RNL_WEBGPU_ROOT)

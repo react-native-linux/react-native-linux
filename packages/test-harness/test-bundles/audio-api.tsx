@@ -1,10 +1,16 @@
 import { AppRegistry, Text } from "react-native";
-import { AudioContext, AudioManager, OfflineAudioContext } from "react-native-audio-api";
+import { AudioContext, AudioManager, OfflineAudioContext, decodeAudioData } from "react-native-audio-api";
 
 const SAMPLE_RATE = 48_000;
 const FRAMES = 480;
 const LEVEL = 0.25;
 const FREQUENCY = 440;
+
+const sounds = {
+  AAC: require("../../core/assets/rnl-test-noise.m4a"),
+  FLAC: require("../../core/assets/rnl-test-noise.flac"),
+  MP3: require("../../core/assets/rnl-test-noise-cbr.mp3"),
+};
 
 const report = (line: string): void => console.log(`audio-api: ${line}`);
 
@@ -22,6 +28,14 @@ const renderOffline = async (): Promise<void> => {
   const samples = rendered.getChannelData(0);
 
   report(`rendered ${rendered.length} frames, all ${samples.every((sample) => sample === LEVEL) ? LEVEL : "WRONG"}`);
+};
+
+const decodeBundledSounds = async (): Promise<void> => {
+  for (const [format, sound] of Object.entries(sounds)) {
+    const { duration, length } = await decodeAudioData(sound, SAMPLE_RATE);
+
+    report(`${format} decoded ${length} frames, ${duration} seconds`);
+  }
 };
 
 /** The scene runs without a sound server. */
@@ -46,6 +60,7 @@ const check = async (): Promise<void> => {
 
   report(`${AudioManager.getDevicePreferredSampleRate()} Hz, recording ${permission}`);
   await renderOffline();
+  await decodeBundledSounds();
   await startWithoutServer();
   report("complete");
 };

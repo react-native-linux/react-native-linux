@@ -39,6 +39,7 @@ const scopedSourcePaths: readonly string[] = [
   "packages/core/src/AnimationFrameQueue.cpp",
   "packages/core/src/Appearance.cpp",
   "packages/core/src/AsyncStorage.cpp",
+  "packages/core/src/AudioApiMp4.cpp",
   "packages/core/src/AutomationProtocol.cpp",
   "packages/core/src/BeastWebSocketClient.cpp",
   "packages/core/src/Clipboard.cpp",
