@@ -20,6 +20,7 @@ import { findExecutable, findLavapipeIcd } from "./window-golden.ts";
 import { injectorBinaryPath, windowBinaryPath } from "./e2e-processes.ts";
 import type { Rig } from "./fixture-window.ts";
 import type { WindowRun } from "./e2e/t3code.ts";
+import { exerciseComposer } from "./t3code-composer.ts";
 import { gradeScreenshot } from "./e2e/grade.ts";
 import { isRecord } from "./e2e/fields.ts";
 import path from "node:path";
@@ -51,8 +52,10 @@ const artifactsDirectory = path.join(repositoryRoot, "build", "e2e", SCENARIO_NA
 const fixtureDirectory = path.join(repositoryRoot, "build", "t3code");
 const bundlePath = path.join(fixtureDirectory, "index.linux.bundle.js");
 const overlayDirectory = path.join(fixtureDirectory, OVERLAY_DIRECTORY_NAME);
-/** Only t3-expo-ui's variants work without harness-only imports in apps/mobile/src (#707). */
-const variantsDirectory = path.join(repositoryRoot, "packages", "test-harness", "modules", "t3-expo-ui", "src");
+/** The modules whose variants import nothing but T3 Code's own files from apps/mobile/src (#707). */
+const variantsDirectories = ["t3-expo-ui", "t3-composer-editor"].map((name) =>
+  path.join(repositoryRoot, "packages", "test-harness", "modules", name, "src"),
+);
 const checkout = path.resolve(argv[CHECKOUT_ARGUMENT_INDEX] ?? env["T3CODE_ROOT"] ?? "");
 const mobileRoot = path.join(checkout, "apps", "mobile");
 const serverEntry = path.join(checkout, "apps", "server", "src", "bin.ts");
@@ -202,6 +205,7 @@ const runWithServer = async (server: Server, baseDirectory: string, rig: Rig): P
           await seedThreads(baseDirectory, runT3);
           await exerciseThreads(session);
           await exerciseCodeFence(session, baseDirectory, runT3);
+          await exerciseComposer(session);
         }),
       rig,
       scenario: { env: {}, name: SCENARIO_NAME, windowFlags: ["--no-decorations", link] },
@@ -227,7 +231,10 @@ const runAgainstServer = async (rig: Rig): Promise<void> => {
 };
 
 const runOnOwnCheckout = async (rig: Rig): Promise<void> => {
-  const variantFailure = installVariants(variantsDirectory, mobileRoot);
+  const variantFailure =
+    variantsDirectories
+      .map((directory) => installVariants(directory, mobileRoot))
+      .find((failure) => failure !== null) ?? null;
   const overlayFailure = variantFailure === null ? installOverlays(repositoryRoot, overlayDirectory, checkout) : null;
 
   if (variantFailure !== null) {
