@@ -52,6 +52,7 @@ struct AudioOutputFormat {
 
 using AudioOutputFactory = std::function<std::unique_ptr<AudioOutput>(AudioOutputListener&, AudioOutputFormat)>;
 
+/** Null when PipeWire's client library cannot run, as without its configuration. */
 std::unique_ptr<AudioOutput> makePipeWireOutput(AudioOutputListener& listener, AudioOutputFormat format);
 
 /** PipeWire, unless a test has replaced it. */
@@ -69,13 +70,10 @@ class AudioApiPlayer;
  */
 class AudioPlayers final {
 public:
-    explicit AudioPlayers(AudioOutputFactory outputFactory);
-
     /** The package creates a player without saying for which runtime, but always on that runtime's thread. */
     static void setCurrent(const std::shared_ptr<AudioPlayers>& players) noexcept;
     static std::shared_ptr<AudioPlayers> current() noexcept;
 
-    std::unique_ptr<AudioOutput> createOutput(AudioOutputListener& listener, AudioOutputFormat format) const;
     /** False once shut down. */
     bool hold(AudioApiPlayer& player, std::shared_ptr<audioapi::AudioContext> context);
     void requestSettle(AudioApiPlayer& player) noexcept;
@@ -84,10 +82,9 @@ public:
 private:
     void settle(AudioApiPlayer* player);
 
-    AudioOutputFactory outputFactory_;
     std::mutex mutex_;
     std::unordered_map<AudioApiPlayer*, std::shared_ptr<audioapi::AudioContext>> held_;
-    std::unique_ptr<SerialWorker> worker_;
+    std::unique_ptr<SerialWorker> worker_ = std::make_unique<SerialWorker>(SerialWorker::OnDestroy::discardQueued);
 };
 
 /**
@@ -126,6 +123,7 @@ private:
     void outputChanged() override;
     void timerExpired() override;
 
+    bool reportMissingServer();
     void takeGraphFromRealtimeThread();
     void armReopenTimer();
 

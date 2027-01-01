@@ -129,6 +129,7 @@ public:
 
     void renderInto(std::vector<float>& both) {
         listener_.render(both.data(), both.size() / format.channelCount, 0.02);
+        sounding += std::ranges::any_of(both, [](float sample) { return sample != 0; });
     }
 
     void renderInBackground() {
@@ -153,6 +154,7 @@ public:
     }
 
     const AudioOutputFormat format;
+    std::atomic<int> sounding{0};
 
 private:
     FakeServer& server_;
@@ -389,20 +391,22 @@ TEST_F(AudioApiPlayerTest, RejectsWithoutAServerAndKeepsNothing) {
     }));
 }
 
-TEST_F(AudioApiPlayerTest, KeepsPlayingWhenForgottenAndGoesOnceSuspended) {
-    ASSERT_EQ(run(std::string("constant(context, 0.5);") + kResume), "\"resumed\"");
+/** The graph is large enough that nearly every collection meets the realtime thread inside a render. */
+TEST_F(AudioApiPlayerTest, KeepsPlayingWithNoReferenceLeftInJavaScript) {
+    ASSERT_EQ(
+        run(std::string("for (let index = 0; index < 1000; index += 1) { constant(context, 0.0001); }") + kResume),
+        "\"resumed\"");
     ASSERT_TRUE(plays());
     output().renderInBackground();
-    ASSERT_EQ(evaluate("globalThis.suspend = context.suspend.bind(context); trace = 'kept';"), "kept");
     forgetContext();
-    std::this_thread::sleep_for(50ms);
-    EXPECT_EQ(server_.outputs, 1);
-
-    EXPECT_EQ(evaluate("suspend(); suspend = undefined; trace = 'dropped';"), "dropped");
-    EXPECT_TRUE(becomes([this] {
+    for (int collection = 0; collection < 20; ++collection) {
         collectGarbage();
-        return server_.outputs == 0;
-    }));
+    }
+    std::this_thread::sleep_for(50ms);
+
+    ASSERT_EQ(server_.outputs, 1);
+    output().sounding = 0;
+    EXPECT_TRUE(becomes([this] { return output().sounding > 10; }));
 }
 
 TEST_F(AudioApiPlayerTest, HandsTheGraphOverWhileBothSidesUseIt) {

@@ -84,14 +84,14 @@ AudioApiModule::AudioApiModule(std::shared_ptr<facebook::react::CallInvoker> jsI
 }
 
 void AudioApiModule::install(Runtime& runtime) {
-    if (events_ != nullptr) {
+    if (players_ != nullptr) {
         return;
     }
 
-    players_ = std::make_shared<AudioPlayers>(audioOutputFactory());
+    players_ = std::make_shared<AudioPlayers>();
     AudioPlayers::setCurrent(players_);
-    events_ = std::make_shared<audioapi::AudioEventHandlerRegistry>(&runtime, jsInvoker_);
-    audioapi::AudioAPIModuleInstaller::injectJSIBindings(&runtime, jsInvoker_, events_);
+    audioapi::AudioAPIModuleInstaller::injectJSIBindings(
+        &runtime, jsInvoker_, std::make_shared<audioapi::AudioEventHandlerRegistry>(&runtime, jsInvoker_));
 
     constexpr const char* factoryName = "createOfflineAudioContext";
     auto create = runtime.global().getPropertyAsFunction(runtime, factoryName).getHostFunction(runtime);
@@ -120,7 +120,6 @@ void AudioApiModule::invalidate() noexcept {
             context->shutdown();
         }
     }
-    events_.reset();
 }
 
 } // namespace react_native_linux

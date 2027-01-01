@@ -1,3 +1,4 @@
+#include "../ScopedEnvironment.h"
 #include "AudioApiProbe.h"
 
 #include <algorithm>
@@ -5,11 +6,14 @@
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <iterator>
 #include <memory>
+#include <spawn.h>
 #include <string>
 #include <sys/wait.h>
 #include <thread>
@@ -24,13 +28,18 @@ using namespace std::chrono_literals;
 /** A program of the test's own sound server, stopped with the object. */
 class Daemon final {
 public:
-    explicit Daemon(const char* program, const char* argument = nullptr, const char* address = nullptr)
-        : process_(::fork()) {
-        if (process_ == 0) {
-            std::freopen("/dev/null", "w", stderr);
-            ::execlp(program, program, argument, address, nullptr);
-            std::_Exit(127);
+    explicit Daemon(std::vector<std::string> command) {
+        std::vector<char*> arguments;
+        for (std::string& argument : command) {
+            arguments.push_back(argument.data());
         }
+        arguments.push_back(nullptr);
+
+        posix_spawn_file_actions_t actions;
+        ::posix_spawn_file_actions_init(&actions);
+        ::posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+        EXPECT_EQ(::posix_spawnp(&process_, arguments[0], &actions, nullptr, arguments.data(), environ), 0);
+        ::posix_spawn_file_actions_destroy(&actions);
     }
 
     Daemon(const Daemon&) = delete;
@@ -39,12 +48,14 @@ public:
     Daemon& operator=(Daemon&&) = delete;
 
     ~Daemon() {
-        ::kill(process_, SIGTERM);
-        ::waitpid(process_, nullptr, 0);
+        if (process_ > 0) {
+            ::kill(process_, SIGTERM);
+            ::waitpid(process_, nullptr, 0);
+        }
     }
 
 private:
-    pid_t process_;
+    pid_t process_{0};
 };
 
 /** A private PipeWire with WirePlumber, which quits without a session bus, and two sinks nobody hears. The application
@@ -58,16 +69,19 @@ protected:
         std::string pattern = (std::filesystem::temp_directory_path() / "rnl-audio-XXXXXX").string();
         ASSERT_NE(::mkdtemp(pattern.data()), nullptr);
         directory_ = pattern;
-        ::setenv("XDG_RUNTIME_DIR", directory_.c_str(), 1);
-        ::setenv("XDG_CONFIG_HOME", directory_.c_str(), 1);
-        ::setenv("XDG_STATE_HOME", directory_.c_str(), 1);
+        for (const char* name : {"XDG_RUNTIME_DIR", "PIPEWIRE_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME"}) {
+            environment_.emplace_back(name, directory_.c_str());
+        }
+        for (const char* name : {"PIPEWIRE_REMOTE", "PIPEWIRE_CORE", "PIPEWIRE_CONFIG_DIR"}) {
+            environment_.emplace_back(name, nullptr);
+        }
         std::filesystem::create_directories(directory_ / "pipewire/pipewire.conf.d");
         std::ofstream(directory_ / "pipewire/pipewire.conf.d/sinks.conf")
             << "context.objects = [" << sink("one", 1000) << sink("two", 500) << "]\n";
         const std::string bus = "unix:path=" + (directory_ / "bus").string();
-        ::setenv("DBUS_SESSION_BUS_ADDRESS", bus.c_str(), 1);
-        bus_ = std::make_unique<Daemon>("dbus-daemon", "--session", ("--address=" + bus).c_str());
-        awaitSocket("bus");
+        environment_.emplace_back("DBUS_SESSION_BUS_ADDRESS", bus.c_str());
+        bus_ = std::make_unique<Daemon>(std::vector<std::string>{"dbus-daemon", "--session", "--address=" + bus});
+        ASSERT_TRUE(appears("bus"));
         host_ = std::make_unique<ReactHost>();
     }
 
@@ -76,7 +90,9 @@ protected:
         sessionManager_.reset();
         server_.reset();
         bus_.reset();
-        std::filesystem::remove_all(directory_);
+        if (!directory_.empty()) {
+            std::filesystem::remove_all(directory_);
+        }
     }
 
     static std::string sink(const std::string& name, int priority) {
@@ -91,18 +107,19 @@ protected:
 
     static void command(const std::string& line) { EXPECT_EQ(std::system((line + " > /dev/null").c_str()), 0) << line; }
 
-    void awaitSocket(const char* name) {
-        for (int attempt = 0; attempt < 500 && !std::filesystem::exists(directory_ / name); ++attempt) {
+    bool appears(const char* socket) {
+        for (int attempt = 0; attempt < 500 && !std::filesystem::exists(directory_ / socket); ++attempt) {
             std::this_thread::sleep_for(10ms);
         }
+        return std::filesystem::exists(directory_ / socket);
     }
 
-    void startServer() {
-        server_ = std::make_unique<Daemon>("pipewire");
-        awaitSocket("pipewire-0");
+    bool startServer() {
+        server_ = std::make_unique<Daemon>(std::vector<std::string>{"pipewire"});
+        return appears("pipewire-0");
     }
 
-    void startSessionManager() { sessionManager_ = std::make_unique<Daemon>("wireplumber"); }
+    void startSessionManager() { sessionManager_ = std::make_unique<Daemon>(std::vector<std::string>{"wireplumber"}); }
 
     void stopServer() {
         sessionManager_.reset();
@@ -143,7 +160,14 @@ report(async () => settled(context.resume()).then((value) => value ?? 'resumed')
         return awaitGlobalString(*host_, "trace");
     }
 
+    std::string settle(const std::string& operation) {
+        loadAudioProbe(*host_, "trace = undefined; report(async () => settled(context." + operation +
+                                   "()).then(() => context.state));");
+        return awaitGlobalString(*host_, "trace");
+    }
+
     std::filesystem::path directory_;
+    std::deque<ScopedEnvironment> environment_;
     std::unique_ptr<Daemon> bus_;
     std::unique_ptr<Daemon> server_;
     std::unique_ptr<Daemon> sessionManager_;
@@ -155,7 +179,7 @@ TEST_F(AudioApiPipeWireTest, RejectsWithoutAServer) {
 }
 
 TEST_F(AudioApiPipeWireTest, FollowsTheDefaultSinkAndWaitsForANewOne) {
-    startServer();
+    ASSERT_TRUE(startServer());
     startSessionManager();
     ASSERT_EQ(start(), "\"resumed\"");
     EXPECT_TRUE(hears("one"));
@@ -170,16 +194,54 @@ TEST_F(AudioApiPipeWireTest, FollowsTheDefaultSinkAndWaitsForANewOne) {
 }
 
 TEST_F(AudioApiPipeWireTest, ComesBackWithTheServerAndALateSessionManager) {
-    startServer();
+    ASSERT_TRUE(startServer());
     startSessionManager();
     ASSERT_EQ(start(), "\"resumed\"");
     EXPECT_TRUE(hears("one"));
 
     stopServer();
     std::this_thread::sleep_for(3s);
-    startServer();
+    ASSERT_TRUE(startServer());
     std::this_thread::sleep_for(1500ms);
     startSessionManager();
+    EXPECT_TRUE(hears("one"));
+}
+
+TEST_F(AudioApiPipeWireTest, ResumesAtOnceWhenTheServerWentWhileSuspended) {
+    ASSERT_TRUE(startServer());
+    startSessionManager();
+    ASSERT_EQ(start(), "\"resumed\"");
+    EXPECT_TRUE(hears("one"));
+    ASSERT_EQ(settle("suspend"), "\"suspended\"");
+
+    stopServer();
+    ASSERT_TRUE(startServer());
+    startSessionManager();
+    EXPECT_EQ(settle("resume"), "\"running\"");
+    EXPECT_TRUE(hears("one"));
+}
+
+TEST_F(AudioApiPipeWireTest, RejectsWithABrokenInstallationAndStartsOnceItWorks) {
+    ASSERT_TRUE(startServer());
+    startSessionManager();
+    {
+        const ScopedEnvironment noConfiguration("PIPEWIRE_CONFIG_DIR", (directory_ / "missing").c_str());
+        EXPECT_EQ(start(), "\"rejected: Failed to resume audio context.\"");
+    }
+    EXPECT_EQ(settle("resume"), "\"running\"");
+    EXPECT_TRUE(hears("one"));
+}
+
+TEST_F(AudioApiPipeWireTest, ClosesAndReloadsWhilePlaying) {
+    ASSERT_TRUE(startServer());
+    startSessionManager();
+    ASSERT_EQ(start(), "\"resumed\"");
+    EXPECT_TRUE(hears("one"));
+    EXPECT_EQ(settle("close"), "\"closed\"");
+
+    host_.reset();
+    host_ = std::make_unique<ReactHost>();
+    ASSERT_EQ(start(), "\"resumed\"");
     EXPECT_TRUE(hears("one"));
 }
 

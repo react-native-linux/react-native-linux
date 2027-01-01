@@ -5,7 +5,6 @@
 #include <vector>
 
 namespace audioapi {
-class IAudioEventHandlerRegistry;
 class OfflineAudioContext;
 } // namespace audioapi
 
@@ -38,7 +37,6 @@ private:
                                             const facebook::jsi::Value* arguments, size_t count);
 
     std::shared_ptr<AudioPlayers> players_;
-    std::shared_ptr<audioapi::IAudioEventHandlerRegistry> events_;
     std::shared_ptr<OfflineContexts> offlineContexts_ = std::make_shared<OfflineContexts>();
 };
 

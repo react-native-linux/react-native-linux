@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <iostream>
-#include <stdexcept>
 #include <thread>
 #include <utility>
 
@@ -28,17 +27,9 @@ AudioOutputFactory& audioOutputFactory() {
     return factory;
 }
 
-AudioPlayers::AudioPlayers(AudioOutputFactory outputFactory)
-    : outputFactory_(std::move(outputFactory)),
-      worker_(std::make_unique<SerialWorker>(SerialWorker::OnDestroy::discardQueued)) {}
-
 void AudioPlayers::setCurrent(const std::shared_ptr<AudioPlayers>& players) noexcept { currentPlayers = players; }
 
 std::shared_ptr<AudioPlayers> AudioPlayers::current() noexcept { return currentPlayers.lock(); }
-
-std::unique_ptr<AudioOutput> AudioPlayers::createOutput(AudioOutputListener& listener, AudioOutputFormat format) const {
-    return outputFactory_(listener, format);
-}
 
 bool AudioPlayers::hold(AudioApiPlayer& player, std::shared_ptr<audioapi::AudioContext> context) {
     const std::lock_guard lock(mutex_);
@@ -108,19 +99,19 @@ bool AudioApiPlayer::start() {
     const std::shared_ptr<audioapi::AudioContext> context = context_.lock();
 
     if (output_ == nullptr) {
-        output_ = players_->createOutput(*this, {.channelCount = channelCount_,
-                                                 .sampleRate = static_cast<int>(sampleRate_),
-                                                 .framesPerCallback = framesPerCallback(latencyHint_)});
+        output_ = audioOutputFactory()(*this, {.channelCount = channelCount_,
+                                               .sampleRate = static_cast<int>(sampleRate_),
+                                               .framesPerCallback = framesPerCallback(latencyHint_)});
+    }
+    if (output_ == nullptr) {
+        return reportMissingServer();
     }
     {
         const std::lock_guard output(*output_);
 
         if (!wanted_) {
             if (!output_->connect()) {
-                if (failedReopens_++ == 0) {
-                    std::cerr << "[audio-api] no PipeWire server to play through\n";
-                }
-                return false;
+                return reportMissingServer();
             }
             if (!players_->hold(*this, context)) {
                 return false;
@@ -190,6 +181,13 @@ bool AudioApiPlayer::settle() {
     }
 
     return wanted_;
+}
+
+bool AudioApiPlayer::reportMissingServer() {
+    if (failedReopens_++ == 0) {
+        std::cerr << "[audio-api] no PipeWire server to play through\n";
+    }
+    return false;
 }
 
 void AudioApiPlayer::takeGraphFromRealtimeThread() {

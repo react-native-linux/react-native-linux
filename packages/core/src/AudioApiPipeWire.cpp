@@ -5,6 +5,7 @@
 #include <pipewire/pipewire.h>
 #include <spa/param/audio/format-utils.h>
 #include <string>
+#include <utility>
 
 namespace react_native_linux {
 namespace {
@@ -18,12 +19,18 @@ public:
     PipeWireOutput(AudioOutputListener& listener, AudioOutputFormat format) : listener_(listener), format_(format) {
         pw_init(nullptr, nullptr);
         loop_.reset(pw_thread_loop_new("rnl-audio", nullptr));
+        if (loop_ == nullptr) {
+            return;
+        }
         pw_loop* const loop = pw_thread_loop_get_loop(loop_.get());
         context_.reset(pw_context_new(loop, nullptr, 0));
+        if (context_ == nullptr) {
+            return;
+        }
         timer_ = pw_loop_add_timer(
             loop, [](void* self, std::uint64_t) { static_cast<PipeWireOutput*>(self)->listener_.timerExpired(); },
             this);
-        pw_thread_loop_start(loop_.get());
+        isUsable_ = pw_thread_loop_start(loop_.get()) >= 0;
     }
 
     PipeWireOutput(const PipeWireOutput&) = delete;
@@ -32,16 +39,20 @@ public:
     PipeWireOutput& operator=(PipeWireOutput&&) = delete;
 
     ~PipeWireOutput() override {
-        pw_thread_loop_stop(loop_.get());
+        if (loop_ != nullptr) {
+            pw_thread_loop_stop(loop_.get());
+        }
         disconnect();
     }
+
+    [[nodiscard]] bool isUsable() const { return isUsable_; }
 
     void lock() override { pw_thread_loop_lock(loop_.get()); }
 
     void unlock() override { pw_thread_loop_unlock(loop_.get()); }
 
     bool connect() override {
-        if (stream_ != nullptr && !connectionLost_) {
+        if (stream_ != nullptr && state() != PW_STREAM_STATE_UNCONNECTED) {
             return true;
         }
 
@@ -50,18 +61,15 @@ public:
         if (core_ == nullptr) {
             return false;
         }
-        connectionLost_ = false;
-        static constexpr pw_core_events kCoreEvents{.version = PW_VERSION_CORE_EVENTS,
-                                                    .error = [](void* self, std::uint32_t id, int, int, const char*) {
-                                                        static_cast<PipeWireOutput*>(self)->handleCoreError(id);
-                                                    }};
-        pw_core_add_listener(core_.get(), &coreHook_, &kCoreEvents, this);
 
         const std::string latency =
             std::to_string(format_.framesPerCallback) + "/" + std::to_string(format_.sampleRate);
         stream_.reset(pw_stream_new(core_.get(), "react-native-audio-api",
                                     pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback",
                                                       PW_KEY_NODE_LATENCY, latency.c_str(), nullptr)));
+        if (stream_ == nullptr) {
+            return false;
+        }
         static constexpr pw_stream_events kStreamEvents{
             .version = PW_VERSION_STREAM_EVENTS,
             .state_changed = [](void* self, pw_stream_state, pw_stream_state,
@@ -82,19 +90,19 @@ public:
         const spa_pod* parameters = spa_format_audio_raw_build(&builder, SPA_PARAM_EnumFormat, &info);
         constexpr auto flags = static_cast<pw_stream_flags>(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS |
                                                             PW_STREAM_FLAG_RT_PROCESS);
-        pw_stream_connect(stream_.get(), PW_DIRECTION_OUTPUT, PW_ID_ANY, flags, &parameters, 1);
+        if (pw_stream_connect(stream_.get(), PW_DIRECTION_OUTPUT, PW_ID_ANY, flags, &parameters, 1) < 0) {
+            disconnect();
+            return false;
+        }
         return true;
     }
 
     void disconnect() override {
-        if (core_ == nullptr) {
-            return;
-        }
-
         // The realtime thread reads `stream_` until the stream is disconnected, and `reset` clears it first.
-        pw_stream_disconnect(stream_.get());
+        if (stream_ != nullptr) {
+            pw_stream_disconnect(stream_.get());
+        }
         stream_.reset();
-        spa_hook_remove(&coreHook_);
         core_.reset();
     }
 
@@ -105,8 +113,7 @@ public:
     }
 
     [[nodiscard]] bool isStreaming() const override {
-        return stream_ != nullptr && !connectionLost_ &&
-               pw_stream_get_state(stream_.get(), nullptr) == PW_STREAM_STATE_STREAMING;
+        return stream_ != nullptr && state() == PW_STREAM_STATE_STREAMING;
     }
 
     void setTimer(int seconds) override {
@@ -115,6 +122,8 @@ public:
     }
 
 private:
+    [[nodiscard]] pw_stream_state state() const { return pw_stream_get_state(stream_.get(), nullptr); }
+
     void process() {
         pw_buffer* const buffer = pw_stream_dequeue_buffer(stream_.get());
         if (buffer == nullptr) {
@@ -122,6 +131,10 @@ private:
         }
 
         spa_data& data = buffer->buffer->datas[0];
+        if (data.data == nullptr) {
+            pw_stream_queue_buffer(stream_.get(), buffer);
+            return;
+        }
         const std::uint32_t stride = format_.channelCount * sizeof(float);
         std::uint64_t frames = data.maxsize / stride;
         if (buffer->requested != 0) {
@@ -141,13 +154,6 @@ private:
         pw_stream_queue_buffer(stream_.get(), buffer);
     }
 
-    void handleCoreError(std::uint32_t id) {
-        if (id == PW_ID_CORE) {
-            connectionLost_ = true;
-            listener_.outputChanged();
-        }
-    }
-
     AudioOutputListener& listener_;
     AudioOutputFormat format_;
     std::unique_ptr<pw_thread_loop, Destroy<pw_thread_loop_destroy>> loop_;
@@ -155,15 +161,15 @@ private:
     std::unique_ptr<pw_core, Destroy<pw_core_disconnect>> core_;
     std::unique_ptr<pw_stream, Destroy<pw_stream_destroy>> stream_;
     spa_source* timer_{nullptr};
-    spa_hook coreHook_{};
     spa_hook streamHook_{};
-    bool connectionLost_{false};
+    bool isUsable_{false};
 };
 
 } // namespace
 
 std::unique_ptr<AudioOutput> makePipeWireOutput(AudioOutputListener& listener, AudioOutputFormat format) {
-    return std::make_unique<PipeWireOutput>(listener, format);
+    auto output = std::make_unique<PipeWireOutput>(listener, format);
+    return output->isUsable() ? std::move(output) : nullptr;
 }
 
 } // namespace react_native_linux

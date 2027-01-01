@@ -2,6 +2,9 @@
 
 #include <chrono>
 #include <gtest/gtest.h>
+#include <jsi/instrumentation.h>
+#include <jsi/jsi.h>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -90,6 +93,39 @@ TEST(AudioApiModuleTest, RampsGainLinearly) {
   return output.every((value, index) => Math.abs(value - Math.min(index / 960, 0.5)) < 1e-6);
 });)JAVASCRIPT"),
               "true");
+}
+
+TEST(AudioApiModuleTest, FreesTheNodesOfAFinishedRender) {
+    ReactHost host;
+    load(host, R"JAVASCRIPT(module.install();
+globalThis.context = createOfflineAudioContext(1, 256, 48000);
+globalThis.sources = Array.from({ length: 1500 }, () => constant(context, 0.5));
+report(async () => (await context.startRendering()).length);)JAVASCRIPT");
+    ASSERT_EQ(awaitGlobalString(host, "trace"), "256");
+
+    std::weak_ptr<facebook::jsi::HostObject> collectedLast;
+    const auto forget = [&host](const char* name) {
+        return onJavaScriptThread<bool>(host, [name](facebook::jsi::Runtime& runtime) {
+            runtime.global().setProperty(runtime, name, facebook::jsi::Value::undefined());
+            runtime.instrumentation().collectGarbage("test");
+            return true;
+        });
+    };
+    onJavaScriptThread<bool>(host, [&collectedLast](facebook::jsi::Runtime& runtime) {
+        const auto object = std::make_shared<facebook::jsi::HostObject>();
+        collectedLast = object;
+        runtime.global().setProperty(runtime, "marker", facebook::jsi::Object::createFromHostObject(runtime, object));
+        return true;
+    });
+
+    // The collector works in the background. Waiting for room in the graph's queue would stop it before the marker.
+    forget("sources");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    for (int attempt = 0; attempt < 10 && !collectedLast.expired(); ++attempt) {
+        forget("marker");
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    EXPECT_TRUE(collectedLast.expired());
 }
 
 TEST(AudioApiModuleTest, PlaysFasterAndHigher) {
