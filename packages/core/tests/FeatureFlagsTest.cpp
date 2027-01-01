@@ -43,6 +43,10 @@ TEST_F(FeatureFlagsTest, BoundsAReactCommitThatAnimationFramesKeepOvertaking) {
     EXPECT_TRUE(facebook::react::ReactNativeFeatureFlags::preventShadowTreeCommitExhaustion());
 }
 
+TEST_F(FeatureFlagsTest, HandsReactTheViewsTheRenderThreadCloned) {
+    EXPECT_TRUE(facebook::react::ReactNativeFeatureFlags::updateRuntimeShadowNodeReferencesOnCommitThread());
+}
+
 TEST_F(FeatureFlagsTest, LeavesOptimizedAnimatedPropUpdatesOff) {
     EXPECT_FALSE(facebook::react::ReactNativeFeatureFlags::optimizedAnimatedPropUpdates());
 }
