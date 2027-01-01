@@ -8491,12 +8491,12 @@ Skia uses shared Vulkan images when supported and CPU readback otherwise. The ca
 `bgra8unorm` and opaque or premultiplied alpha. Configuration rejects Display P3, HDR and devices without
 `implicitDeviceSynchronization` (enabled by default). View snapshots, video playback and
 native frame import report unsupported errors. `NativeBufferView` logs a warning and mounts empty.
-`createImageBitmap` takes an `ArrayBuffer` or a typed array with a PNG, JPEG, GIF or WebP file, decodes it on a worker
-thread with `decodeImagePixels`. It does not convert colours, and it does not pass on a colour profile. It works on the
-main runtime only and throws on any other: upstream settles it through the main runtime's invoker on every platform, and
-the decode thread ends with the module. It honours `premultiplyAlpha`; upstream ignores the crop, resize, orientation
-and colour space options on every platform. A `Blob` is refused, because this platform has no `BlobModule` to make one.
-The `webgpu-image-bitmap` scenario checks exact texture bytes and a drawn picture.
+`createImageBitmap` takes an `ArrayBuffer` or a typed array with a PNG, JPEG, GIF or WebP file and decodes it on a
+worker thread with `decodeImagePixels`. It does not convert colours, and it does not pass on a colour profile. It works
+on the main runtime only and throws on any other: upstream settles it through the main runtime's invoker on every
+platform, and the decode thread ends with the module. It honours `premultiplyAlpha`; upstream ignores the crop, resize,
+orientation and colour space options on every platform. A `Blob` is refused, because this platform has no `BlobModule`
+to make one. The `webgpu-image-bitmap` scenario checks exact texture bytes and a drawn picture.
 A canvas restored after hiding or suspension can remain empty until the next draw.
 Renderer device loss copies each shared canvas's latest frame again, so each canvas keeps that frame's source
 texture (width × height × 4 bytes) until its next draw. A frame presented before Vulkan returns can use readback
