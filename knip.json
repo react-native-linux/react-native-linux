@@ -36,7 +36,8 @@
         "test-bundles/op-sqlite-reload.tsx",
         "test-bundles/rn-share.tsx",
         "test-bundles/screen-chrome-blur.tsx",
-        "test-bundles/webgpu-canvas.tsx"
+        "test-bundles/webgpu-canvas.tsx",
+        "test-bundles/webgpu-image-bitmap.tsx"
       ],
       "project": ["src/**/*.tsx", "scripts/**/*.ts"],
       "ignoreDependencies": [

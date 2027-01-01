@@ -1,0 +1,69 @@
+#include "OnJavaScriptThread.h"
+#include "ReactHost.h"
+
+#include <cxxreact/JSBigString.h>
+#include <gtest/gtest.h>
+#include <memory>
+#include <string>
+
+namespace react_native_linux {
+namespace {
+
+// packages/core/assets/rnl-test-alpha.webp
+constexpr char kPrelude[] = R"JS(
+globalThis.nativeModuleProxy.WebGPUModule.install();
+const picture = Uint8Array.from([
+  0x52, 0x49, 0x46, 0x46, 0x40, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+  0x56, 0x50, 0x38, 0x4c, 0x34, 0x00, 0x00, 0x00, 0x2f, 0x03, 0x40, 0x00,
+  0x10, 0x05, 0x41, 0xb6, 0xcd, 0x20, 0x86, 0x78, 0x88, 0xdb, 0x4f, 0x83,
+  0x4c, 0xc0, 0x62, 0xeb, 0x2a, 0x89, 0xd0, 0x5e, 0x64, 0x02, 0x16, 0xdb,
+  0xab, 0x7f, 0x10, 0x49, 0x54, 0x42, 0x90, 0x6d, 0xb3, 0x9b, 0x1d, 0x6d,
+  0xe6, 0x0b, 0x4e, 0xa9, 0xf0, 0xbf, 0xc5, 0xa5, 0x65, 0x06, 0x03, 0x00
+]);
+const decode = (bytes, options) => RNWebGPU.createImageBitmap(bytes, options);
+)JS";
+
+void load(ReactHost& host, const std::string& body) {
+    host.loadScript(std::make_unique<facebook::react::JSBigStdString>(kPrelude + body), "WebGPUImageBitmapTest.js");
+}
+
+std::string settle(const std::string& promise) {
+    ReactHost host;
+
+    load(host, promise + R"JS(.then(
+  (bitmap) => { globalThis.outcome = bitmap.width + "x" + bitmap.height; },
+  (error) => { globalThis.outcome = String(error.message); },
+);)JS");
+
+    return awaitGlobalString(host, "outcome");
+}
+
+TEST(WebGPUImageBitmapTest, ATypedArrayAndItsBufferDecode) {
+    EXPECT_EQ(settle("decode(picture)"), "4x2");
+    EXPECT_EQ(settle("decode(picture.buffer, { premultiplyAlpha: 'none' })"), "4x2");
+}
+
+TEST(WebGPUImageBitmapTest, ABrokenFileRejects) {
+    const std::string message = "[webgpu] createImageBitmap could not decode the bytes as PNG, JPEG, GIF or WebP";
+
+    EXPECT_EQ(settle("decode(picture.slice(0, 50))"), message);
+    EXPECT_EQ(settle("decode(new Uint8Array(0))"), message);
+}
+
+TEST(WebGPUImageBitmapTest, TheHostCanGoWhilePicturesDecode) {
+    for (int round = 0; round < 20; ++round) {
+        ReactHost host;
+
+        load(host, R"JS(
+for (let index = 0; index < 50; index += 1) {
+  decode(picture).then(() => { globalThis.decoded = (globalThis.decoded ?? 0) + 1; });
+}
+globalThis.started = "yes";
+)JS");
+
+        EXPECT_EQ(awaitGlobalString(host, "started"), "yes");
+    }
+}
+
+} // namespace
+} // namespace react_native_linux

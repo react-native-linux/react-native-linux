@@ -1,0 +1,15 @@
+{
+  "name": "webgpu-image-bitmap",
+  "bundle": "webgpu-image-bitmap.tsx",
+  "ready": "webgpu-image-bitmap: drawn",
+  "frames": 300,
+  "harnessAutolinking": true,
+  "steps": ["sleep 100"],
+  "expect": ["webgpu-image-bitmap: drawn"],
+  "reject": ["webgpu-image-bitmap: FAILED"],
+  "screenshot": {
+    "golden": "webgpu-image-bitmap.png",
+    "crop": { "left": 0, "top": 0, "width": 170, "height": 140 },
+    "maxDifferentPixels": 1
+  }
+}

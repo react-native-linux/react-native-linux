@@ -4,11 +4,9 @@
 #include "CurlHttpClient.h"
 #include "ImageContent.h"
 #include "ImageDecoder.h"
+#include "ImagePixels.h"
 #include "include/codec/SkCodec.h"
 #include "include/codec/SkCodecAnimation.h"
-#include "include/codec/SkGifDecoder.h"
-#include "include/codec/SkJpegDecoder.h"
-#include "include/codec/SkPngDecoder.h"
 #include "include/core/SkAlphaType.h"
 #include "include/core/SkBitmap.h"
 #include "include/core/SkColor.h"
@@ -16,9 +14,9 @@
 #include "include/core/SkData.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
+#include "include/core/SkPixmap.h"
 #include "include/core/SkSpan.h"
 
-#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -30,6 +28,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -47,14 +46,6 @@ constexpr uint16_t kSuccessStatusClass = 2;
 // NSURLRequest's default. Without one, a server that stops answering on an open connection would keep the source
 // pending, and its `onError` unsent, for the life of the process.
 constexpr uint32_t kDownloadTimeoutMilliseconds = 60'000;
-
-// Only the three formats the pinned Skia archive was built with; its release name carries `jpegd`, libpng is
-// compiled into the archive, and the GIF decoder is the one Skia vendors. Passing the decoder list
-// explicitly rather than relying on `SkCodecs::Register` keeps the supported set visible here instead of
-// depending on which objects the linker happened to pull in. WebP is deliberately absent: the archive carries no
-// WebP symbols at all, so there is nothing to register. See *Image* in docs/cpp-toolchain.md.
-constexpr std::array<SkCodecs::Decoder, 3> kImageDecoders{SkPngDecoder::Decoder(), SkJpegDecoder::Decoder(),
-                                                          SkGifDecoder::Decoder()};
 
 sk_sp<SkData> readImageBytes(const ResolvedImageSource& source) {
     if (source.kind == ImageSourceKind::Data) {
@@ -142,6 +133,19 @@ std::shared_ptr<const DecodedImageFrames> decodeAnimatedImage(SkCodec& codec) {
                            .repetitionCount = codec.getRepetitionCount()});
 }
 
+sk_sp<SkImage> decodeWithoutCodec(const SkData& bytes) {
+    const std::optional<ImagePixels> pixels = decodeImagePixels({bytes.bytes(), bytes.size()}, kPremul_SkAlphaType);
+
+    if (!pixels.has_value()) {
+        return nullptr;
+    }
+
+    const SkImageInfo info =
+        SkImageInfo::Make(pixels->width, pixels->height, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+
+    return SkImages::RasterFromPixmapCopy(SkPixmap(info, pixels->rgba.data(), info.minRowBytes()));
+}
+
 /**
  * One source the worker owes a decode. A local one is just its URI, resolved on the worker; a remote one is queued
  * only once its download has finished, as the bytes it downloaded or as the failure that ended it.
@@ -181,23 +185,16 @@ std::shared_ptr<const DecodedImageFrames> decodeImageSource(QueuedDecode& queued
         return nullptr;
     }
 
-    const std::unique_ptr<SkCodec> codec = SkCodec::MakeFromData(bytes, kImageDecoders);
+    const std::unique_ptr<SkCodec> codec = makeImageCodec(bytes);
 
-    if (codec == nullptr) {
-        reportNativeError("image", "no PNG, JPEG or GIF codec matched " + uri);
-
-        return nullptr;
-    }
-
-    if (codec->getFrameCount() > 1) {
+    if (codec != nullptr && codec->getFrameCount() > 1) {
         return decodeAnimatedImage(*codec);
     }
 
-    auto [image, result] = codec->getImage();
+    const sk_sp<SkImage> image = codec == nullptr ? decodeWithoutCodec(*bytes) : std::get<0>(codec->getImage());
 
     if (image == nullptr) {
-        reportNativeError("image", "decoding " + uri + " failed with SkCodec result " +
-                                       std::to_string(static_cast<int>(result)));
+        reportNativeError("image", "could not decode " + uri + " as PNG, JPEG, GIF or WebP");
 
         return nullptr;
     }

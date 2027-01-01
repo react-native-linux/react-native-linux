@@ -112,6 +112,8 @@ const fixtures: readonly GoldenFixture[] = [
   },
   // Images are reproducible only against the asset packages/core/scripts/make-test-image.ts generates.
   { bundleFileName: "image.js", goldenFileName: "image.png", renderArguments: [], renderFlag: "--golden" },
+  // Issue #1059: lossy, lossless and transparent WebP beside the PNG two of them were made from.
+  { bundleFileName: "image-webp.js", goldenFileName: "image-webp.png", renderArguments: [], renderFlag: "--golden" },
   // Issue #301: the post-`onLoad` tint, proving the settle waits for the handler's commit and not only the decode.
   {
     bundleFileName: "image-onload.js",

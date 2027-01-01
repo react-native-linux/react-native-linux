@@ -146,6 +146,7 @@ const hostLibraries: ReadonlyMap<string, LibraryPackage> = new Map([
   ["libsystemd.so.0", { arch: "systemd-libs", debian: "libsystemd0" }],
   ["libvulkan.so.1", { arch: "vulkan-icd-loader", debian: "libvulkan1" }],
   ["libwayland-client.so.0", { arch: "wayland", debian: "libwayland-client0" }],
+  ["libwebp.so.7", { arch: "libwebp", debian: "libwebp7" }],
   ["libxkbcommon.so.0", { arch: "libxkbcommon", debian: "libxkbcommon0" }],
 ]);
 

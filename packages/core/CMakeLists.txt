@@ -342,6 +342,7 @@ if(RNL_ENABLE_SKIA AND NOT RNL_BUILD_TESTS)
     if(PkgConfig_FOUND)
         pkg_check_modules(RNL_FREETYPE QUIET IMPORTED_TARGET freetype2)
         pkg_check_modules(RNL_FONTCONFIG QUIET IMPORTED_TARGET fontconfig)
+        pkg_check_modules(RNL_WEBP QUIET IMPORTED_TARGET libwebp)
     else()
         list(APPEND RNL_SKIA_MISSING "pkg-config")
     endif()
@@ -352,6 +353,10 @@ if(RNL_ENABLE_SKIA AND NOT RNL_BUILD_TESTS)
 
     if(NOT RNL_FONTCONFIG_FOUND)
         list(APPEND RNL_SKIA_MISSING "fontconfig")
+    endif()
+
+    if(NOT RNL_WEBP_FOUND)
+        list(APPEND RNL_SKIA_MISSING "libwebp")
     endif()
 
     if(NOT EXISTS "${RNL_SKIA_LIBRARY}")
@@ -774,16 +779,17 @@ if(TARGET rnl_skia)
     list(REMOVE_ITEM RNL_IMAGE_MANAGER_SOURCES ${RNL_IMAGE_MANAGER_STUB})
     list(APPEND RNL_IMAGE_MANAGER_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ImageManager.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/ImagePipeline.cpp)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/ImagePipeline.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/ImagePixels.cpp)
     set_property(TARGET react_renderer_imagemanager PROPERTY SOURCES ${RNL_IMAGE_MANAGER_SOURCES})
     # ReactCxxPlatform for react/http/IHttpClient.h: a remote source downloads through src/CurlHttpClient.h (#79).
     target_include_directories(react_renderer_imagemanager PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
                                ${REACT_CXX_PLATFORM_DIR})
 
     # Keyword-less, because the vendored CMakeLists calls target_link_libraries without keywords and the two
-    # signatures cannot be mixed on one target. Skia's codecs need no system library beyond what the archive
-    # already carries: libpng, zlib and libjpeg-turbo are compiled into it.
-    target_link_libraries(react_renderer_imagemanager rnl_skia)
+    # signatures cannot be mixed on one target. The archive carries libpng, zlib and libjpeg-turbo but no WebP codec,
+    # so WebP is the system's libwebp.
+    target_link_libraries(react_renderer_imagemanager rnl_skia PkgConfig::RNL_WEBP)
     # An absolute path for the same reason RNL_BUNDLED_FONT_DIR is one: there is no asset packaging yet, so a
     # relative <Image> source resolves against the assets vendored beside the sources. That belongs with M3.
     target_compile_definitions(react_renderer_imagemanager
