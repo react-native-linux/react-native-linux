@@ -101,7 +101,7 @@ TEST(ScrollIndicatorSceneTest, TheIndicatorClosesTheScrollViewsOpacityLayerAfter
     const SceneSnapshot snapshot = sceneWithScrollView(props).snapshot();
 
     ASSERT_EQ(snapshot.size(), 2U);
-    EXPECT_EQ(snapshot[0].opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(snapshot[0]), std::vector<float>{0.5F});
     EXPECT_EQ(snapshot[0].closesLayers, 0U);
     EXPECT_EQ(snapshot[1].backgroundColorArgb, 0x99A0A6B0U);
     EXPECT_EQ(snapshot[1].closesLayers, 1U);

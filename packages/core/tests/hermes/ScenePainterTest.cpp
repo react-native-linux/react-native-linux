@@ -5,18 +5,24 @@
 #include "SvgPainter.h"
 #include "TextGeometry.h"
 #include "include/core/SkCanvas.h"
+#include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkPixmap.h"
 #include "include/core/SkPoint.h"
 #include "include/core/SkSurface.h"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <gtest/gtest.h>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <yoga/enums/Overflow.h>
@@ -267,6 +273,124 @@ TEST(ScenePainterTest, SkippingWhatTheViewportHidesChangesNoPixel) {
     }
 }
 
+TEST(ScenePainterTest, AnOpacityLayerCutToWhatItsSubtreePaintsChangesNoPixel) {
+    constexpr Size kViewport{.width = 240, .height = 200};
+    constexpr Tag kCard = 2;
+    const Rect frame = makeRect(70.3F, 60.7F, 80, 50);
+    const auto card = [&](const auto& style) {
+        const std::shared_ptr<ViewProps> props = propsWithBackground(blue());
+        props->opacity = 0.5F;
+        style(*props);
+        return makeStyledView(kCard, frame, props);
+    };
+    const auto shadowed = [](ViewProps& props) {
+        props.boxShadow = {facebook::react::BoxShadow{
+            .offsetX = -30, .offsetY = 25, .blurRadius = 12, .spreadDistance = 4, .color = red()}};
+    };
+    const auto transformed = [](const Transform& transform) {
+        return [transform](ViewProps& props) { props.transform = transform; };
+    };
+    const auto plain = [](ViewProps&) {};
+    const auto clippedList = [&](RetainedScene& scene, float angle) {
+        const std::shared_ptr<ViewProps> clip = propsWithBackground(red());
+        clip->yogaStyle.setOverflow(facebook::yoga::Overflow::Hidden);
+        clip->transform = Transform::RotateZ(angle);
+        addChild(scene, kSurfaceTag, makeStyledView(5, makeRect(40, 40, 100.5F, 90.5F), clip));
+        addChild(scene, 5, card(shadowed));
+        addChild(scene, kCard, makeScrollView(3, makeRect(10, 10, 60, 90), {.x = 0, .y = 40}, makeRect(0, 0, 60, 300)));
+        addChild(scene, 3, makePaintedView(4, makeRect(0, 30, 90, 200), blue()));
+    };
+    // Skia rounds the antialiased edge of a rotated clip differently on a canvas that does not hold all of it.
+    constexpr std::string_view kRotatedClip = "rotated clip";
+    constexpr int kRotatedClipTolerance = 12;
+    const auto cards = std::to_array<std::pair<std::string_view, std::function<void(RetainedScene&)>>>({
+        {"shadow", [&](RetainedScene& scene) { addChild(scene, kSurfaceTag, card(shadowed)); }},
+        {"rotated child outside",
+         [&](RetainedScene& scene) {
+             addChild(scene, kSurfaceTag, card(transformed(Transform::RotateZ(0.6F))));
+             addChild(scene, kCard, makePaintedView(3, makeRect(60, 30, 50, 40), red()));
+         }},
+        {"scaled",
+         [&](RetainedScene& scene) {
+             addChild(scene, kSurfaceTag, card(transformed(Transform::Scale(1.7F, 0.6F, 1))));
+         }},
+        {"nested",
+         [&](RetainedScene& scene) {
+             addChild(scene, kSurfaceTag, card(plain));
+             ShadowView inner = card(shadowed);
+             inner.tag = 3;
+             addChild(scene, kCard, inner);
+         }},
+        {"text",
+         [&](RetainedScene& scene) {
+             addChild(scene, kSurfaceTag, card(plain));
+             addChild(scene, kCard, overhangingText(3, makeRect(0, 10, 60, 4), "ÅÊjg Unbreakabletoken", 32, 30));
+         }},
+        {"focus ring",
+         [&](RetainedScene& scene) {
+             addChild(scene, kSurfaceTag, card([](ViewProps& props) { props.backgroundColor = {}; }));
+             scene.setFocus(kCard, true);
+         }},
+        {"blurred image",
+         [&](RetainedScene& scene) {
+             const sk_sp<SkSurface> picture = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(8, 8));
+             picture->getCanvas()->clear(SK_ColorGREEN);
+             const auto frames = std::make_shared<DecodedImageFrames>(
+                 DecodedImageFrames{.frames = {{picture->makeImageSnapshot().release(),
+                                                [](void* image) { SkSafeUnref(static_cast<SkImage*>(image)); }}},
+                                    .frameDurationsMilliseconds = {0}});
+             scene.setDecodedImageProvider([frames](const std::string&) { return frames; });
+             addChild(scene, kSurfaceTag, card(plain));
+             addChild(scene, kCard,
+                      makeImage(3, makeRect(-20, -20, 60, 40), "tile.png", facebook::react::ImageResizeMode::Contain,
+                                SharedColor{}, 9));
+         }},
+        {"clipped list with an indicator", [&](RetainedScene& scene) { clippedList(scene, 0); }},
+        {kRotatedClip, [&](RetainedScene& scene) { clippedList(scene, 0.3F); }},
+    });
+
+    registerApplicationFonts("");
+
+    for (const auto& [name, build] : cards) {
+        RetainedScene scene;
+        scene.createSurfaceRoot(kSurfaceTag, kViewport);
+        build(scene);
+        const SceneSnapshot cut = scene.snapshot();
+        SceneSnapshot whole = cut;
+        for (ScenePrimitive& primitive : whole) {
+            for (SceneOpacityLayer& layer : primitive.opensLayers) {
+                layer.bounds = Rect{.origin = {}, .size = kViewport};
+            }
+        }
+
+        for (const float scale : {1.0F, 1.25F, 2.0F}) {
+            for (const SceneDamage& damage :
+                 {SceneDamage{}, SceneDamage{makeRect(90, 20, 40, 70), makeRect(20, 100, 60, 60)}}) {
+                SCOPED_TRACE(testing::Message() << name << " at " << scale << (damage.empty() ? "" : " damaged"));
+                const auto paint = [&](const SceneSnapshot& snapshot) {
+                    const sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(
+                        static_cast<int>(kViewport.width * scale), static_cast<int>(kViewport.height * scale)));
+                    surface->getCanvas()->clear(SK_ColorWHITE);
+                    surface->getCanvas()->scale(scale, scale);
+                    paintScene(*surface->getCanvas(), snapshot, damage);
+                    SkPixmap pixels;
+                    EXPECT_TRUE(surface->peekPixels(&pixels));
+                    const auto* bytes = static_cast<const uint8_t*>(pixels.addr());
+                    return std::vector<uint8_t>(bytes, bytes + pixels.computeByteSize());
+                };
+                const std::vector<uint8_t> expected = paint(whole);
+                EXPECT_NE(expected, paint({}));
+                const std::vector<uint8_t> actual = paint(cut);
+                int difference = 0;
+                for (size_t index = 0; index < expected.size(); ++index) {
+                    difference = std::max(difference, std::abs(expected[index] - actual[index]));
+                }
+                EXPECT_LE(difference, name == kRotatedClip ? kRotatedClipTolerance : 0);
+            }
+        }
+    }
+}
+
 TEST(ScenePainterTest, LinesThatMixFontSizesAreKeptThoughTheyOutgrowTheirLineHeight) {
     constexpr int kLines = 40;
     constexpr float kLineHeight = 90;
@@ -416,9 +540,9 @@ TEST(ScenePainterTest, ABackdropInAnOpacityLayerFiltersPaintOutsideItAndTheLayer
         };
         const std::vector<uint8_t> absent = render(behind);
         grouped[2].backdropLayers = 1;
-        grouped[2].opensLayers = {1.0F};
+        grouped[2].opensLayers = {{.opacity = 1.0F}};
         const std::vector<uint8_t> opaque = render(grouped);
-        grouped[2].opensLayers = {0.5F};
+        grouped[2].opensLayers = {{.opacity = 0.5F}};
         const std::vector<uint8_t> half = render(grouped);
         const size_t edge = (20 * 64 + 31) * 4 + 1;
         ASSERT_NE(opaque[edge], absent[edge]);

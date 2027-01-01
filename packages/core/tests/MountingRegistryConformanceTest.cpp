@@ -286,7 +286,7 @@ TEST(MountingRegistrySynchronousPropsTest, ACommitThatFollowsASynchronousUpdateR
     const SceneSnapshot animated = mountingManager.snapshotScene();
 
     ASSERT_EQ(animated.size(), 1U);
-    EXPECT_EQ(animated.at(0).opensLayers, std::vector<float>{0.5F});
+    EXPECT_EQ(layerOpacities(animated.at(0)), std::vector<float>{0.5F});
 
     ShadowViewMutationList settling;
 
