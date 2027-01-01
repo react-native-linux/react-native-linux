@@ -1,4 +1,5 @@
 #include "LinuxMountingManager.h"
+#include "ReactNativeFeatureFlagsOverridesLinux.h"
 #include "ShadowTreeTestSupport.h"
 
 #include <algorithm>
@@ -33,6 +34,7 @@ using facebook::react::AnimationMutation;
 using facebook::react::AnimationMutations;
 using facebook::react::AnimationTimestamp;
 using facebook::react::PointerEventsMode;
+using facebook::react::ShadowNodeWrapper;
 using react_native_linux::LinuxMountingManager;
 
 constexpr SurfaceId kSurfaceId = 1;
@@ -308,6 +310,35 @@ TEST_F(AnimationCommitTest, AFrameThatLandsDuringAReactCommitSurvivesTheNextOne)
 
     EXPECT_EQ(boxLayers(), std::vector<float>{});
     EXPECT_TRUE(isBoxPressable());
+    facebook::react::ReactNativeFeatureFlags::dangerouslyReset();
+}
+
+TEST_F(AnimationCommitTest, ReactHoldsAPaintedValueAfterTheRenderThreadCommittedItsView) {
+    facebook::react::ReactNativeFeatureFlags::dangerouslyReset();
+    facebook::react::ReactNativeFeatureFlags::override(
+        std::make_unique<react_native_linux::ReactNativeFeatureFlagsOverridesLinux>());
+    uiManager_->unstable_setAnimationBackend(backend_);
+    const auto reactBox = std::make_shared<ShadowNodeWrapper>(box_);
+    box_->setRuntimeShadowNodeReference(reactBox);
+
+    // One frame with a prop only a commit can apply, on a thread that is not the JavaScript one.
+    AnimatedPropsBuilder opacity;
+    opacity.setOpacity(0.5F);
+    animate(box_, opacity);
+    animatePointerEvents(other_, PointerEventsMode::None);
+
+    ShadowNode::setUseRuntimeShadowNodeReferenceUpdateOnThread(true);
+    // A parent that React did not render again hands back the nodes of the tree it was last given.
+    uiManager_->completeSurface(kSurfaceId,
+                                std::make_shared<std::vector<std::shared_ptr<const ShadowNode>>>(
+                                    shadowTree_->getCurrentRevision().rootShadowNode->getChildren()),
+                                {.source = facebook::react::ShadowTreeCommitSource::React});
+    // Then one it did render again appends the node React holds.
+    box_ = reactBox->shadowNode;
+    completeSurfaceAsReact();
+    ShadowNode::setUseRuntimeShadowNodeReferenceUpdateOnThread(false);
+
+    EXPECT_EQ(boxLayers(), std::vector<float>{0.5F});
     facebook::react::ReactNativeFeatureFlags::dangerouslyReset();
 }
 
