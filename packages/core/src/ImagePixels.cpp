@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstddef>
+#include <new>
 #include <utility>
 #include <webp/decode.h>
 
@@ -39,7 +40,7 @@ std::optional<ImagePixels> decodeWebP(std::span<const uint8_t> encoded, SkAlphaT
 
     if (WebPInitDecoderConfig(&config) == 0 ||
         WebPGetFeatures(encoded.data(), encoded.size(), &config.input) != VP8_STATUS_OK ||
-        !isDecodableSize(config.input.width, config.input.height)) {
+        config.input.has_animation != 0 || !isDecodableSize(config.input.width, config.input.height)) {
         return std::nullopt;
     }
 
@@ -70,20 +71,24 @@ std::unique_ptr<SkCodec> makeImageCodec(sk_sp<SkData> encoded) {
 }
 
 std::optional<ImagePixels> decodeImagePixels(std::span<const uint8_t> encoded, SkAlphaType alphaType) {
-    const std::unique_ptr<SkCodec> codec = makeImageCodec(SkData::MakeWithoutCopy(encoded.data(), encoded.size()));
+    try {
+        const std::unique_ptr<SkCodec> codec = makeImageCodec(SkData::MakeWithoutCopy(encoded.data(), encoded.size()));
 
-    if (codec == nullptr) {
-        return decodeWebP(encoded, alphaType);
-    }
+        if (codec == nullptr) {
+            return decodeWebP(encoded, alphaType);
+        }
 
-    const SkImageInfo info = SkImageInfo::Make(codec->dimensions(), kRGBA_8888_SkColorType, alphaType);
-    ImagePixels pixels = allocatePixels(info.width(), info.height());
+        const SkImageInfo info = SkImageInfo::Make(codec->dimensions(), kRGBA_8888_SkColorType, alphaType);
+        ImagePixels pixels = allocatePixels(info.width(), info.height());
 
-    if (codec->getPixels(info, pixels.rgba.data(), info.minRowBytes()) != SkCodec::kSuccess) {
+        if (codec->getPixels(info, pixels.rgba.data(), info.minRowBytes()) != SkCodec::kSuccess) {
+            return std::nullopt;
+        }
+
+        return pixels;
+    } catch (const std::bad_alloc&) {
         return std::nullopt;
     }
-
-    return pixels;
 }
 
 } // namespace react_native_linux

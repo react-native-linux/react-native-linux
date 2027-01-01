@@ -427,3 +427,35 @@
        }
      }
      if (settledMeanwhile) {
+--- a/rnwgpu/api/RNWebGPU.h
++++ b/rnwgpu/api/RNWebGPU.h
+@@ -81,6 +81,8 @@
+       : NativeObject(CLASS_NAME), _gpu(gpu), _platformContext(platformContext),
+         _callInvoker(callInvoker) {}
+
++  jsi::Runtime *installer = nullptr;
++
+   std::shared_ptr<GPU> getGPU() { return _gpu; }
+
+   bool getFabric() { return true; }
+@@ -176,6 +178,10 @@
+   jsi::Value createImageBitmap(jsi::Runtime &runtime,
+                                const jsi::Value & /*thisVal*/,
+                                const jsi::Value *args, size_t count) {
++    // The promise settles through the main runtime's invoker.
++    if (&runtime != installer) {
++      throw jsi::JSError(runtime, "[webgpu] createImageBitmap works on the main runtime only");
++    }
+     if (count < 1) {
+       throw jsi::JSError(runtime,
+                          "createImageBitmap requires a Blob or ArrayBuffer "
+--- a/rnwgpu/RNWebGPUManager.cpp
++++ b/rnwgpu/RNWebGPUManager.cpp
+@@ -76,6 +76,7 @@
+   auto gpu = std::make_shared<GPU>(*_jsRuntime);
+   auto rnWebGPU =
+       std::make_shared<RNWebGPU>(gpu, _platformContext, _jsCallInvoker);
++  rnWebGPU->installer = _jsRuntime;
+   _gpu = gpu->get();
+
+   _jsRuntime->global().setProperty(*_jsRuntime, "RNWebGPU",

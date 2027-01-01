@@ -5,6 +5,7 @@
 #include "RNWebGPUManager.h"
 #include "async/RuntimeContext.h"
 
+#include <exception>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
@@ -55,11 +56,15 @@ private:
                 return;
             }
 
-            done({.data = std::move(pixels->rgba),
-                  .width = static_cast<size_t>(pixels->width),
-                  .height = static_cast<size_t>(pixels->height),
-                  .format = wgpu::TextureFormat::RGBA8Unorm,
-                  .premultiplied = false});
+            try {
+                done({.data = std::move(pixels->rgba),
+                      .width = static_cast<size_t>(pixels->width),
+                      .height = static_cast<size_t>(pixels->height),
+                      .format = wgpu::TextureFormat::RGBA8Unorm,
+                      .premultiplied = false});
+            } catch (const std::exception& error) {
+                fail(std::string("[webgpu] createImageBitmap failed: ") + error.what());
+            }
         });
     }
 

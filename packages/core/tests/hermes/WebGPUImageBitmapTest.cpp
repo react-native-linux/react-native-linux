@@ -3,6 +3,8 @@
 
 #include <cxxreact/JSBigString.h>
 #include <gtest/gtest.h>
+#include <hermes/hermes.h>
+#include <jsi/jsi.h>
 #include <memory>
 #include <string>
 
@@ -60,18 +62,49 @@ const large = Uint8Array.from([
   0x2f, 0xff, 0xcf, 0xff, 0x03, 0x88, 0x88, 0x08,
 ]);
 globalThis.decoded = 0;
+globalThis.rejected = 0;
 for (let index = 0; index < 8; index += 1) {
-  decode(large).then(() => { globalThis.decoded += 1; });
+  decode(large).then(() => { globalThis.decoded += 1; }, () => { globalThis.rejected += 1; });
 }
 globalThis.started = "yes";
 )JS");
 
     EXPECT_EQ(awaitGlobalString(host, "started"), "yes");
-    EXPECT_LT(onJavaScriptThread<double>(host,
-                                         [](facebook::jsi::Runtime& runtime) {
-                                             return runtime.global().getProperty(runtime, "decoded").asNumber();
-                                         }),
-              8);
+    const auto count = [&host](const char* name) {
+        return onJavaScriptThread<double>(host, [name](facebook::jsi::Runtime& runtime) {
+            return runtime.global().getProperty(runtime, name).asNumber();
+        });
+    };
+
+    EXPECT_LT(count("decoded"), 8);
+    EXPECT_EQ(count("rejected"), 0);
+}
+
+TEST(WebGPUImageBitmapTest, AnotherRuntimeIsRefusedBeforeAPromiseIsMade) {
+    ReactHost host;
+
+    load(host, "globalThis.started = 'yes'; globalThis.boxed = __webgpuWorkletHelpers.box(RNWebGPU);");
+    ASSERT_EQ(awaitGlobalString(host, "started"), "yes");
+
+    const auto boxed =
+        onJavaScriptThread<std::shared_ptr<facebook::jsi::HostObject>>(host, [](facebook::jsi::Runtime& runtime) {
+            return runtime.global().getPropertyAsObject(runtime, "boxed").getHostObject(runtime);
+        });
+    const std::unique_ptr<facebook::jsi::Runtime> worklet = facebook::hermes::makeHermesRuntime();
+
+    worklet->global().setProperty(*worklet, "boxed", facebook::jsi::Object::createFromHostObject(*worklet, boxed));
+
+    const facebook::jsi::Value outcome = worklet->evaluateJavaScript(std::make_shared<facebook::jsi::StringBuffer>(R"JS(
+try {
+  boxed.unbox().createImageBitmap(new Uint8Array(8));
+  "a promise";
+} catch (error) {
+  error.message;
+}
+)JS"),
+                                                                     "worklet.js");
+
+    EXPECT_EQ(outcome.asString(*worklet).utf8(*worklet), "[webgpu] createImageBitmap works on the main runtime only");
 }
 
 } // namespace
