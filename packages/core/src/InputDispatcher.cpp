@@ -90,9 +90,8 @@ bool readPreventScroll(const folly::dynamic& args) {
 }
 
 /**
- * The `focusVisible` a `focus` command named explicitly, or nothing when it did not — missing and malformed both
- * read as absent, the same tolerance `readPreventScroll` applies, so an absent value falls back to the ordinary
- * keyboard-visible default rather than to a guessed boolean.
+ * The `focusVisible` a `focus` command named, or nothing when it is missing or malformed; `dispatchCommands` then
+ * decides.
  */
 std::optional<bool> readFocusVisible(const folly::dynamic& args) {
     if (!args.isObject()) {
