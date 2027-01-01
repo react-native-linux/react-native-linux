@@ -1,6 +1,7 @@
 #include "FrameWake.h"
 
 #include "AnimationFrameQueue.h"
+#include "AutomationServer.h"
 #include "Clipboard.h"
 #include "FrameWakeTestSupport.h"
 #include "LinuxAnimationChoreographer.h"
@@ -12,7 +13,10 @@
 #include <poll.h>
 #include <string>
 #include <sys/eventfd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 #include <react/renderer/mounting/ShadowView.h>
@@ -131,6 +135,28 @@ INSTANTIATE_TEST_SUITE_P(
                      setClipboardText({});
                  }}),
     [](const ::testing::TestParamInfo<Producer>& producer) { return producer.param.name; });
+
+/** The server reads both requests off the socket at once, so the descriptor the loop polls stays quiet after it. */
+TEST(FrameWakeTest, ARequestBufferedBehindAnotherWakesTheLoop) {
+    AutomationServer server(::testing::TempDir() + "rnl-frame-wake-" + std::to_string(::getpid()) + ".sock");
+    const int driver = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    sockaddr_un address{.sun_family = AF_UNIX, .sun_path = {}};
+    const std::string requests = "first\nsecond\n";
+
+    server.socketPath().copy(static_cast<char*>(address.sun_path), sizeof(address.sun_path) - 1);
+    ASSERT_EQ(::connect(driver, reinterpret_cast<const sockaddr*>(&address), sizeof(address)), 0);
+    ASSERT_EQ(::send(driver, requests.data(), requests.size(), 0), static_cast<ssize_t>(requests.size()));
+    takeFrameWake();
+
+    EXPECT_EQ(server.takeRequestLine(), "first");
+    EXPECT_TRUE(takeFrameWake());
+    EXPECT_EQ(server.takeRequestLine(), "second");
+    takeFrameWake();
+    EXPECT_EQ(server.takeRequestLine(), std::nullopt);
+    EXPECT_FALSE(takeFrameWake());
+
+    ::close(driver);
+}
 
 } // namespace
 } // namespace react_native_linux

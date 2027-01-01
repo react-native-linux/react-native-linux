@@ -848,8 +848,6 @@ void serveAutomation(AutomationChannel& automation, react_native_linux::WindowRe
             react_native_linux::AutomationCommand::TakeScreenshot,
             folly::dynamic::object("path", automation.pendingScreenshotPath.value())));
         automation.pendingScreenshotPath.reset();
-
-        return;
     }
 
     const std::optional<std::string> line = automation.server->takeRequestLine();

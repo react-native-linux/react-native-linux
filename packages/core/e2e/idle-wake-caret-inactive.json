@@ -7,7 +7,7 @@
   "maxIdleWaits": 25,
   "windowFlags": ["--no-decorations", "--inject-window-sequence", "{Activated}{Deactivated}"],
   "steps": [
-    "sleep 500",
+    "await activated=0 suspended=0",
     "key Tab press",
     "key Tab release",
     "sleep 3000",

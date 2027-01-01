@@ -575,33 +575,20 @@ bool WaylandWindow::dispatchWithTimeout(std::chrono::nanoseconds timeout, std::s
         timeout = std::chrono::nanoseconds::zero();
     }
 
-    while (true) {
-        const WaylandDispatchOutcome flushOutcome = reportDispatchFailure(wl_display_flush(display_));
+    const WaylandDispatchOutcome flushOutcome = reportDispatchFailure(wl_display_flush(display_));
 
-        if (flushOutcome != WaylandDispatchOutcome::Retry) {
-            if (closesWaylandWindow(flushOutcome)) {
-                wl_display_cancel_read(display_);
+    if (closesWaylandWindow(flushOutcome)) {
+        wl_display_cancel_read(display_);
 
-                return true;
-            }
-
-            break;
-        }
-
-        // Back-pressure on the display socket (#331): block for the same bounded timeout the read side polls
-        // with, then retry the flush, rather than falling through to a read poll that never sends the request.
-        pollfd flushPollDescriptor{.fd = wl_display_get_fd(display_), .events = POLLOUT, .revents = 0};
-        const int flushReadyDescriptors = pollFor({&flushPollDescriptor, 1}, timeout);
-
-        if (flushReadyDescriptors <= 0 || (flushPollDescriptor.revents & POLLOUT) == 0) {
-            wl_display_cancel_read(display_);
-
-            return hasDispatched;
-        }
+        return true;
     }
 
+    // Back-pressure on the display socket (#331): room for the rest of the requests ends the wait too, and the next
+    // call flushes them.
+    const short displayEvents = flushOutcome == WaylandDispatchOutcome::Retry ? POLLIN | POLLOUT : POLLIN;
+
     // The display first, then the clipboard's pipes, so a transfer becoming ready wakes the wait as input does.
-    pollDescriptors_.assign(1, pollfd{.fd = wl_display_get_fd(display_), .events = POLLIN, .revents = 0});
+    pollDescriptors_.assign(1, pollfd{.fd = wl_display_get_fd(display_), .events = displayEvents, .revents = 0});
 
     if (clipboard_ != nullptr) {
         clipboard_->transfers().appendPollDescriptors(pollDescriptors_);

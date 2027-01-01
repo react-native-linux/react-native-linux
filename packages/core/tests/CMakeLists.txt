@@ -59,6 +59,7 @@ set(RNL_CORE_SCENE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/AnimationFrameQueue.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/Appearance.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/AutomationProtocol.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/AutomationServer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/Clipboard.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/ClipboardTransfers.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/ColorStops.cpp
