@@ -362,6 +362,24 @@ TEST(AudioApiDecoderTest, RefusesARateAboveTheConverters) {
               "Cannot decode: a sample rate of 768001 Hz");
 }
 
+/** A skip of 2^64 + 25184 frames at the file's rate, within 100000 units that last as long as they can. */
+TEST(AudioApiDecoderTest, RefusesASkipThatOverflows) {
+    using std::string_literals::operator""s;
+    std::vector<std::uint8_t> bytes = bytesOf(asset("noise.m4a"));
+    const auto overwrite = [&bytes](const std::string& name, std::ptrdiff_t offset, const std::string& value) {
+        std::ranges::copy(value, std::search(bytes.begin(), bytes.end(), name.begin(), name.end()) + offset);
+    };
+    const std::string units = "\0\1\x86\xA0"s;
+    overwrite("mdhd", 16, "\0\0\0\1"s);
+    overwrite("stts", 12, units + "\xFF\xFF\xFF\xFF");
+    overwrite("stsc", 16, units);
+    overwrite("stsz", 8, "\0\0\0\4"s + units);
+    overwrite(" 00000000 00000840", 0, " 0 17C6F8C751F18 0 1                        ");
+    bytes.resize(bytes.size() + 400000);
+    EXPECT_EQ(problemOf(audioapi::decoding::createDecoder(EncodedMemorySource{bytes, 0})),
+              "Cannot decode: MP4 file without sound");
+}
+
 TEST(AudioApiDecoderTest, RefusesADirectory) {
     EXPECT_EQ(problemOf(audioapi::decoding::createDecoder(LocalFileSource{"/tmp", 0})),
               "Cannot decode this on Linux: directory or device");
