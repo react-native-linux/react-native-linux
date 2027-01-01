@@ -1102,7 +1102,7 @@ endif()
 # offscreen raster surface and writes a PNG: no GPU, no Vulkan driver, no Wayland compositor. libskia.a is a
 # static archive, so only the raster and PNG objects are pulled in; nothing here names GrDirectContext or any
 # Vulkan entry point. libpng and zlib are inside the archive, so the only new link inputs are freetype and
-# fontconfig, which Skia's font ports reference and which rnl_window already required.
+# fontconfig, which Skia's font ports reference, and libwebp, which decodes WebP. rnl_window already required all three.
 # ---------------------------------------------------------------------------
 
 add_executable(hello_react

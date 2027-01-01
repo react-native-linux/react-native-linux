@@ -77,6 +77,14 @@ TEST(ImagePixelsTest, TheFirstFrameOfAnAnimationDecodes) {
     EXPECT_EQ(pixels->height, 6);
 }
 
+TEST(ImagePixelsTest, AJpegDecodes) {
+    const std::optional<ImagePixels> pixels = decodeImagePixels(asset("rnl-test-image.jpg"), kUnpremul_SkAlphaType);
+
+    ASSERT_TRUE(pixels.has_value());
+    EXPECT_EQ(pixels->width, 8);
+    EXPECT_EQ(pixels->height, 6);
+}
+
 TEST(ImagePixelsTest, AFileCutShortAnywhereDecodesToNothing) {
     for (const char* name : {"rnl-test-alpha.webp", "rnl-test-lossy.webp", "rnl-test-lossless.webp"}) {
         const Bytes bytes = asset(name);
