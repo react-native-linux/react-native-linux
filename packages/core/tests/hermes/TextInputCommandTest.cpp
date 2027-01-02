@@ -197,6 +197,10 @@ fabric.registerEventHandler((handle, type, payload) => {
     globalThis.contentHeight = payload.contentSize.height;
   } else if (type === 'topKeyPress') {
     globalThis.keyPresses = (globalThis.keyPresses ?? '') + JSON.stringify(payload.key);
+  } else if (type === 'topSubmitEditing') {
+    globalThis.fieldEvents = (globalThis.fieldEvents ?? '') + 'submit:' + payload.text + '/';
+  } else if (type === 'topEndEditing') {
+    globalThis.fieldEvents = (globalThis.fieldEvents ?? '') + 'end:' + payload.text + '/';
   }
 });
 commit();
@@ -529,6 +533,7 @@ struct ModifiedReturn {
     std::vector<InputEvent> events;
     PaintedField painted;
     std::string keyPresses;
+    std::string fieldEvents{};
 };
 
 class ModifiedReturnTest : public TypingTest, public ::testing::WithParamInterface<ModifiedReturn> {};
@@ -544,14 +549,17 @@ TEST_P(ModifiedReturnTest, ActsAsTypedText) {
     settle();
 
     EXPECT_EQ(painted(), GetParam().painted);
-    EXPECT_EQ(onJavaScriptThread<std::string>(
-                  reactHost_,
-                  [](facebook::jsi::Runtime& runtime) {
-                      const facebook::jsi::Value keyPresses = runtime.global().getProperty(runtime, "keyPresses");
 
-                      return keyPresses.isString() ? keyPresses.getString(runtime).utf8(runtime) : std::string();
-                  }),
-              GetParam().keyPresses);
+    const auto recorded = [this](const char* name) {
+        return onJavaScriptThread<std::string>(reactHost_, [name](facebook::jsi::Runtime& runtime) {
+            const facebook::jsi::Value record = runtime.global().getProperty(runtime, name);
+
+            return record.isString() ? record.getString(runtime).utf8(runtime) : std::string();
+        });
+    };
+
+    EXPECT_EQ(recorded("keyPresses"), GetParam().keyPresses);
+    EXPECT_EQ(recorded("fieldEvents"), GetParam().fieldEvents);
 }
 
 constexpr char kSubmitting[] = "{ multiline: true, height: 96, submitBehavior: 'submit' }";
@@ -588,6 +596,11 @@ INSTANTIATE_TEST_SUITE_P(
                        .events = {kShiftReturn},
                        .painted = {.text = "abc", .caret = 3},
                        .keyPresses = kEnterPress},
+        ModifiedReturn{.name = "KeepsAFieldThatBlursOnSubmit",
+                       .fieldProps = "{ multiline: true, height: 96, submitBehavior: 'blurAndSubmit' }",
+                       .events = {kShiftReturn},
+                       .painted = {.text = "abc\n", .caret = 4},
+                       .keyPresses = kEnterPress},
         ModifiedReturn{.name = "LeavesAReadOnlyField",
                        .fieldProps = "{ multiline: true, height: 96, submitBehavior: 'submit', editable: false }",
                        .events = {kShiftReturn},
@@ -605,7 +618,8 @@ INSTANTIATE_TEST_SUITE_P(
                        .fieldProps = "{ height: 48, submitBehavior: 'submit' }",
                        .events = {kShiftReturn},
                        .painted = {.text = "abc", .caret = 3},
-                       .keyPresses = kEnterPress},
+                       .keyPresses = kEnterPress,
+                       .fieldEvents = "submit:abc/end:abc/"},
         ModifiedReturn{.name = "LeavesAKeyTheAppClaims",
                        .fieldProps = "{ multiline: true, height: 96, submitBehavior: 'submit', "
                                      "keyDownEvents: [{ code: 'Enter', shiftKey: true }] }",
