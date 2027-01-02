@@ -18,6 +18,7 @@
 #include <poll.h>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <wayland-client.h>
 
@@ -420,7 +421,8 @@ std::optional<std::chrono::nanoseconds> WaylandWindow::refreshInterval() const {
 bool WaylandWindow::hasPresentedFirstFrame() const noexcept { return presentedFirstFrame_; }
 
 bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std::optional<WaitInjection> injection,
-                                  std::span<const int> wakeDescriptors, const std::function<bool()>& isWakeWanted) {
+                                  std::span<const int> wakeDescriptors, const std::function<bool()>& isWakeWanted,
+                                  const std::function<void(std::vector<InputEvent>)>& deliverInput) {
     const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + fallbackTimeout;
 
     if (clipboard_ != nullptr) {
@@ -428,6 +430,7 @@ bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std:
     }
 
     const ToplevelState stateAtEntry = toplevelState_;
+    const DecorationMode decorationAtEntry = decorationMode();
     const bool isWakeable = !wakeDescriptors.empty();
     bool isWoken = false;
 
@@ -442,6 +445,14 @@ bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std:
 
         if (now >= deadline) {
             break;
+        }
+
+        if (deliverInput && !pendingResize_ && decorationMode() == decorationAtEntry && seat_ != nullptr) {
+            auto events = seat_->takeDiscreteEvents();
+            if (!events.empty()) {
+                deliverInput(std::move(events));
+                continue;
+            }
         }
 
         const bool hasArrived = dispatchWithTimeout(

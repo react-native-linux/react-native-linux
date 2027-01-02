@@ -142,8 +142,7 @@ void WindowSession::setTextInputFocusSink(TextInputFocusSink* textInputFocusSink
     fabricHost_->setTextInputFocusSink(textInputFocusSink);
 }
 
-void WindowSession::deliverInput(std::vector<InputEvent> events) {
-    ZoneScopedN("input and event beat");
+void WindowSession::recordInput(std::vector<InputEvent>& events) {
     // One sample of the client clock for the whole batch: the mapper uses it to establish the compositor offset on
     // the first timed event and every later event is shifted by that same offset (#455).
     const facebook::react::HighResTimeStamp receivedAt = facebook::react::HighResTimeStamp::now();
@@ -154,10 +153,18 @@ void WindowSession::deliverInput(std::vector<InputEvent> events) {
         }
     }
 
-    // The frame journal's input tag (#345): the events this batch carries are charged to the next invalidation, so
-    // the presented frame that answers them names them in the frame log. Charged before anything else the batch
-    // does, because everything below — dispatch, the event beat, the scroll integration — is work the tag answers.
+    // Both paths charge input to the next invalidation before dispatch can produce damage (#345).
     frameJournal_.recordInput(events.size(), earliestEventTimeNanoseconds(events));
+}
+
+void WindowSession::deliverEarlyInput(std::vector<InputEvent> events) {
+    recordInput(events);
+    fabricHost_->deliverEarlyInput(events);
+}
+
+void WindowSession::deliverInput(std::vector<InputEvent> events) {
+    ZoneScopedN("input and event beat");
+    recordInput(events);
 
     const double elapsedMilliseconds = takeFrameMilliseconds();
     const double frameMilliseconds = std::min(

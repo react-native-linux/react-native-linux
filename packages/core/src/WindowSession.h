@@ -40,9 +40,8 @@ namespace react_native_linux {
  * `deliverInput` is the third, and is called once per frame whether or not the compositor sent anything: it
  * hit-tests and enqueues the frame's events, integrates a frame of scroll physics, and then induces the event
  * beat, which is what releases everything Fabric has queued — input, scroll-position state updates, layout
- * events, JavaScript-driven events — onto the JavaScript thread at frame cadence instead of per raw compositor
- * event. The session is where the frame clock lives, because the scroll physics is the first thing in this stack
- * that needs to know how long the last frame took.
+ * events, JavaScript-driven events — onto the JavaScript thread. While a painted frame is in flight,
+ * `deliverEarlyInput` can dispatch a batch and induce that beat without advancing the frame clock or scroll physics.
  *
  * The same beat is what publishes `Dimensions`: `resize` records the configured extent in the host's
  * `DimensionsSource` and `deliverInput` emits at most one `didUpdateDimensions` per frame for whatever accumulated
@@ -64,7 +63,7 @@ namespace react_native_linux {
  * to know about. See *Frame clock* in docs/cpp-toolchain.md for why the two are independent.
  *
  * `recordDrawOutcome` binds the dirty edge from `takeFrame` and the paint span to their feedback request.
- * Each invalidation takes the pending input from `deliverInput`, including new damage on a retry.
+ * Each invalidation takes the pending input from both delivery paths, including new damage on a retry.
  * See *Frame journal* in docs/cpp-toolchain.md.
  *
  * Shutdown contract: destruction stops the surface, drains the JavaScript thread so the queued unmount runs while
@@ -92,6 +91,7 @@ public:
      */
     void setTextInputFocusSink(TextInputFocusSink* textInputFocusSink);
     void deliverInput(std::vector<InputEvent> events);
+    void deliverEarlyInput(std::vector<InputEvent> events);
 
     /**
      * The loop is about to sleep because it has nothing to do (#711). Whatever counts frame time in the next
@@ -180,6 +180,8 @@ public:
     const FrameClock& frameClock() const noexcept;
 
 private:
+    void recordInput(std::vector<InputEvent>& events);
+
     /**
      * Applies the portal's answer before the bundle runs, so a module-scope `Appearance.getColorScheme()` already
      * sees the desktop's scheme rather than `kFallbackColorScheme` followed by a change event one frame later.

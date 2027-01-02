@@ -77,6 +77,7 @@ public:
     /** The `wl_seat` every request that names one — `xdg_toplevel.move`, `.resize`, `.show_window_menu` — sends. */
     wl_seat* seat() const noexcept;
     std::vector<InputEvent> takeEvents();
+    std::vector<InputEvent> takeDiscreteEvents();
     void pushTouch(InputEvent event);
     bool hasPendingEvents() const noexcept;
 

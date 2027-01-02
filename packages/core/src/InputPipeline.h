@@ -98,7 +98,7 @@ struct InputEvent {
     ScrollAxisKind scrollAxis{ScrollAxisKind::Vertical};
     double scrollAmount{0.0};
     uint32_t eventTimeMilliseconds{0};
-    std::optional<facebook::react::HighResTimeStamp> eventTime;
+    std::optional<facebook::react::HighResTimeStamp> eventTime{};
     /** A `keyDown` the platform synthesized from `wl_keyboard.repeat_info`, not one the compositor sent (#65). */
     bool repeat{false};
 };
@@ -221,12 +221,14 @@ class InputQueue final {
 public:
     void push(const InputEvent& event);
     void pushTouch(InputEvent event);
+    std::vector<InputEvent> drainThroughDiscrete();
     std::vector<InputEvent> drain();
     bool isEmpty() const noexcept;
     size_t droppedEventCount() const noexcept;
 
 private:
     std::vector<InputEvent> events_;
+    size_t discreteEnd_{0};
     size_t droppedEventCount_{0};
     std::unordered_map<int, int> touchSlots_;
 };

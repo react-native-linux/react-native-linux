@@ -132,7 +132,6 @@ void TextInputController::adoptField(const std::shared_ptr<const TextInputShadow
     field.editor.setText(reactTreeText);
     field.editor.setSelectionRange(reactTreeText.size(), reactTreeText.size());
     field.reactTreeText = reactTreeText;
-    field.emittedText = reactTreeText;
 }
 
 void TextInputController::setFocusedNode(const std::shared_ptr<const facebook::react::ShadowNode>& shadowNode) {
@@ -473,7 +472,6 @@ void TextInputController::dispatchCommand(const SceneCommand& command) {
 
     if (command.args[1].isString()) {
         field.editor.setText(command.args[1].asString());
-        field.emittedText = field.editor.text();
         field.writtenEventCount = -1;
     }
 
@@ -778,13 +776,12 @@ void TextInputController::emitEvents(TextInputField& field) {
     const int eventCount = field.editor.mostRecentEventCount();
     // A count that moved with the text back where it was, such as a pre-edit and its cancellation in one frame,
     // still needs an `onChange`: it is the only event that hands JavaScript the count its next value must echo.
-    const bool hasChanged = text != field.emittedText || eventCount != field.emittedEventCount;
+    const bool hasChanged = eventCount != field.emittedEventCount;
     const bool hasSelectionChanged =
         selectionBegin != field.emittedSelectionBegin || selectionEnd != field.emittedSelectionEnd;
     const bool hasContentSizeChanged = field.contentSize != field.emittedContentSize;
     const bool hasScrolled = field.scrollOffsetY != field.emittedScrollOffsetY;
 
-    field.emittedText = text;
     field.emittedEventCount = eventCount;
     field.emittedSelectionBegin = selectionBegin;
     field.emittedSelectionEnd = selectionEnd;

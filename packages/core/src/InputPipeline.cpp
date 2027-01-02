@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <linux/input-event-codes.h>
 #include <sstream>
 #include <string>
@@ -558,6 +559,13 @@ void InputQueue::push(const InputEvent& event) {
     }
 
     events_.push_back(event);
+    if (event.kind == InputEventKind::PointerButtonPress || event.kind == InputEventKind::PointerButtonRelease ||
+        (event.kind == InputEventKind::KeyPress && !event.repeat) || event.kind == InputEventKind::KeyRelease ||
+        event.kind == InputEventKind::TouchDown || event.kind == InputEventKind::TouchUp ||
+        event.kind == InputEventKind::TouchCancel || event.kind == InputEventKind::ImeCommit ||
+        event.kind == InputEventKind::ImeDeleteSurrounding || event.kind == InputEventKind::ImePreedit) {
+        discreteEnd_ = events_.size();
+    }
 }
 
 // The seat passes the raw wl_pointer axis value through. 1 is horizontal scroll.
@@ -629,7 +637,17 @@ void ScrollAxisLock::release() {
     lockedDistance_ = 0.0;
 }
 
-std::vector<InputEvent> InputQueue::drain() { return std::exchange(events_, {}); }
+std::vector<InputEvent> InputQueue::drainThroughDiscrete() {
+    const auto end = events_.begin() + static_cast<std::ptrdiff_t>(std::exchange(discreteEnd_, 0));
+    std::vector<InputEvent> batch(std::make_move_iterator(events_.begin()), std::make_move_iterator(end));
+    events_.erase(events_.begin(), end);
+    return batch;
+}
+
+std::vector<InputEvent> InputQueue::drain() {
+    discreteEnd_ = 0;
+    return std::exchange(events_, {});
+}
 
 bool InputQueue::isEmpty() const noexcept { return events_.empty(); }
 

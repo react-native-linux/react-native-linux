@@ -159,6 +159,8 @@ wl_seat* WaylandSeat::seat() const noexcept { return seat_; }
 
 std::vector<InputEvent> WaylandSeat::takeEvents() { return queue_.drain(); }
 
+std::vector<InputEvent> WaylandSeat::takeDiscreteEvents() { return queue_.drainThroughDiscrete(); }
+
 bool WaylandSeat::hasPendingEvents() const noexcept { return !queue_.isEmpty(); }
 
 bool WaylandSeat::isKeyHeld() const noexcept { return heldKeyCode_.has_value(); }

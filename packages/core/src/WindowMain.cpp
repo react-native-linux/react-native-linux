@@ -1005,9 +1005,9 @@ void activateDecoration(react_native_linux::WaylandWindow& window, WindowChrome&
  * is what makes a press that starts in the content keep reaching the content through a drag that ends on the
  * bar, and symmetrically for a press that starts on the bar, per #399.
  */
-std::vector<react_native_linux::InputEvent>
-routeDecorationInput(react_native_linux::WaylandWindow& window, WindowChrome& chrome,
-                     const std::vector<react_native_linux::InputEvent>& events) {
+std::vector<react_native_linux::InputEvent> routeDecorationInput(react_native_linux::WaylandWindow& window,
+                                                                 WindowChrome& chrome,
+                                                                 std::vector<react_native_linux::InputEvent> events) {
     if (!react_native_linux::isChromeActive(chrome.mode, chrome.isFullscreen)) {
         return events;
     }
@@ -1463,6 +1463,28 @@ int main(int argc, char** argv) {
             }
 
             ImeDebugSink imeDebugSink;
+            const auto debugIme = [&](const std::vector<react_native_linux::InputEvent>& events) {
+                if (parsedArguments.imeDebug) {
+                    enableImeDebug(window.textInput());
+
+                    for (const auto& event : events) {
+                        react_native_linux::deliverImeEvent(event, imeDebugSink);
+                    }
+                }
+            };
+
+            std::function<void(std::vector<react_native_linux::InputEvent>)> deliverEarlyInput;
+            if (session.has_value()) {
+                deliverEarlyInput = [&](std::vector<react_native_linux::InputEvent> events) {
+                    auto content = routeDecorationInput(window, chrome, std::move(events));
+
+                    if (!content.empty() && !window.isClosed() && !session->isReloadRequested()) {
+                        debugIme(content);
+                        session->deliverEarlyInput(std::move(content));
+                    }
+                };
+            }
+
             const react_native_linux::ThermalSampler thermal(thermalRoot(), kThermalSampleInterval);
             std::optional<std::ofstream> frameLog;
             std::optional<react_native_linux::FrameClock::WindowActivity> loggedActivity;
@@ -1613,13 +1635,7 @@ int main(int argc, char** argv) {
                     }
                 }
 
-                if (parsedArguments.imeDebug) {
-                    enableImeDebug(window.textInput());
-
-                    for (const react_native_linux::InputEvent& event : frameEvents) {
-                        react_native_linux::deliverImeEvent(event, imeDebugSink);
-                    }
-                }
+                debugIme(frameEvents);
 
                 bool presented = false;
                 bool skipped = false;
@@ -1852,7 +1868,8 @@ int main(int argc, char** argv) {
                         };
 
                         if (!window.waitForRedraw(pacedDeadline - fallbackNow, std::move(injection),
-                                                  {&frameWake, isAwaitingEmptyCommit ? 1U : 0U}, isReadyToPaint)) {
+                                                  {&frameWake, isAwaitingEmptyCommit ? 1U : 0U}, isReadyToPaint,
+                                                  deliverEarlyInput)) {
                             break;
                         }
 
