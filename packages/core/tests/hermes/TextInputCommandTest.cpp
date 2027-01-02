@@ -185,14 +185,18 @@ globalThis.mountAgain = (text) => {
   field = node(2, 'TextInput', { accessible: true, width: 240, text, ...globalThis.fieldProps });
   commit();
 };
+globalThis.fieldEvents = '';
 fabric.registerEventHandler((handle, type, payload) => {
   if (type === 'topChange') {
+    globalThis.fieldEvents += payload.text + '/';
     const text = globalThis.answer(payload.text);
     eventCount = payload.eventCount;
     globalThis.render({ text });
     if (text !== payload.text) {
       fabric.dispatchCommand(field, 'setTextAndSelection', [eventCount, text, -1, -1]);
     }
+  } else if (type === 'topSubmitEditing') {
+    globalThis.fieldEvents += 'submit:' + payload.text + '/';
   } else if (type === 'topContentSizeChange') {
     globalThis.contentHeight = payload.contentSize.height;
   }
@@ -257,6 +261,14 @@ protected:
 
     // Text of any length, which a key event does not carry.
     void insert(const std::string& text) { frame({InputEvent{.kind = InputEventKind::ImeCommit, .text = text}}); }
+
+    std::string fieldEvents() {
+        reactHost_.drainJavaScriptThread();
+
+        return onJavaScriptThread<std::string>(reactHost_, [](facebook::jsi::Runtime& runtime) {
+            return runtime.global().getProperty(runtime, "fieldEvents").getString(runtime).utf8(runtime);
+        });
+    }
 
     void settle() {
         for (int count = 0; count < kSettleFrames; ++count) {
@@ -336,23 +348,47 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<Answer>& answer) { return answer.param.name; });
 
 TEST_F(TypingTest, EarlyKeyAndImeEditsReachJavaScriptOnceBeforeTheNextFrame) {
-    mount("(text) => { globalThis.changes += text + '/'; return text; }");
-    run("globalThis.changes = '';");
-    const auto changes = [this] {
-        reactHost_.drainJavaScriptThread();
-
-        return onJavaScriptThread<std::string>(reactHost_, [](facebook::jsi::Runtime& runtime) {
-            return runtime.global().getProperty(runtime, "changes").getString(runtime).utf8(runtime);
-        });
-    };
+    mount(kAccept);
 
     fabricHost_->deliverEarlyInput({InputEvent{.kind = InputEventKind::KeyPress, .key = "d", .text = "d"}});
-    EXPECT_EQ(changes(), "abcd/");
+    EXPECT_EQ(fieldEvents(), "abcd/");
     fabricHost_->deliverEarlyInput({InputEvent{.kind = InputEventKind::ImeCommit, .text = "ef"}});
-    EXPECT_EQ(changes(), "abcd/abcdef/");
+    EXPECT_EQ(fieldEvents(), "abcd/abcdef/");
 
     settle();
-    EXPECT_EQ(changes(), "abcd/abcdef/");
+    EXPECT_EQ(fieldEvents(), "abcd/abcdef/");
+}
+
+TEST_F(TypingTest, AnEarlyReleaseDoesNotEchoTheParentsRewrite) {
+    mount("(text) => text.toUpperCase()");
+    fabricHost_->deliverEarlyInput({InputEvent{.kind = InputEventKind::KeyPress, .key = "d", .text = "d"}});
+    EXPECT_EQ(fieldEvents(), "abcd/");
+
+    fabricHost_->deliverEarlyInput({InputEvent{.kind = InputEventKind::KeyRelease, .key = "d"}});
+    EXPECT_EQ(fieldEvents(), "abcd/");
+    settle();
+    EXPECT_EQ(fieldEvents(), "abcd/");
+    EXPECT_EQ(painted().text, "ABCD");
+}
+
+TEST_F(TypingTest, TheNextKeyPressDoesNotEchoTheParentsRewrite) {
+    mount("(text) => text.toUpperCase()");
+    press("d", "d");
+    EXPECT_EQ(fieldEvents(), "abcd/");
+
+    press("ArrowLeft");
+    settle();
+    EXPECT_EQ(fieldEvents(), "abcd/");
+    EXPECT_EQ(painted().text, "ABCD");
+}
+
+TEST_F(TypingTest, AnEarlyBatchReportsTheEditOnceBeforeSubmitting) {
+    mount(kAccept);
+    fabricHost_->deliverEarlyInput({InputEvent{.kind = InputEventKind::KeyPress, .key = "d", .text = "d"},
+                                    InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter"}});
+    EXPECT_EQ(fieldEvents(), "abcd/submit:abcd/");
+    settle();
+    EXPECT_EQ(fieldEvents(), "abcd/submit:abcd/");
 }
 
 TEST_F(TypingTest, AValueSetAfterTheBlurIsInTheNextFrame) {

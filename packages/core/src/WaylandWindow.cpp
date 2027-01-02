@@ -435,7 +435,7 @@ bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std:
     bool isWoken = false;
 
     while (!closed_ && !isWoken && !frameCallbackFired_ && !hasInputEndingWait(isWakeable) &&
-           toplevelState_ == stateAtEntry && decorationMode() == decorationAtEntry) {
+           toplevelState_ == stateAtEntry) {
         const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
 
         if (injection.has_value() && now >= injection->due) {
@@ -447,7 +447,7 @@ bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std:
             break;
         }
 
-        if (deliverInput && !pendingResize_ && seat_ != nullptr) {
+        if (deliverInput && !pendingResize_ && decorationMode() == decorationAtEntry && seat_ != nullptr) {
             auto events = seat_->takeDiscreteEvents();
             if (!events.empty()) {
                 deliverInput(std::move(events));

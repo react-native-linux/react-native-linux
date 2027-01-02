@@ -683,8 +683,9 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   **Input during a painted frame (#1079).** While a buffer is in flight, a physical pointer button or key press
   or release, a touch down, up or cancel, or any IME event triggers early delivery. The window drains the queue
   in order through the last such event, including preceding motion and scroll axis events. Trailing motion stays
-  queued. A pending resize defers delivery until the window applies the new layout. A decoration mode change
-  ends the wait so the normal turn updates the chrome before routing input.
+  queued. A pending resize defers delivery until the window applies the new layout. While the decoration mode
+  differs from the one at entry, the window keeps waiting and leaves input queued for the normal turn to
+  update the chrome before routing input.
 
   The window routes chrome events and sends the rest to `WindowSession::deliverEarlyInput`. Hit testing uses
   the live mounted tree, which can already differ from the last presented picture. The window keeps no snapshot
@@ -5708,8 +5709,9 @@ test for those.
 
 ## Input
 
-Issue #18, milestone M1. A mouse pointer and a keyboard, delivered to React once per frame. Touch, gestures beyond
-press, focus traversal and IME are not here; the deferrals are at the end of this section and each names its owner.
+Issue #18, milestone M1. React receives pointer and keyboard input in the frame's batch or an early batch
+(#1079). The deferrals at the end of this section name the owners of touch, gestures beyond press, focus
+traversal and IME.
 
 The pipeline is four hops, and only the first and the third are ours:
 
@@ -5720,7 +5722,7 @@ wl_pointer / wl_keyboard ─▶ WaylandSeat ─▶ InputQueue ─┐        fram
                                     │ findNodeAtPoint, PointerRouter
                                     ▼
                               TouchEventEmitter ─▶ EventQueue ─▶ EventBeat
-                                                                    │ induce, once per frame
+                                                                    │ induce per delivered batch (#1079)
 ─────────────────────────────────────────────────────────────────── ▼ ──────────  JavaScript thread
                               PointerEventsProcessor ─▶ UIManagerBinding ─▶ RN$ event handler
 ```
@@ -7191,8 +7193,8 @@ not been told about yet.
 for every other focusable node. They carry no text or selection, which is a divergence from iOS and is listed as
 a deferral below rather than fixed by emitting a second event with the same name.
 
-One reconciliation, one state write and one set of change events happen **per frame**, after the frame's input,
-not per event. That is the same batching the event beat already imposes on everything else.
+Pending changes are published **per delivered batch**, the frame's or an early one (#1079). A subsequent key
+press or blur can also publish a pending edit within the batch so its handler sees the updated text.
 
 ### Content size, and auto-grow (#114)
 

@@ -393,8 +393,8 @@ TEST_F(EmptyCommitWaitTest, SameSizeDecorationChangeLeavesThePressForTheNewTitle
     ASSERT_EQ(window_->decorationMode(), react_native_linux::DecorationMode::Server);
     compositor_.changeDecorationsAndPress();
     const auto start = std::chrono::steady_clock::now();
-    EXPECT_TRUE(window_->waitForRedraw(kLongWait, std::nullopt, {}, {}, [](auto) { ADD_FAILURE(); }));
-    EXPECT_LT(std::chrono::steady_clock::now() - start, kLongWait);
+    EXPECT_TRUE(window_->waitForRedraw(kShortWait, std::nullopt, {}, {}, [](auto) { ADD_FAILURE(); }));
+    EXPECT_GE(std::chrono::steady_clock::now() - start, kShortWait);
     EXPECT_FALSE(window_->hasFrameCallbackFired());
     EXPECT_FALSE(window_->takePendingResize());
     EXPECT_EQ(window_->decorationMode(), react_native_linux::DecorationMode::Client);
