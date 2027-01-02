@@ -8853,18 +8853,20 @@ scenario's first version read p95 8.62 ms with 1 hang there. The hangs are the f
 patch, rows mounting during the scroll and late patches repainting rows. With the sideways pan added, three runs
 at load averages of 11 to 12 read p50 8.46–8.57 ms, p95 9.03–9.37 ms and 7 to 13 hangs.
 
-`minFrames` counts pictures that differ. Before #985 it counted presented ticks, about twice as many. Until #1044 a
-scroll reached the screen only once JavaScript had applied it, so JavaScript limited the number of pictures and the
-number followed the runner: 1,637 to 2,938 a run in CI. #1044 moves the scroll without waiting for JavaScript. The run
-of the commit before it drew 1,961 pictures, its own 3,971, and the next 12 green runs of main 3,489 to 3,671. The floor
-is 88 % of 3,489, the slowest of them (c987c8df). It lies above 2,938, the most a scroll that waits for JavaScript
-drew.
+`minFrames` counts presented frames. Since #985 only a change is presented, so the count stands in for the pictures
+that differ, without comparing them. Before, about twice as many frames were presented as pictures changed. Until
+#1044 a scroll reached the screen only once JavaScript had applied it, so JavaScript limited the number of pictures
+and the number followed the runner: 1,637 to 2,938 a run in CI. #1044 moves the scroll without waiting for JavaScript.
+The run of the commit before it presented 1,961 frames, its own 3,971, and the next 12 green runs of main 3,489 to
+3,671. The floor is 88 % of 3,489, the slowest of them (c987c8df). It lies above 2,938, the most a scroll that waits
+for JavaScript drew.
 
 **On a real GPU (#1008).** A Release `rnl_window` of 4e444f17 with minified bytecode, on a Radeon 890M in a headless
-cage, drew 120.5 and 122.2 new pictures per second over the 29.7 s of wheel scrolling, two runs at load averages of 3.5
-to 5.2. The gaps between them were p50 8.25 and 8.14 ms, p95 8.62 and 8.41 ms, and 99.9 % of the refreshes had a new
-picture, counting a gap as missed refreshes once it rounds to two. Against the 124.6 refreshes per second that
-`animated-views-120hz` reached in the same rig, the shares are 96.7 and 98.1 %. T3 Code itself was not measured.
+cage, presented 120.5 and 122.2 new pictures per second over the 29.7 s of wheel scrolling, two runs at load averages
+of 3.5 to 5.2. That is 96.7 and 98.1 % of the 124.6 refreshes per second that `animated-views-120hz` reached in the
+same rig. The gaps between them were p50 8.25 and 8.14 ms, p95 8.62 and 8.41 ms. In both runs 99.9 % of them round to
+one refresh, an estimate that finds single missed refreshes but not a steady shortfall. T3 Code itself was not
+measured.
 
 With optimized Hermes, unoptimized C++ exceeded the 12.5 ms p95 budget on four-core CI runners (12.95 and
 14.12 ms), so the window job uses `-O2 -g`, which measured 9.75, 9.95 and 10.71 ms p95 on four local CPUs.
