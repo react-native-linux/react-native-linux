@@ -1716,6 +1716,12 @@ the focused field's React handler, with its modifiers and `isComposing`, before 
 earlier edit in the same frame as `onChange` first. `submitBehavior` keeps a sending Return out of the text. The
 e2e `packages/test-harness/e2e/t3-composer-editor.json` drives it under cage.
 
+`bun run e2e:t3code` copies the `.linux` files of `t3-composer-editor`, `t3-expo-ui` and `t3-review-diff` into the
+T3 Code checkout it builds. Everything such a file needs from this repository has to be named `.linux` too, or it stays
+behind. After the composer it changes two files in a project, hands the window the link to that review through a second
+launch, and checks that the diff and its file list are there and the raw patch is not (#1110). The
+golden `t3code-review.png` holds the colours. They arrive after the rows, so the check waits for the picture.
+
 Our C++ ABI toward a library is the vendored React Native pin's; what a library may assume beyond that is #89's
 question, not this generator's.
 

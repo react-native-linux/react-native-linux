@@ -9,7 +9,7 @@ import {
   readTokenPatch,
   readTokens,
   rowTokensOf,
-} from "./src/features/diffs/nativeReviewDiffRows.ts";
+} from "./src/features/diffs/nativeReviewDiffRows.linux.ts";
 import { describe, expect, it } from "vitest";
 import type { NativeReviewDiffViewProps } from "./src/features/diffs/nativeReviewDiffSurface.ts";
 

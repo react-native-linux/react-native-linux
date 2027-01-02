@@ -7,7 +7,7 @@ import {
   readTheme,
   readTokenPatch,
   visibleRowsOf,
-} from "./src/features/diffs/nativeReviewDiffRows.ts";
+} from "./src/features/diffs/nativeReviewDiffRows.linux.ts";
 import { describe, expect, it } from "vitest";
 
 const ROW_HEIGHT = 20;

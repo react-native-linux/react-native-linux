@@ -64,7 +64,7 @@ const exerciseThreads = async (session: Session): Promise<void> => {
 const exerciseCodeFence = async (
   session: Session,
   baseDirectory: string,
-  runT3: (cliArguments: readonly string[]) => Promise<void>,
+  runT3: (cliArguments: readonly string[]) => Promise<unknown>,
 ): Promise<void> => {
   const project = path.join(baseDirectory, "projects", "Alpha");
   const thread = ["thread", "start", project, "Continue", "--title", FENCE_TITLE, "--base-dir", baseDirectory];
