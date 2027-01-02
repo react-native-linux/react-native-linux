@@ -206,14 +206,13 @@ fabric.registerEventHandler((handle, type, payload) => {
     }
   } else if (type === 'topSubmitEditing') {
     globalThis.fieldEvents += 'submit:' + payload.text + '/';
+    globalThis.submissions = (globalThis.submissions ?? '') + 'submit:' + payload.text + '/';
   } else if (type === 'topContentSizeChange') {
     globalThis.contentHeight = payload.contentSize.height;
   } else if (type === 'topKeyPress') {
     globalThis.keyPresses = (globalThis.keyPresses ?? '') + JSON.stringify(payload.key);
-  } else if (type === 'topSubmitEditing') {
-    globalThis.fieldEvents = (globalThis.fieldEvents ?? '') + 'submit:' + payload.text + '/';
   } else if (type === 'topEndEditing') {
-    globalThis.fieldEvents = (globalThis.fieldEvents ?? '') + 'end:' + payload.text + '/';
+    globalThis.submissions = (globalThis.submissions ?? '') + 'end:' + payload.text + '/';
   }
 });
 commit();
@@ -667,7 +666,7 @@ struct ModifiedReturn {
     std::vector<InputEvent> events;
     PaintedField painted;
     std::string keyPresses;
-    std::string fieldEvents{};
+    std::string submissions{};
 };
 
 class ModifiedReturnTest : public TypingTest, public ::testing::WithParamInterface<ModifiedReturn> {};
@@ -693,7 +692,7 @@ TEST_P(ModifiedReturnTest, ActsAsTypedText) {
     };
 
     EXPECT_EQ(recorded("keyPresses"), GetParam().keyPresses);
-    EXPECT_EQ(recorded("fieldEvents"), GetParam().fieldEvents);
+    EXPECT_EQ(recorded("submissions"), GetParam().submissions);
 }
 
 constexpr char kSubmitting[] = "{ multiline: true, height: 96, submitBehavior: 'submit' }";
@@ -753,7 +752,7 @@ INSTANTIATE_TEST_SUITE_P(
                        .events = {kShiftReturn},
                        .painted = {.text = "abc", .caret = 3},
                        .keyPresses = kEnterPress,
-                       .fieldEvents = "submit:abc/end:abc/"},
+                       .submissions = "submit:abc/end:abc/"},
         ModifiedReturn{.name = "LeavesAKeyTheAppClaims",
                        .fieldProps = "{ multiline: true, height: 96, submitBehavior: 'submit', "
                                      "keyDownEvents: [{ code: 'Enter', shiftKey: true }] }",
