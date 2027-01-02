@@ -293,7 +293,7 @@ TEST(EditorModelTest, TheColumnOfAVerticalMoveEndsWithAnythingElseThatMovesTheCa
     EXPECT_FALSE(model.goalColumn().has_value());
 
     model.moveCaretToLine(1, 7.0F, false);
-    model.reconcileProps("abd", model.mostRecentEventCount());
+    model.reconcileProps("xyz", model.mostRecentEventCount());
     EXPECT_FALSE(model.goalColumn().has_value());
 
     model.moveCaretToLine(1, 7.0F, false);
