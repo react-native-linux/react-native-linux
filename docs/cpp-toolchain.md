@@ -5128,8 +5128,8 @@ at the `normal` rate each rest where they should and in under a second.
 `ScrollView` keeps that press for itself until 16 ms after the glide. Here a press does not stop the glide, and the
 click was lost. The Linux bundle drops that check, and scroll events carry `responderIgnoreScroll`, as on Android, so
 content that moves under a held press does not end it. A wheel turn during the press still does (#244).
-`packages/core/e2e/press-during-glide.json` and its `-120hz` twin press during a glide, hold past its end, drag off the
-row, turn the wheel under a held press and click right after the end.
+`packages/core/e2e/press-during-glide.json` clicks during a glide and right after its end, holds a press past the end,
+drags off the row and turns the wheel under a held press. Its `-120hz` twin repeats the two clicks.
 
 A touchpad does not go through the momentum curve either while the fingers are down: `wl_pointer.axis`
 deltas move the content one-to-one, and the velocity they imply over their frame is tracked so that the

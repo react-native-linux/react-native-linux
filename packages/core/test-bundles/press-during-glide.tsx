@@ -2,7 +2,7 @@
 import { AppRegistry, Pressable, ScrollView } from "react-native";
 import { useEffect, useRef } from "react";
 
-const BUSY_GLIDE = 5;
+const BUSY_GLIDE = 2;
 const BUSY_MS = 700;
 
 const log = (line: string): void => {
