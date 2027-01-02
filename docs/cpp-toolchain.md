@@ -10004,7 +10004,7 @@ shares the container-matrix decision with #349 and #356's e2e.
    [The patch](../packages/core/patches/hermes.patch) removes the second check, and a configure stops when it no longer
    applies. Drop its weak half with a Hermes that has
    [e70834c](https://github.com/facebook/hermes/commit/e70834cefc266ed69f8c4d79234dc226b75bf8fd), and all of it once
-   `HermesBuildTest` passes without it.
+   `HermesBuildTest` passes without it under TSan.
 
 ## First-build fix ledger (2026-09-01, clang 22, Arch)
 
