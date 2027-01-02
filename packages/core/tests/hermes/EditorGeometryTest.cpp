@@ -1,3 +1,4 @@
+#include "PlainParagraph.h"
 #include "TextGeometry.h"
 
 #include <gtest/gtest.h>
@@ -29,26 +30,17 @@ TEST(EditorGeometryTest, AnEmptyFieldHasNoContentWidth) {
     }
 }
 
-facebook::react::AttributedString paragraphOf(const std::string& text) {
-    facebook::react::AttributedString attributedString;
-    facebook::react::AttributedString::Fragment fragment;
-
-    fragment.string = text;
-    fragment.textAttributes = facebook::react::TextAttributes::defaultTextAttributes();
-    fragment.textAttributes.fontSize = 18;
-    attributedString.appendFragment(std::move(fragment));
-
-    return attributedString;
-}
+constexpr float kFontSize = 18.0F;
 
 facebook::react::Rect caretOf(const std::string& text, size_t offset) {
-    return measureEditorGeometry(paragraphOf(text), facebook::react::ParagraphAttributes{}, kBoxWidth,
+    return measureEditorGeometry(paragraphOf(text, kFontSize), facebook::react::ParagraphAttributes{}, kBoxWidth,
                                  EditorGeometryRequest{.caretUtf16 = offset, .isMultiline = true})
         .caret;
 }
 
 LineMove move(const std::string& text, size_t offset, bool isDown, std::optional<float> column = std::nullopt) {
-    return moveByLine(paragraphOf(text), facebook::react::ParagraphAttributes{}, kBoxWidth, offset, column, isDown);
+    return moveByLine(paragraphOf(text, kFontSize), facebook::react::ParagraphAttributes{}, kBoxWidth, offset, column,
+                      isDown);
 }
 
 TEST(EditorGeometryTest, UpAndDownCrossWrappedRowsAtTheSameColumn) {
@@ -115,7 +107,7 @@ TEST(EditorGeometryTest, UpAndDownPassEmojiAtTheStartAndTheEndOfARow) {
 
 TEST(EditorGeometryTest, ARightAlignedCaretOnAnEmptyLineStaysInTheBox) {
     for (const auto& [text, caretUtf16] : {std::pair{"first\n", size_t{6}}, std::pair{"a\n\nb", size_t{2}}}) {
-        facebook::react::AttributedString attributedString = paragraphOf(text);
+        facebook::react::AttributedString attributedString = paragraphOf(text, kFontSize);
         facebook::react::TextAttributes attributes = attributedString.getBaseTextAttributes();
 
         attributes.alignment = facebook::react::TextAlignment::Right;
