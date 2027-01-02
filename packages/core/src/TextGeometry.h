@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -82,6 +83,20 @@ EditorGeometry measureEditorGeometry(const SceneTextContent& text, const SceneEd
 size_t utf16IndexAtPoint(const facebook::react::AttributedString& attributedString,
                          const facebook::react::ParagraphAttributes& paragraphAttributes, float maximumWidth,
                          facebook::react::Point localPoint);
+
+/** Where Up or Down takes the caret, and the horizontal position it aimed for. */
+struct LineMove {
+    size_t caretUtf16{0};
+    float column{0.0F};
+};
+
+/**
+ * One visual line above or below `caretUtf16`, wrapped lines included, as near as possible to `column`, or to the
+ * caret's own position without one. Above the first line is the start of the text and below the last its end.
+ */
+LineMove moveByLine(const facebook::react::AttributedString& attributedString,
+                    const facebook::react::ParagraphAttributes& paragraphAttributes, float maximumWidth,
+                    size_t caretUtf16, std::optional<float> column, bool isDown);
 
 /** Whether a paragraph is drawn clipped to its content box. `paintParagraph` says why only `clip` is. */
 bool clipsToFrame(const facebook::react::ParagraphAttributes& paragraphAttributes);

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -64,6 +65,17 @@ facebook::react::AttributedString makeAttributedString(const TextInputProps& pro
     }
 
     return attributedString;
+}
+
+/** What the field draws and is measured against. React's own value keeps the styles of its nested texts. */
+facebook::react::AttributedString drawnAttributedString(const TextInputShadowNode& shadowNode,
+                                                        const std::string& displayed) {
+    const facebook::react::TextInputState& stateData = shadowNode.getStateData();
+    // An empty one has no attributes to measure with.
+    const bool isReactTreeText = !displayed.empty() && stateData.reactTreeAttributedString.getString() == displayed;
+
+    return isReactTreeText ? stateData.reactTreeAttributedString
+                           : makeAttributedString(shadowNode.getConcreteProps(), displayed);
 }
 
 CaretMotion horizontalMotion(const std::string& key, bool isWordMotion) {
@@ -241,9 +253,8 @@ TextInputKeyResult TextInputController::handleShortcut(const InputEvent& event, 
  *
  * Tab is absent on purpose, and that absence is the decision: Tab always moves focus, in a multiline field as
  * well as a single-line one, because a field that inserted a tab would be a field with no keyboard way out.
- * Escape blurs, which is the other half of the same decision, and the arrow keys that move by line are not here
- * because vertical motion needs line geometry — both are written down in *TextInput* in docs/cpp-toolchain.md,
- * which is what react-native-macos#1082 asked for.
+ * Escape blurs, which is the other half of the same decision; both are written down in *TextInput* in
+ * docs/cpp-toolchain.md, which is what react-native-macos#1082 asked for.
  */
 TextInputKeyResult TextInputController::handleNamedKey(const InputEvent& event, TextInputField& field,
                                                        bool isEditable) {
@@ -256,6 +267,12 @@ TextInputKeyResult TextInputController::handleNamedKey(const InputEvent& event, 
     if (event.key == kHomeKey || event.key == kEndKey) {
         field.editor.moveCaret(event.key == kHomeKey ? CaretMotion::LineStart : CaretMotion::LineEnd,
                                event.modifiers.shift);
+
+        return TextInputKeyResult::Consumed;
+    }
+
+    if ((event.key == kUpKey || event.key == kDownKey) && field.shadowNode->getConcreteProps().multiline) {
+        moveCaretVertically(field, event.key == kDownKey, event.modifiers.shift);
 
         return TextInputKeyResult::Consumed;
     }
@@ -389,18 +406,41 @@ void TextInputController::placeCaretAtPoint(TextInputField& field, const faceboo
     const facebook::react::Point localPoint{.x = surfacePoint.x - box.origin.x + field.scrollOffsetX,
                                             .y = surfacePoint.y - box.origin.y + field.scrollOffsetY};
     const TextInputProps& props = field.shadowNode->getConcreteProps();
-    // The width the last frame measured this field against, so a click lands on the glyph that was drawn rather
-    // than on the one a differently wrapped layout would have put there. A field that has never been published
-    // has no such width yet, and its content box is the closest thing to one.
-    const float layoutWidth = field.layoutWidth > 0.0F ? field.layoutWidth : static_cast<float>(box.size.width);
-    const size_t utf16Index =
-        utf16IndexAtPoint(makeAttributedString(props, displayed), props.paragraphAttributes, layoutWidth, localPoint);
+    const size_t utf16Index = utf16IndexAtPoint(drawnAttributedString(*field.shadowNode, displayed),
+                                                props.paragraphAttributes, layoutWidthOf(field, box), localPoint);
     const size_t byteOffset = field.editor.byteForDisplayOffset(utf8OffsetForUtf16Index(displayed, utf16Index));
 
     field.editor.setSelectionRange(isExtending ? field.editor.selection().anchorByte : byteOffset, byteOffset);
+    field.editor.clearGoalColumn();
+}
+
+/**
+ * The width the last frame measured this field against, so a click or an arrow lands on the glyph that was drawn
+ * rather than on the one a differently wrapped layout would have put there. A field that has never been
+ * published has no such width yet, and its content box is the closest thing to one.
+ */
+float TextInputController::layoutWidthOf(const TextInputField& field, const facebook::react::Rect& box) const {
+    return field.layoutWidth > 0.0F ? field.layoutWidth : static_cast<float>(box.size.width);
+}
+
+void TextInputController::moveCaretVertically(TextInputField& field, bool isDown, bool isExtending) {
+    const std::string displayed = field.editor.displayText();
+    const TextInputProps& props = field.shadowNode->getConcreteProps();
+    const size_t caretUtf16 =
+        utf16LengthOfUtf8(displayed, field.editor.displayOffsetForByte(field.editor.selection().caretByte));
+    const LineMove move =
+        moveByLine(drawnAttributedString(*field.shadowNode, displayed), props.paragraphAttributes,
+                   layoutWidthOf(field, contentBox(*field.shadowNode)), caretUtf16, field.editor.goalColumn(), isDown);
+
+    field.editor.moveCaretToLine(field.editor.byteForDisplayOffset(utf8OffsetForUtf16Index(displayed, move.caretUtf16)),
+                                 move.column, isExtending);
+    // An arrow that only collapses a selection leaves the caret's offset alone, and still scrolls back to it.
+    field.followedCaretUtf16 = std::numeric_limits<size_t>::max();
 }
 
 #else
+
+void TextInputController::moveCaretVertically(TextInputField& /*field*/, bool /*isDown*/, bool /*isExtending*/) {}
 
 void TextInputController::placeCaretAtPoint(TextInputField& /*field*/, const facebook::react::Rect& /*box*/,
                                             facebook::react::Point /*surfacePoint*/, bool /*isExtending*/) {}
@@ -602,9 +642,6 @@ void TextInputController::publish(TextInputField& field) {
     const int eventCount = field.editor.mostRecentEventCount();
     const bool isStateCurrent = stateData.attributedStringBox.getValue().getString() == displayed &&
                                 stateData.mostRecentEventCount == eventCount;
-    // React's own value keeps the styles of its nested texts. An empty one has no attributes to measure with.
-    const bool isReactTreeText = !displayed.empty() && stateData.reactTreeAttributedString.getString() == displayed;
-
     if (!isStateCurrent && (field.writtenEventCount != eventCount || field.writtenSecure != props.secureTextEntry)) {
         writeState(field);
         field.writtenEventCount = eventCount;
@@ -629,7 +666,7 @@ void TextInputController::publish(TextInputField& field) {
         .scrollOffsetY = field.scrollOffsetY,
         .isCaretVisible = isFocused && isWindowActive_ && isCaretVisible_,
         .text = std::make_shared<const facebook::react::AttributedString>(
-            isReactTreeText ? stateData.reactTreeAttributedString : makeAttributedString(props, displayed))};
+            drawnAttributedString(*field.shadowNode, displayed))};
 
 #ifdef RNL_ENABLE_TEXT_GEOMETRY
     const facebook::react::Rect box = contentBox(*field.shadowNode);

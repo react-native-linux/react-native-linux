@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -198,6 +199,16 @@ public:
     bool deleteBackward();
     bool deleteForward();
     bool moveCaret(CaretMotion motion, bool isExtending);
+
+    /**
+     * Puts the caret where Up or Down found it on another visual line, which only a laid-out paragraph can say,
+     * and remembers the `column` it aimed for so that a run of them keeps it over shorter lines.
+     */
+    bool moveCaretToLine(size_t byteOffset, float column, bool isExtending);
+
+    /** The column of the last `moveCaretToLine`, for as long as nothing else has moved the caret or the text. */
+    std::optional<float> goalColumn() const;
+    void clearGoalColumn();
     bool setSelectionRange(size_t anchorByte, size_t caretByte);
     bool selectAll();
 
@@ -245,6 +256,7 @@ private:
     void collapseCaretTo(size_t byteOffset);
     void clampSelection();
 
+    std::optional<float> goalColumn_;
     TextSegmenter segmenter_;
     TextSegments segments_{.graphemeStarts = {0}, .wordStarts = {0}};
     std::string text_;

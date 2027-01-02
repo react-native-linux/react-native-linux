@@ -206,6 +206,8 @@ private:
     void emitEvents(TextInputField& field);
     void emitKeyPress(const TextInputField& field, const std::string& text);
     void emitSubmit(const TextInputField& field);
+    void moveCaretVertically(TextInputField& field, bool isDown, bool isExtending);
+    float layoutWidthOf(const TextInputField& field, const facebook::react::Rect& box) const;
     void placeCaretAtPoint(TextInputField& field, const facebook::react::Rect& box, facebook::react::Point surfacePoint,
                            bool isExtending);
     facebook::react::TextInputEventEmitter::Metrics makeMetrics(const TextInputField& field) const;

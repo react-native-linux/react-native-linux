@@ -255,6 +255,53 @@ TEST(EditorModelTest, ExtendingToWhereTheCaretAlreadyIsChangesNothing) {
     EXPECT_FALSE(model.moveCaret(CaretMotion::LineEnd, true));
 }
 
+TEST(EditorModelTest, AVerticalMoveCollapsesOrExtendsAndRemembersItsColumn) {
+    EditorModel model = modelWith("ab\ncd");
+
+    EXPECT_FALSE(model.goalColumn().has_value());
+    EXPECT_TRUE(model.moveCaretToLine(2, 14.0F, false));
+    EXPECT_EQ(model.selection().caretByte, 2U);
+    EXPECT_FALSE(model.hasSelection());
+    EXPECT_EQ(model.goalColumn(), 14.0F);
+
+    EXPECT_TRUE(model.moveCaretToLine(5, 14.0F, true));
+    EXPECT_EQ(model.selection().anchorByte, 2U);
+    EXPECT_EQ(model.selection().caretByte, 5U);
+    EXPECT_EQ(model.goalColumn(), 14.0F);
+    EXPECT_FALSE(model.moveCaretToLine(5, 14.0F, true));
+}
+
+TEST(EditorModelTest, TheColumnOfAVerticalMoveEndsWithAnythingElseThatMovesTheCaretOrTheText) {
+    EditorModel model = modelWith("abc");
+
+    model.moveCaretToLine(1, 7.0F, false);
+    model.moveCaret(CaretMotion::Left, false);
+    model.moveCaret(CaretMotion::Right, false);
+    EXPECT_FALSE(model.goalColumn().has_value());
+
+    model.moveCaretToLine(1, 7.0F, false);
+    model.setSelectionRange(2, 2);
+    EXPECT_FALSE(model.goalColumn().has_value());
+
+    model.moveCaretToLine(1, 7.0F, false);
+    model.setSelectionRange(0, 1);
+    model.setSelectionRange(1, 1);
+    EXPECT_FALSE(model.goalColumn().has_value());
+
+    model.moveCaretToLine(1, 7.0F, false);
+    model.clearGoalColumn();
+    EXPECT_FALSE(model.goalColumn().has_value());
+
+    model.moveCaretToLine(1, 7.0F, false);
+    model.reconcileProps("xyz", model.mostRecentEventCount());
+    EXPECT_FALSE(model.goalColumn().has_value());
+
+    model.moveCaretToLine(1, 7.0F, false);
+    model.insertText("x");
+    model.setSelectionRange(1, 1);
+    EXPECT_FALSE(model.goalColumn().has_value());
+}
+
 TEST(EditorModelTest, MovesByWordAndStopsAtBothEnds) {
     EditorModel model = modelWith("hello brave world");
 

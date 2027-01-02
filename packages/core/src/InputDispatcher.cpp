@@ -1397,9 +1397,9 @@ std::shared_ptr<const facebook::react::ScrollViewShadowNode> InputDispatcher::ke
  * a line rather than to the top of the list the field sits in.
  *
  * A focused `<TextInput>` refuses every scroll key here rather than only the ones its editor consumes. The
- * editor answers `Ignored` for Page Up, Page Down and the vertical arrows — it has no multi-line caret motion
- * yet (#54 owns that) — and a field that swallowed Home but let Page Down scroll the list out from under its own
- * caret would be a worse contract than either half alone.
+ * editor answers `Ignored` for Page Up and Page Down, and for the vertical arrows of a single-line field, and a
+ * field that swallowed Home but let Page Down scroll the list out from under its own caret would be a worse
+ * contract than either half alone.
  *
  * The movement itself is not performed here: this enqueues the ordinary `scrollTo` that
  * `ScrollController::routeCommand` already clamps, brackets and emits `onScroll` for, exactly as

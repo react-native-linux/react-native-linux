@@ -172,10 +172,10 @@ globalThis.render = (props) => {
   commit();
 };
 globalThis.unmount = () => commit(false);
-globalThis.showMention = () => {
-  const value = node(4, 'TextInput', { accessible: true, width: 240, height: 48, text: 'see ' });
-  const mention = node(6, 'RCTVirtualText', { color: 0xff0000ff | 0 });
-  fabric.appendChild(mention, node(8, 'RawText', { text: '@you' }));
+globalThis.showMention = (text = '@you', style = {}) => {
+  const value = node(4, 'TextInput', { accessible: true, width: 240, height: 48, text: 'see ', ...globalThis.fieldProps });
+  const mention = node(6, 'RCTVirtualText', { color: 0xff0000ff | 0, ...style });
+  fabric.appendChild(mention, node(8, 'RawText', { text }));
   fabric.appendChild(value, mention);
   rows.push(value);
   commit(false);
@@ -420,6 +420,64 @@ TEST_F(TypingTest, ANestedTextOfTheValueKeepsItsStyle) {
 
 // The sanitizer presets build without Skia, and there a text has no size.
 #ifdef RNL_ENABLE_IMAGES
+TEST_F(TypingTest, TheArrowsMoveThroughTheRowsANestedStyleWraps) {
+    mount(kAccept, "{ multiline: true, height: 200 }");
+    run("showMention('@you @you', { fontSize: 60 });");
+    settle();
+    press("Tab");
+    settle();
+
+    press("ArrowUp");
+
+    EXPECT_GT(painted().caret, 0U);
+    EXPECT_LT(painted().caret, painted().text.size());
+}
+
+TEST_F(TypingTest, UpAndDownFollowTheCaretAndAClickStartsANewColumn) {
+    mount(kAccept, "{ multiline: true, height: 96, text: 'mmmmmmmm\\nab\\nmmmmmmmm' }");
+    const facebook::react::Point endOfSecondRow{.x = 200, .y = 28};
+
+    press("ArrowUp");
+    ASSERT_EQ(painted().caret, 11U);
+
+    frame({InputEvent{.kind = InputEventKind::PointerButtonPress, .surfacePoint = endOfSecondRow},
+           InputEvent{.kind = InputEventKind::PointerButtonRelease, .surfacePoint = endOfSecondRow}});
+    ASSERT_EQ(painted().caret, 11U);
+    press("ArrowDown");
+    EXPECT_LT(painted().caret, painted().text.size());
+
+    press("ArrowUp");
+    press("ArrowUp");
+    frame({InputEvent{.kind = InputEventKind::KeyPress, .key = "ArrowDown", .modifiers = {.shift = true}}});
+    press("ArrowDown");
+    EXPECT_GT(painted().caret, 11U);
+}
+
+TEST_F(TypingTest, AnArrowThatOnlyCollapsesASelectionScrollsBackToTheCaret) {
+    mount(kAccept, "{ multiline: true, height: 40, text: 'a\\nb\\nc\\nd\\ne\\nf\\ng' }");
+    const auto scrolled = [this]() { return paintedPrimitive().editor.value().state.scrollOffsetY; };
+
+    frame({InputEvent{.kind = InputEventKind::KeyPress, .key = "a", .modifiers = {.control = true}}});
+    frame({InputEvent{.kind = InputEventKind::PointerScrollDiscrete,
+                      .surfacePoint = facebook::react::Point{.x = 10, .y = 10},
+                      .scrollAmount = -1000.0}});
+    ASSERT_EQ(scrolled(), 0.0F);
+
+    press("ArrowDown");
+
+    EXPECT_GT(scrolled(), 0.0F);
+}
+
+TEST_F(TypingTest, AComposingRunKeepsTheArrows) {
+    mount(kAccept, "{ multiline: true, height: 96, text: 'ab\\ncd' }");
+
+    frame(
+        {InputEvent{.kind = InputEventKind::ImePreedit, .text = "ni", .preeditCursorBegin = 2, .preeditCursorEnd = 2}});
+    press("ArrowUp");
+
+    EXPECT_EQ(painted(), (PaintedField{.text = "ab\ncdni", .caret = 7}));
+}
+
 TEST_F(TypingTest, AnUntouchedEmptyFieldIsMeasuredInItsOwnFontSize) {
     mount(kAccept, "{ multiline: true, minHeight: 48, fontSize: 30, text: '' }");
 

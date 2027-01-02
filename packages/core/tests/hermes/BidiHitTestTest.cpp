@@ -1,3 +1,4 @@
+#include "PlainParagraph.h"
 #include "TextGeometry.h"
 
 #include <cmath>
@@ -18,14 +19,9 @@ constexpr float kWrapWidth = 120.0F;
 
 facebook::react::AttributedString paragraphOf(const std::string& text,
                                               facebook::react::WritingDirection writingDirection) {
-    facebook::react::AttributedString attributedString;
-    facebook::react::AttributedString::Fragment fragment;
+    facebook::react::AttributedString attributedString = react_native_linux::paragraphOf(text, 16);
 
-    fragment.string = text;
-    fragment.textAttributes = facebook::react::TextAttributes::defaultTextAttributes();
-    fragment.textAttributes.fontSize = 16;
-    fragment.textAttributes.baseWritingDirection = writingDirection;
-    attributedString.appendFragment(std::move(fragment));
+    attributedString.getFragments().front().textAttributes.baseWritingDirection = writingDirection;
 
     return attributedString;
 }
