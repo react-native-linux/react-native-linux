@@ -154,6 +154,30 @@ TEST_F(TouchWireTest, BindsAndCancelsWithoutAFrame) {
     EXPECT_EQ(ledger.serial(react_native_linux::WaylandSerialKind::TouchDown), 22U);
 }
 
+TEST_F(TouchWireTest, AContactSurvivesEarlyDeliveryAndItsMotionWaitsForAnEdge) {
+    ASSERT_NE(touch, nullptr);
+    wl_touch_send_down(touch, 9, 100, boundSurface, -7, 0, 0);
+    wl_touch_send_motion(touch, 101, -7, wl_fixed_from_int(4), 0);
+    wl_touch_send_frame(touch);
+    pump();
+    const auto down = seat->takeDiscreteEvents();
+    ASSERT_EQ(down.size(), 1U);
+    EXPECT_EQ(down.front().kind, InputEventKind::TouchDown);
+    EXPECT_TRUE(seat->takeDiscreteEvents().empty());
+    EXPECT_TRUE(seat->hasPendingEvents());
+
+    wl_touch_send_motion(touch, 102, -7, wl_fixed_from_int(8), 0);
+    wl_touch_send_up(touch, 10, 103, -7);
+    wl_touch_send_frame(touch);
+    pump();
+    const auto up = seat->takeDiscreteEvents();
+    ASSERT_EQ(up.size(), 2U);
+    EXPECT_FLOAT_EQ(up[0].surfacePoint.x, 8);
+    EXPECT_EQ(up[1].kind, InputEventKind::TouchUp);
+    EXPECT_EQ(up[1].touchId, down.front().touchId);
+    EXPECT_FALSE(seat->hasPendingEvents());
+}
+
 TEST_F(TouchWireTest, LosingTouchCancelsOnceAndRebindingStartsClean) {
     ASSERT_NE(touch, nullptr);
     wl_touch_send_down(touch, 9, 100, boundSurface, 3, 0, 0);

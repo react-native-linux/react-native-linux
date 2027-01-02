@@ -679,6 +679,16 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   turn. Painting arms the painted frame's own callback, so at most one painted frame is in flight. `EmptyCommitWaitTest`
   proves the wait against a fake compositor, `raf-idle` and `reanimated-clipped-count` the rate, and `early-paint` the
   latency. An early paint has its own journal interval even if the previous frame still awaits presentation feedback.
+
+  **Input during a painted frame (#1079).** While a buffer is in flight, a physical pointer button or key press
+  or release, a touch down, up or cancel, or an IME commit triggers early delivery. A preedit immediately after
+  a commit goes with it. The window drains the queue in order through the last such event, including preceding
+  motion and scroll axis events. Trailing motion stays queued. A pending resize defers delivery until the window
+  applies the new layout. The window routes chrome events and sends the rest to `WindowSession::deliverEarlyInput`.
+  Hit testing uses the live mounted tree, which can already differ from the last presented picture. The window
+  keeps no snapshot of that tree at presentation time. The session induces the event beat and the window resumes
+  the same wait. An event worklet can run inline, but frame callbacks, animation steps, scroll integration and
+  key repeat keep their usual cadence.
 - `onFallbackTimeout(now, hasPendingWork)`. An idle occluded window with a static picture must not spin the GPU on
   every fallback wakeup; a window with something still moving must not stall just because nothing sent it a
   callback.
@@ -5745,10 +5755,9 @@ never left. The window was a display, not an application.
 
 `FrameEventBeat` in `FabricHost.cpp` is the whole platform contribution: a subclass that widens the protected
 `induce` to something the frame thread can call. `WindowMain` calls `WindowSession::deliverInput` once per frame,
-before `takeFrame`, whether or not the compositor sent anything, and that call dispatches the frame's input and
-then induces. Batching is therefore not a policy layered on top of upstream — it is what upstream already does
-once the beat exists, and it applies to every queued event, not only input: a layout event and a
-JavaScript-driven event ride the same flush.
+before `takeFrame`, whether or not the compositor sent anything. That call and the early input path (#1079)
+both dispatch their batch and induce. Every queued event shares the flush, including layout and JavaScript-driven
+events.
 
 `ReactCxxPlatform` ships `RunLoopObserverManager`, which reaches the same behaviour through a `RunLoopObserver`
 whose `startObserving` and `stopObserving` are both empty and whose `onRender` is the induce trigger. It was read
@@ -8950,10 +8959,11 @@ journal's own line for the same event:
 {"journal":true,"dirtyToPresentNs":11000000,"paintNs":3000000,"inputEvents":2,"hang":false}
 ```
 
-`paintNs` is absent when no paint span was recorded for that interval; `inputEvents` is absent when the frame
-answered no input, which is most frames; `hang` is always present. `WindowSession::deliverInput` records each
-batch before dispatch. Every `recordDamage` adds pending events to the interval's `inputEvents` and keeps the
-earliest event time. A retry without new damage leaves pending input for the next invalidation because the
+`paintNs` is absent when no paint span was recorded for that interval. `inputEvents` is absent when no input was
+charged to that interval. `hang` is always present. Both input paths record each batch before dispatch.
+Every `recordDamage` adds pending events to the interval's `inputEvents` and keeps the earliest event time.
+An unrelated animation can consume the pending input tag, so `inputToPresentNs` can end before the frame that
+shows the JavaScript response. A retry without new damage leaves pending input for the next invalidation because the
 picture still answers only the earlier damage. A discard drops only the input charged to that interval. The run ends
 with the journal's own summary line, beside `FrameTiming`'s:
 

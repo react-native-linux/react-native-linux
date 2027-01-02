@@ -1,4 +1,5 @@
 #include "FabricHost.h"
+#include "InputPipeline.h"
 #include "OnJavaScriptThread.h"
 #include "ReactHost.h"
 #include "WorkletsModule.h"
@@ -56,7 +57,7 @@ globalThis.reanimatedTrace = JSON.stringify({
 constexpr char kTree[] = R"JAVASCRIPT(
 const fabric = globalThis.nativeFabricUIManager;
 const box = { collapsable: false, position: 'absolute', left: 10, top: 10, width: 50, height: 50,
-  backgroundColor: 0xff38bdf8 };
+  backgroundColor: 0xff38bdf8, onPointerDown: true };
 globalThis.commitChildren = (nodes) => {
   const childSet = fabric.createChildSet();
   nodes.forEach((node) => fabric.appendChildToSet(childSet, node));
@@ -65,6 +66,7 @@ globalThis.commitChildren = (nodes) => {
 const commit = (node) => globalThis.commitChildren([node]);
 globalThis.instanceHandle = {};
 globalThis.animatedNode = fabric.createNode(2, 'View', 1, box, globalThis.instanceHandle);
+globalThis.instanceHandle.stateNode = { node: globalThis.animatedNode };
 commit(globalThis.animatedNode);
 globalThis.width = 50;
 globalThis.reRender = () => {
@@ -133,19 +135,20 @@ globalThis.workletRuns = 0;
 globalThis.__valueUnpacker = (worklet) => eval('(' + worklet.__initData.code + ')');
 )JAVASCRIPT";
 
-// An event worklet as `useAnimatedScrollHandler` registers one, for the animated view's `onScroll`.
-constexpr char kRegisterScrollWorklet[] = R"JAVASCRIPT(
+constexpr char kRegisterEventWorklet[] = R"JAVASCRIPT(
 globalThis.deliveries = 0;
-globalThis.nativeFabricUIManager.registerEventHandler((instanceHandle, type) => {
-  globalThis.deliveries += type === 'topScroll' ? 1 : 0;
-});
-const serializer = globalThis.__workletsModuleProxy;
-const code = serializer.createSerializableString('() => { globalThis.workletRuns += 1; }');
-const worklet = serializer.createSerializableWorklet({
-  __workletHash: serializer.createSerializableNumber(1),
-  __initData: serializer.createSerializableObject({ code }, false, undefined),
-}, false);
-globalThis.__reanimatedModuleProxy.registerEventHandler(worklet, 'onScroll', 2);
+globalThis.registerWorklet = (event, source) => {
+  globalThis.nativeFabricUIManager.registerEventHandler((instanceHandle, type) => {
+    globalThis.deliveries += type === 'top' + event ? 1 : 0;
+  });
+  const serializer = globalThis.__workletsModuleProxy;
+  const code = serializer.createSerializableString(source);
+  const worklet = serializer.createSerializableWorklet({
+    __workletHash: serializer.createSerializableNumber(1),
+    __initData: serializer.createSerializableObject({ code }, false, undefined),
+  }, false);
+  globalThis.__reanimatedModuleProxy.registerEventHandler(worklet, 'on' + event, 2);
+};
 )JAVASCRIPT";
 
 class CommitCounter final : public facebook::react::UIManagerCommitHook {
@@ -278,6 +281,19 @@ protected:
     void tick() {
         now_ += kFrameInterval;
         react_native_linux::tick(reactHost_, *fabricHost_, now_);
+    }
+
+    void registerWorklet(const char* registration) {
+        evaluateOnTheUIRuntime(*uiRuntime_, kUnpackEventWorklets);
+        evaluate(reactHost_, kRegisterEventWorklet, "events.js");
+        evaluate(reactHost_, registration, "register.js");
+        tick();
+    }
+
+    double deliveries() {
+        return onJavaScriptThread<double>(reactHost_, [](facebook::jsi::Runtime& runtime) {
+            return runtime.global().getProperty(runtime, "deliveries").asNumber();
+        });
     }
 
     /** Animates every frame on this thread while `javaScriptWork` runs beside it, then waits for both. */
@@ -462,9 +478,7 @@ double uiGlobal(worklets::WorkletRuntime& uiRuntime, const char* name) {
  * and not for one dispatched elsewhere. JavaScript receives both. Run under TSan as well.
  */
 TEST_F(ReanimatedModuleTest, AnEventWorkletRunsOnlyForAnEventFromTheFrameThread) {
-    evaluateOnTheUIRuntime(*uiRuntime_, kUnpackEventWorklets);
-    evaluate(reactHost_, kRegisterScrollWorklet, "events.js");
-    tick();
+    registerWorklet("registerWorklet('Scroll', '() => { globalThis.workletRuns += 1; }');");
     const auto emitter = shadowNodeOf(reactHost_, "animatedNode")->getEventEmitter();
 
     emitter->dispatchEvent("scroll", folly::dynamic::object());
@@ -476,11 +490,29 @@ TEST_F(ReanimatedModuleTest, AnEventWorkletRunsOnlyForAnEventFromTheFrameThread)
     reactHost_.drainJavaScriptThread();
 
     EXPECT_EQ(uiGlobal(*uiRuntime_, "workletRuns"), 1);
-    EXPECT_EQ(onJavaScriptThread<double>(reactHost_,
-                                         [](facebook::jsi::Runtime& runtime) {
-                                             return runtime.global().getProperty(runtime, "deliveries").asNumber();
-                                         }),
-              2);
+    EXPECT_EQ(deliveries(), 2);
+}
+
+TEST_F(ReanimatedModuleTest, APressBetweenFramesRunsItsWorkletOnceAndAnimatesOnTheNextTick) {
+    registerWorklet("registerWorklet('PointerDown', "
+                    "'() => { globalThis.workletRuns++; globalThis.animateTranslateX(20); }');");
+    const float restingTranslateX = animatedPrimitive(*fabricHost_).matrix.translateX;
+
+    fabricHost_->dispatchInput(
+        {InputEvent{.kind = InputEventKind::PointerButtonPress, .surfacePoint = {.x = 20, .y = 20}, .button = 0}});
+    fabricHost_->induceEventBeat();
+    reactHost_.drainJavaScriptThread();
+
+    EXPECT_EQ(uiGlobal(*uiRuntime_, "workletRuns"), 1);
+    EXPECT_EQ(deliveries(), 1);
+    EXPECT_EQ(frameTimestamps(), "[]");
+    EXPECT_FLOAT_EQ(animatedPrimitive(*fabricHost_).matrix.translateX, restingTranslateX);
+
+    tick();
+    EXPECT_EQ(frameTimestamps(), "[1032]");
+    EXPECT_FLOAT_EQ(animatedPrimitive(*fabricHost_).matrix.translateX, restingTranslateX + 20.0F);
+    EXPECT_EQ(uiGlobal(*uiRuntime_, "workletRuns"), 1);
+    EXPECT_EQ(deliveries(), 1);
 }
 
 /**

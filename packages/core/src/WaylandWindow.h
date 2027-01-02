@@ -328,6 +328,8 @@ public:
      * outstanding (#1005): then the first of them to become readable ends the wait, and so does anything the
      * compositor or a clipboard transfer sends, and input. A negative one is ignored. With `isWakeWanted`, a wake
      * other than input ends the wait only when it returns true; it is called on this thread.
+     * While a painted frame is outstanding, `deliverInput` runs on this thread between dispatches, through the
+     * last discrete event, without advancing key repeat or starting another frame.
      */
     struct WaitInjection {
         std::chrono::steady_clock::time_point due;
@@ -335,7 +337,8 @@ public:
     };
 
     bool waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std::optional<WaitInjection> injection = std::nullopt,
-                       std::span<const int> wakeDescriptors = {}, const std::function<bool()>& isWakeWanted = {});
+                       std::span<const int> wakeDescriptors = {}, const std::function<bool()>& isWakeWanted = {},
+                       const std::function<void(std::vector<InputEvent>)>& deliverInput = {});
     bool isKeyHeld() const noexcept;
 
     /**
