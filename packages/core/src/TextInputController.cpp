@@ -183,6 +183,18 @@ TextInputKeyResult TextInputController::handleKey(const InputEvent& event) {
         emitKeyPress(*field, event.key);
     }
 
+    // A field that submits on Return still takes a line break from Shift, Alt or Meta with it, Ctrl or not. Inserted
+    // here, it cannot be overtaken by the key typed after it.
+    if (event.key == kEnterKey && (event.modifiers.shift || event.modifiers.alt || event.modifiers.meta) &&
+        props.multiline && props.getNonDefaultSubmitBehavior() != facebook::react::SubmitBehavior::Newline) {
+        if (isEditable) {
+            emitKeyPress(*field, kNewlineText);
+            field->editor.insertText(kNewlineText);
+        }
+
+        return TextInputKeyResult::Consumed;
+    }
+
     // Ctrl and an arrow key is word motion rather than a shortcut, so it goes to the motion rules below.
     if (event.modifiers.control && !props.disableKeyboardShortcuts && event.key != kLeftKey && event.key != kRightKey) {
         return handleShortcut(event, *field, isEditable);
@@ -629,7 +641,11 @@ void TextInputController::reconcile(TextInputField& field) {
 
     field.reactTreeText = reactTreeText;
     field.writtenEventCount = -1;
-    field.editor.reconcileProps(reactTreeText, static_cast<int>(stateData.mostRecentEventCount));
+    // Neither count is React's alone: `writeState` replaces the state's with the field's own, and a hidden field is not
+    // laid out, so its state keeps the text of an older commit under the prop's newer count.
+    const int eventCount = std::min(static_cast<int>(stateData.mostRecentEventCount),
+                                    field.shadowNode->getConcreteProps().mostRecentEventCount);
+    field.editor.reconcileProps(reactTreeText, eventCount);
 }
 
 void TextInputController::publish(TextInputField& field) {

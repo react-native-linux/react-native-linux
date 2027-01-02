@@ -1708,7 +1708,8 @@ composer (`modules/t3-composer-editor`, #683) is this platform's `TextInput`, se
 `apps/mobile/src/native/`. The `src/lib` and `src/features` files beside it stand in for T3 Code's own, and the file
 is written in T3 Code's style, so this repo's oxlint and oxfmt skip `modules/t3-composer-editor/src`. Return and its
 chords use `onKeyDown`, with the Android view's `returnSubmission` rules: in send mode only a bare Return and
-Ctrl+Return send, every other chord inserts a newline, and a repeat never sends. This platform sends every key to
+Ctrl+Return send, and a repeat never sends. The field itself inserts the line break of a Return held with Shift, Alt
+or Meta, in order with the keys around it. This platform sends every key to
 the focused field's React handler, with its modifiers and `isComposing`, before the field edits, and delivers an
 earlier edit in the same frame as `onChange` first. `submitBehavior` keeps a sending Return out of the text. The
 e2e `packages/test-harness/e2e/t3-composer-editor.json` drives it under cage.
@@ -6896,6 +6897,13 @@ The rule, and both halves of it are load-bearing:
 **A value from React is adopted only when `reactTreeAttributedString` changed *and* the `mostRecentEventCount` it
 arrived with equals the buffer's.**
 
+The count is the lower of the state's and the `mostRecentEventCount` prop. `writeState` puts the field's own count into
+the state and leaves React's text there, so the state's alone would pass a value any number of keys old whenever a state
+write came between the commit and the frame that reads it. A hidden field is not laid out, so its state keeps the text
+of an older commit, and the prop's alone would pass that. One known limit, shared with iOS: a value made of nested
+`<Text>` that a parent commits again, unchanged, to decline a key is not taken, while a string value arrives by the
+`setTextAndSelection` command.
+
 - Without the *changed* test, an uncontrolled field is emptied on every re-render: `TextInput.js` sends
   `text: ''` for a field with no `value`, and echoes the event count faithfully, so the counts match and an
   unconditional adopt would delete what the user typed.
@@ -7154,7 +7162,9 @@ leave. The numbered decisions issue #54 asks to be written down:
    besides that is `submitBehavior`, through upstream's own `getNonDefaultSubmitBehavior`: `newline` (the
    multiline default) inserts a line break, `blurAndSubmit` (the single-line default) submits and blurs, and
    `submit` — which is what `blurOnSubmit={false}` compiles to — submits and keeps focus. `onEndEditing` follows
-   `onSubmitEditing` in all three of the submitting cases.
+   `onSubmitEditing` in all three of the submitting cases. One exception, as GTK inserts a line break whatever is held
+   and react-native-macos submits on a bare Return only: in a multiline field that submits, a Return held with Shift,
+   Alt or Meta inserts a line break and submits nothing.
 3. **Escape blurs.** It is the other keyboard way out, and a field that swallowed both Escape and Enter would be
    a trap.
 4. **Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+A reach the field and never the application** — react-native-macos#2075 —

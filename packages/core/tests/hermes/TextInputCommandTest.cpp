@@ -167,11 +167,20 @@ globalThis.renderRow = () => {
   commit();
 };
 globalThis.render = (props) => {
-  field = fabric.cloneNodeWithNewProps(field, { ...props, mostRecentEventCount: eventCount });
+  field = fabric.cloneNodeWithNewProps(field, { mostRecentEventCount: eventCount, ...props });
   handles[0].stateNode.node = field;
   commit();
 };
 globalThis.unmount = () => commit(false);
+globalThis.renderWithoutCount = () => {
+  field = fabric.cloneNodeWithNewProps(field, { text: 'no count' });
+  commit();
+};
+// One render from before every key, after which the parent renders no more.
+globalThis.renderStale = () => {
+  globalThis.render({ text: 'stale', mostRecentEventCount: 0 });
+  globalThis.render = () => {};
+};
 globalThis.showMention = (text = '@you', style = {}) => {
   const value = node(4, 'TextInput', { accessible: true, width: 240, height: 48, text: 'see ', ...globalThis.fieldProps });
   const mention = node(6, 'RCTVirtualText', { color: 0xff0000ff | 0, ...style });
@@ -197,8 +206,13 @@ fabric.registerEventHandler((handle, type, payload) => {
     }
   } else if (type === 'topSubmitEditing') {
     globalThis.fieldEvents += 'submit:' + payload.text + '/';
+    globalThis.submissions = (globalThis.submissions ?? '') + 'submit:' + payload.text + '/';
   } else if (type === 'topContentSizeChange') {
     globalThis.contentHeight = payload.contentSize.height;
+  } else if (type === 'topKeyPress') {
+    globalThis.keyPresses = (globalThis.keyPresses ?? '') + JSON.stringify(payload.key);
+  } else if (type === 'topEndEditing') {
+    globalThis.submissions = (globalThis.submissions ?? '') + 'end:' + payload.text + '/';
   }
 });
 commit();
@@ -420,6 +434,75 @@ TEST_F(TypingTest, AFieldMountedAgainUnderItsTagStartsWithItsOwnValue) {
     EXPECT_EQ(painted().text, "draft");
 }
 
+// JavaScript runs in order: the commit of the old value, then the state write of the key typed meanwhile.
+TEST_F(TypingTest, AValueOlderThanTheKeysIsRefusedAfterAStateWriteLandsOnIt) {
+    mount(kAccept);
+    press("d", "d");
+    settle();
+
+    std::promise<void> release = blockJavaScript();
+    reactHost_.reactInstance().getUnbufferedRuntimeExecutor()([](facebook::jsi::Runtime& runtime) {
+        runtime.global().getPropertyAsFunction(runtime, "renderStale").call(runtime);
+    });
+    press("e", "e");
+    release.set_value();
+    reactHost_.drainJavaScriptThread();
+    frame({});
+    EXPECT_EQ(painted().text, "abcde");
+
+    settle();
+    EXPECT_EQ(painted().text, "abcde");
+}
+
+TEST_F(TypingTest, AnOldValueAHiddenFieldKeptInItsStateIsRefused) {
+    mount(kAccept);
+    run("globalThis.rerender = globalThis.render; globalThis.render = () => {};");
+    press("d", "d");
+    press("e", "e");
+    settle();
+
+    run("rerender({ text: 'abcd', mostRecentEventCount: 1 });"
+        "rerender({ text: 'abcde', mostRecentEventCount: 2, display: 'none' });");
+    frame({});
+    run("rerender({ display: 'flex', mostRecentEventCount: 2 });");
+    frame({});
+
+    EXPECT_EQ(painted(), (PaintedField{.text = "abcde", .caret = 5}));
+}
+
+TEST_F(TypingTest, AParentThatDeclinesTheLastKeyBeforeAFrameReadsEitherCommitIsObeyed) {
+    mount("(text) => text.replace('e', '')");
+
+    std::promise<void> release = blockJavaScript();
+    press("d", "d");
+    press("e", "e");
+    release.set_value();
+    reactHost_.drainJavaScriptThread();
+    frame({});
+
+    EXPECT_EQ(painted(), (PaintedField{.text = "abcd", .caret = 4}));
+}
+
+TEST_F(TypingTest, AValueSetAfterTypingStoppedIsTakenWithoutACommand) {
+    mount(kAccept);
+    press("d", "d");
+    settle();
+
+    run("globalThis.render({ text: 'set by a button' });");
+    frame({});
+
+    EXPECT_EQ(painted().text, "set by a button");
+}
+
+TEST_F(TypingTest, AFieldWithoutAnEventCountTakesAValueBeforeItsFirstEdit) {
+    mount(kAccept);
+
+    run("globalThis.renderWithoutCount();");
+    frame({});
+
+    EXPECT_EQ(painted().text, "no count");
+}
+
 TEST_F(TypingTest, AStyleOnlyCommitIsInTheNextFrameFocusedOrNot) {
     mount(kAccept);
     press("d", "d");
@@ -559,6 +642,124 @@ TEST_F(TypingTest, AComposingRunIsPaintedWithItsUnderlineWhileJavaScriptIsBlocke
 
     release.set_value();
 }
+
+// JavaScript answers only after every key is in, so a line break it had to insert would carry an old event count.
+TEST_F(TypingTest, AModifiedReturnBreaksTheLineWhileJavaScriptIsBlocked) {
+    mount(kAccept, "{ multiline: true, height: 96, submitBehavior: 'submit' }");
+    std::promise<void> release = blockJavaScript();
+
+    press("d", "d");
+    frame({InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter", .modifiers = {.shift = true}}});
+    press("e", "e");
+    frame(
+        {InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter", .modifiers = {.shift = true, .control = true}}});
+    press("Enter");
+    release.set_value();
+    settle();
+
+    EXPECT_EQ(painted(), (PaintedField{.text = "abcd\ne\n", .caret = 7}));
+}
+
+struct ModifiedReturn {
+    std::string name;
+    std::string fieldProps;
+    std::vector<InputEvent> events;
+    PaintedField painted;
+    std::string keyPresses;
+    std::string submissions{};
+};
+
+class ModifiedReturnTest : public TypingTest, public ::testing::WithParamInterface<ModifiedReturn> {};
+
+// A modified Return is one typed line break: one onKeyPress, and every rule of typed text.
+TEST_P(ModifiedReturnTest, ActsAsTypedText) {
+    mount(kAccept, GetParam().fieldProps);
+
+    for (const InputEvent& event : GetParam().events) {
+        frame({event});
+    }
+
+    settle();
+
+    EXPECT_EQ(painted(), GetParam().painted);
+
+    const auto recorded = [this](const char* name) {
+        return onJavaScriptThread<std::string>(reactHost_, [name](facebook::jsi::Runtime& runtime) {
+            const facebook::jsi::Value record = runtime.global().getProperty(runtime, name);
+
+            return record.isString() ? record.getString(runtime).utf8(runtime) : std::string();
+        });
+    };
+
+    EXPECT_EQ(recorded("keyPresses"), GetParam().keyPresses);
+    EXPECT_EQ(recorded("submissions"), GetParam().submissions);
+}
+
+constexpr char kSubmitting[] = "{ multiline: true, height: 96, submitBehavior: 'submit' }";
+const InputEvent kShiftReturn{
+    .kind = InputEventKind::KeyPress, .key = "Enter", .code = "Enter", .modifiers = {.shift = true}};
+const std::string kEnterPress = R"("Enter")";
+
+INSTANTIATE_TEST_SUITE_P(
+    Rules, ModifiedReturnTest,
+    ::testing::Values(
+        ModifiedReturn{.name = "Shift",
+                       .fieldProps = kSubmitting,
+                       .events = {kShiftReturn},
+                       .painted = {.text = "abc\n", .caret = 4},
+                       .keyPresses = kEnterPress},
+        ModifiedReturn{.name = "Alt",
+                       .fieldProps = kSubmitting,
+                       .events = {{.kind = InputEventKind::KeyPress, .key = "Enter", .modifiers = {.alt = true}}},
+                       .painted = {.text = "abc\n", .caret = 4},
+                       .keyPresses = kEnterPress},
+        ModifiedReturn{.name = "Meta",
+                       .fieldProps = kSubmitting,
+                       .events = {{.kind = InputEventKind::KeyPress, .key = "Enter", .modifiers = {.meta = true}}},
+                       .painted = {.text = "abc\n", .caret = 4},
+                       .keyPresses = kEnterPress},
+        ModifiedReturn{
+            .name = "ReplacesTheSelection",
+            .fieldProps = kSubmitting,
+            .events = {{.kind = InputEventKind::KeyPress, .key = "a", .modifiers = {.control = true}}, kShiftReturn},
+            .painted = {.text = "\n", .caret = 1},
+            .keyPresses = kEnterPress},
+        ModifiedReturn{.name = "StopsAtMaximumLength",
+                       .fieldProps = "{ multiline: true, height: 96, submitBehavior: 'submit', maxLength: 3 }",
+                       .events = {kShiftReturn},
+                       .painted = {.text = "abc", .caret = 3},
+                       .keyPresses = kEnterPress},
+        ModifiedReturn{.name = "KeepsAFieldThatBlursOnSubmit",
+                       .fieldProps = "{ multiline: true, height: 96, submitBehavior: 'blurAndSubmit' }",
+                       .events = {kShiftReturn},
+                       .painted = {.text = "abc\n", .caret = 4},
+                       .keyPresses = kEnterPress},
+        ModifiedReturn{.name = "LeavesAReadOnlyField",
+                       .fieldProps = "{ multiline: true, height: 96, submitBehavior: 'submit', editable: false }",
+                       .events = {kShiftReturn},
+                       .painted = {.text = "abc", .caret = 3},
+                       .keyPresses = ""},
+        ModifiedReturn{
+            .name = "LeavesAComposingRun",
+            .fieldProps = kSubmitting,
+            .events =
+                {{.kind = InputEventKind::ImePreedit, .text = "ni", .preeditCursorBegin = 2, .preeditCursorEnd = 2},
+                 kShiftReturn},
+            .painted = {.text = "abcni", .caret = 5},
+            .keyPresses = ""},
+        ModifiedReturn{.name = "LeavesASingleLine",
+                       .fieldProps = "{ height: 48, submitBehavior: 'submit' }",
+                       .events = {kShiftReturn},
+                       .painted = {.text = "abc", .caret = 3},
+                       .keyPresses = kEnterPress,
+                       .submissions = "submit:abc/end:abc/"},
+        ModifiedReturn{.name = "LeavesAKeyTheAppClaims",
+                       .fieldProps = "{ multiline: true, height: 96, submitBehavior: 'submit', "
+                                     "keyDownEvents: [{ code: 'Enter', shiftKey: true }] }",
+                       .events = {kShiftReturn},
+                       .painted = {.text = "abc", .caret = 3},
+                       .keyPresses = ""}),
+    [](const ::testing::TestParamInfo<ModifiedReturn>& info) { return info.param.name; });
 
 // #1007: the focused node's claim comes before its editor.
 TEST_F(TypingTest, AKeyTheFieldClaimsPutsNoTextIntoTheScene) {

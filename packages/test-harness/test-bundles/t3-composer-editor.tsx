@@ -12,6 +12,17 @@ interface Selection {
   readonly end: number;
 }
 
+// The scenario types this and Shift+Return together: JavaScript is still busy with it when the rest arrives.
+const SLOW_DRAFT = "q";
+const SLOW_MILLISECONDS = 500;
+
+const answerSlowly = (text: string): void => {
+  const until = Date.now() + SLOW_MILLISECONDS;
+  while (text === SLOW_DRAFT && Date.now() < until) {
+    // Blocks the JavaScript thread.
+  }
+};
+
 const report = (line: string): void => {
   console.log(`t3-composer-editor: ${line.replaceAll("\n", String.raw`\n`)}`);
 };
@@ -38,6 +49,7 @@ const Composer = ({
       enterBehavior={enterBehavior}
       onChangeText={(text) => {
         report(`${name} text="${text}"`);
+        answerSlowly(text);
         draft.current = text;
         setValue(text);
       }}
