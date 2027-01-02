@@ -5,6 +5,7 @@
 #include <deque>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace react_native_linux {
 
@@ -13,26 +14,19 @@ namespace react_native_linux {
  * native-driver frame cost (`FrameTiming` owns both) — it is GPUI's `PresentedFrame::dirty_to_present_duration()`,
  * the span from the first invalidation a frame is answering to the moment that frame was presented.
  *
- * `recordDamage` is the clean-to-dirty edge, and only the edge: a call while an interval is already open is a
- * coalesced invalidation — it does not move `dirtyAt`, it only counts, exactly as GPUI's journal counts how many
- * invalidations one frame answered. `recordPaintStart`/`recordPaintEnd` bracket the paint span of whichever frame
- * closes the interval, and are no-ops when no interval is open, because a callback-driven draw of an unchanged
- * picture still paints without ever having been dirty. `recordPresented` closes the open interval against a
- * presentation result and reports `std::nullopt` for exactly that idle-boundary case — a presented frame with
- * nothing recorded dirty since the last close is a real outcome, not an error.
+ * The first `recordDamage` sets `dirtyAt`. Further invalidations before submission add their input and
+ * increment the count without moving `dirtyAt`. `recordPaintStart`/`recordPaintEnd` bracket the paint span of whichever
+ * frame closes the interval, and are no-ops when no interval is open, because a callback-driven draw of an unchanged
+ * picture still paints without ever having been dirty.
  *
- * `recordDiscontinuity` is the other way an interval ends: a `wp_presentation_feedback.discarded`, or any other
- * reason a caller cannot say which presentation answered it, abandons the interval outright. The next
- * `recordPresented` starts clean, so a latency is never computed across a frame the compositor threw away.
+ * `recordDrawOutcome` saves the dirty interval under its feedback ID only when the draw committed a buffer.
+ * `recordFeedback` closes only the matching interval. A discard (no timestamp) abandons it without a sample.
  *
  * `recordInput` is what makes an injected input event traceable to the presented frame that answered it — GPUI's
  * `caused_invalidation` tag, reduced to the one number per frame this journal can honestly carry, plus the
  * earliest compositor time in the batch, which is what makes the input-to-present latency observable rather than
- * merely countable (#455). Input events the window has received but no presented frame has answered yet accumulate
- * until the next `recordDamage` charges them to the interval that edge opens; they survive an idle-boundary present
- * and a discontinuity, because input nobody answered is still owed an answer. The charge is lost only with an
- * interval the compositor discarded — the one case where nothing truthful can be said about which presentation
- * answered it. A frame whose count is zero is the common case, so its log line omits the field entirely.
+ * merely countable (#455). Pending input waits for the next `recordDamage`, even across a submission or discard.
+ * Input charged to a discarded interval is lost with it. A frame whose count is zero omits the field from its log line.
  *
  * Pure, in the shape of `FrameClock` and `FrameTiming`: no clock reads, no Wayland, every timestamp a nanosecond
  * count the caller supplies. Every timestamp is in `std::chrono::steady_clock`'s domain: `WindowSession` supplies
@@ -73,15 +67,14 @@ public:
 
     void recordDamage(uint64_t nowNanoseconds);
     /**
-     * Counts input events received but not yet answered by any presented frame, and remembers the earliest
-     * compositor event time among them; both are charged at the next dirty edge. The time is optional because a
-     * synthetic injected event carries none.
+     * Accumulates input count and earliest compositor time for the next invalidation.
+     * The time is optional because a synthetic injected event carries none.
      */
     void recordInput(uint64_t eventCount, std::optional<uint64_t> earliestEventNanoseconds = std::nullopt);
     void recordPaintStart(uint64_t nowNanoseconds);
     void recordPaintEnd(uint64_t nowNanoseconds);
-    std::optional<ClosedFrame> recordPresented(uint64_t presentedNanoseconds);
-    void recordDiscontinuity();
+    void recordDrawOutcome(bool presented, std::optional<uint32_t> feedbackId);
+    std::optional<ClosedFrame> recordFeedback(uint32_t feedbackId, std::optional<uint64_t> presentationTime);
 
     Summary summarise() const;
 
@@ -98,15 +91,17 @@ private:
         uint64_t dirtyAtNanoseconds{0};
         uint64_t invalidationCount{0};
         uint64_t inputEvents{0};
-        std::optional<uint64_t> earliestInputNanoseconds;
-        std::optional<uint64_t> paintStartNanoseconds;
-        std::optional<uint64_t> paintEndNanoseconds;
+        std::optional<uint64_t> earliestInputNanoseconds{};
+        std::optional<uint64_t> paintStartNanoseconds{};
+        std::optional<uint64_t> paintEndNanoseconds{};
+        uint32_t feedbackId{};
     };
 
     uint64_t paintHangThresholdNanoseconds_;
     uint64_t totalHangThresholdNanoseconds_;
     size_t sampleCapacity_;
     std::optional<OpenInterval> openInterval_;
+    std::vector<OpenInterval> submitted_;
     uint64_t pendingInputEvents_{0};
     std::optional<uint64_t> pendingEarliestInputNanoseconds_;
     std::deque<uint64_t> dirtyToPresentNanoseconds_;

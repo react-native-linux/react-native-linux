@@ -9,12 +9,16 @@ namespace react_native_linux {
 
 namespace {
 
-// A one-sample ring is the floor: `recordPresented` pops the front once the ring is full, and a zero capacity
-// would pop an empty deque.
 constexpr size_t kMinimumSampleCapacity = 1;
 
 constexpr double kMedianFraction = 0.50;
 constexpr double kPercentile95Fraction = 0.95;
+
+void keepEarliest(std::optional<uint64_t>& earliest, std::optional<uint64_t> candidate) {
+    if (candidate && (!earliest || *candidate < *earliest)) {
+        earliest = candidate;
+    }
+}
 
 /** Nearest-rank percentile, matching `FrameTiming`'s own — see that file for why no interpolation. */
 uint64_t percentileNanoseconds(const std::vector<uint64_t>& sortedSamples, double fraction) {
@@ -36,28 +40,20 @@ FrameJournal::FrameJournal(uint64_t paintHangThresholdNanoseconds, uint64_t tota
       sampleCapacity_(std::max<size_t>(sampleCapacity, kMinimumSampleCapacity)) {}
 
 void FrameJournal::recordDamage(uint64_t nowNanoseconds) {
-    if (openInterval_.has_value()) {
-        ++openInterval_->invalidationCount;
-
-        return;
+    if (!openInterval_) {
+        openInterval_ = OpenInterval{.dirtyAtNanoseconds = nowNanoseconds};
     }
 
-    openInterval_ = OpenInterval{.dirtyAtNanoseconds = nowNanoseconds,
-                                 .invalidationCount = 1,
-                                 .inputEvents = pendingInputEvents_,
-                                 .earliestInputNanoseconds = pendingEarliestInputNanoseconds_};
+    ++openInterval_->invalidationCount;
+    openInterval_->inputEvents += pendingInputEvents_;
+    keepEarliest(openInterval_->earliestInputNanoseconds, pendingEarliestInputNanoseconds_);
     pendingInputEvents_ = 0;
     pendingEarliestInputNanoseconds_.reset();
 }
 
 void FrameJournal::recordInput(uint64_t eventCount, std::optional<uint64_t> earliestEventNanoseconds) {
     pendingInputEvents_ += eventCount;
-
-    if (earliestEventNanoseconds.has_value() &&
-        (!pendingEarliestInputNanoseconds_.has_value() ||
-         earliestEventNanoseconds.value() < pendingEarliestInputNanoseconds_.value())) {
-        pendingEarliestInputNanoseconds_ = earliestEventNanoseconds;
-    }
+    keepEarliest(pendingEarliestInputNanoseconds_, earliestEventNanoseconds);
 }
 
 void FrameJournal::recordPaintStart(uint64_t nowNanoseconds) {
@@ -72,13 +68,27 @@ void FrameJournal::recordPaintEnd(uint64_t nowNanoseconds) {
     }
 }
 
-std::optional<FrameJournal::ClosedFrame> FrameJournal::recordPresented(uint64_t presentedNanoseconds) {
-    if (!openInterval_.has_value()) {
+void FrameJournal::recordDrawOutcome(bool presented, std::optional<uint32_t> feedbackId) {
+    if (!presented || !feedbackId || !openInterval_) {
+        return;
+    }
+    openInterval_->feedbackId = *feedbackId;
+    submitted_.push_back(*openInterval_);
+    openInterval_.reset();
+}
+
+std::optional<FrameJournal::ClosedFrame> FrameJournal::recordFeedback(uint32_t feedbackId,
+                                                                      std::optional<uint64_t> presentationTime) {
+    const auto found = std::ranges::find(submitted_, feedbackId, &OpenInterval::feedbackId);
+    if (found == submitted_.end()) {
         return std::nullopt;
     }
-
-    const OpenInterval interval = openInterval_.value();
-    openInterval_.reset();
+    const OpenInterval interval = *found;
+    submitted_.erase(found);
+    if (!presentationTime) {
+        return std::nullopt;
+    }
+    const uint64_t presentedNanoseconds = *presentationTime;
 
     // The presentation timestamp is converted from the compositor's clock into steady_clock's domain with an
     // offset sampled once per drain batch, and the two clocks drift relative to each other between samples —
@@ -122,8 +132,6 @@ std::optional<FrameJournal::ClosedFrame> FrameJournal::recordPresented(uint64_t 
                        .inputEvents = interval.inputEvents,
                        .inputToPresentNanoseconds = inputToPresentNanoseconds};
 }
-
-void FrameJournal::recordDiscontinuity() { openInterval_.reset(); }
 
 FrameJournal::Summary FrameJournal::summarise() const {
     std::vector<uint64_t> sortedSamples(dirtyToPresentNanoseconds_.begin(), dirtyToPresentNanoseconds_.end());

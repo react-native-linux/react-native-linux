@@ -53,13 +53,14 @@
     "hook-scroll: scrolled=true",
     "hook-scroll: begin 1",
     "hook-scroll: scrolled=false",
-    "intercept-pan: end translationX="
+    "intercept-pan: end 1 translationX="
   ],
   "reject": [
     "hook-tap: single taps=2",
     "hook-tap: double taps=2",
     "hook-scroll: begin 2",
     "hook-scroll: active",
+    "intercept-pan: end 2",
     "anchor-tap: tapped"
   ]
 }

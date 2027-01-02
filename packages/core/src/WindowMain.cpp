@@ -375,11 +375,7 @@ std::optional<uint64_t> readPresentationClockNanoseconds(std::optional<uint32_t>
 }
 
 /**
- * Drains the `wp_presentation` feedback events `WaylandWindow` recorded since the last call — presented frames and
- * discarded content updates, in the order the compositor delivered them — writes `FrameTiming`'s line for each
- * presented one, and, when a session is running the frame journal, closes the matching journal interval or charges
- * a discontinuity in that same order. Order is what makes a presented-then-discarded pair report the
- * presentation's latency and its hang rather than losing both to the discard.
+ * Drain feedback in compositor order, matching each presentation or discard to its own request.
  *
  * The compositor's timestamps are in whatever clock `wp_presentation.clock_id` named, and the journal's dirty
  * edges come from `steady_clock`, so both clocks are sampled once per batch and the offset between them is
@@ -397,23 +393,19 @@ void writeFrameLines(std::ostream& frameLog, react_native_linux::WaylandWindow& 
         window.presentationClockId(), readPresentationClockNanoseconds(window.presentationClockId()),
         static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
 
-    for (const react_native_linux::WaylandWindow::PresentationEvent& event : events) {
-        if (!event.has_value()) {
-            if (session != nullptr) {
-                session->reportJournalDiscontinuity();
-            }
-
-            continue;
+    for (const auto& [feedbackId, frame] : events) {
+        std::optional<uint64_t> presentedNanoseconds;
+        if (frame) {
+            frameLog << react_native_linux::FrameTiming::formatFrameLine(*frame) << "\n";
+            presentedNanoseconds =
+                react_native_linux::toSteadyClockNanoseconds(frame->presentedNanoseconds, clockOffsetNanoseconds);
         }
-
-        frameLog << react_native_linux::FrameTiming::formatFrameLine(event.value()) << "\n";
 
         if (session == nullptr) {
             continue;
         }
 
-        const std::optional<react_native_linux::FrameJournal::ClosedFrame> closed = session->closeJournalFrame(
-            react_native_linux::toSteadyClockNanoseconds(event.value().presentedNanoseconds, clockOffsetNanoseconds));
+        const auto closed = session->closeJournalFrame(feedbackId, presentedNanoseconds);
 
         if (closed.has_value()) {
             frameLog << react_native_linux::FrameJournal::formatClosedFrameLine(closed.value()) << "\n";
@@ -1013,9 +1005,9 @@ void activateDecoration(react_native_linux::WaylandWindow& window, WindowChrome&
  * is what makes a press that starts in the content keep reaching the content through a drag that ends on the
  * bar, and symmetrically for a press that starts on the bar, per #399.
  */
-std::vector<react_native_linux::InputEvent>
-routeDecorationInput(react_native_linux::WaylandWindow& window, WindowChrome& chrome,
-                     const std::vector<react_native_linux::InputEvent>& events) {
+std::vector<react_native_linux::InputEvent> routeDecorationInput(react_native_linux::WaylandWindow& window,
+                                                                 WindowChrome& chrome,
+                                                                 std::vector<react_native_linux::InputEvent> events) {
     if (!react_native_linux::isChromeActive(chrome.mode, chrome.isFullscreen)) {
         return events;
     }
@@ -1319,7 +1311,7 @@ int main(int argc, char** argv) {
                                                .applicationIdentifier = parsedArguments.applicationIdentifier,
                                                .forceClientDecorations = parsedArguments.forceClientDecorations,
                                                .noDecorations = parsedArguments.noDecorations},
-            react_native_linux::WindowSize{kInitialWidth, kInitialHeight});
+            react_native_linux::WindowSize{kInitialWidth, kInitialHeight}, parsedArguments.frameLogPath.has_value());
 
         // A fatal failure below this line — an unrecoverable `VkResult` from the swapchain path, for instance —
         // can be the symptom of a Wayland protocol error the process has not read off the socket yet (#331):
@@ -1471,6 +1463,28 @@ int main(int argc, char** argv) {
             }
 
             ImeDebugSink imeDebugSink;
+            const auto debugIme = [&](const std::vector<react_native_linux::InputEvent>& events) {
+                if (parsedArguments.imeDebug) {
+                    enableImeDebug(window.textInput());
+
+                    for (const auto& event : events) {
+                        react_native_linux::deliverImeEvent(event, imeDebugSink);
+                    }
+                }
+            };
+
+            std::function<void(std::vector<react_native_linux::InputEvent>)> deliverEarlyInput;
+            if (session.has_value()) {
+                deliverEarlyInput = [&](std::vector<react_native_linux::InputEvent> events) {
+                    auto content = routeDecorationInput(window, chrome, std::move(events));
+
+                    if (!content.empty() && !window.isClosed() && !session->isReloadRequested()) {
+                        debugIme(content);
+                        session->deliverEarlyInput(std::move(content));
+                    }
+                };
+            }
+
             const react_native_linux::ThermalSampler thermal(thermalRoot(), kThermalSampleInterval);
             std::optional<std::ofstream> frameLog;
             std::optional<react_native_linux::FrameClock::WindowActivity> loggedActivity;
@@ -1621,13 +1635,7 @@ int main(int argc, char** argv) {
                     }
                 }
 
-                if (parsedArguments.imeDebug) {
-                    enableImeDebug(window.textInput());
-
-                    for (const react_native_linux::InputEvent& event : frameEvents) {
-                        react_native_linux::deliverImeEvent(event, imeDebugSink);
-                    }
-                }
+                debugIme(frameEvents);
 
                 bool presented = false;
                 bool skipped = false;
@@ -1777,7 +1785,7 @@ int main(int argc, char** argv) {
                                     });
                                 session->recordPaintEnd(std::chrono::steady_clock::now());
                             });
-                        session->recordDrawOutcome(presented);
+                        session->recordDrawOutcome(presented, window.requestedFeedbackId());
                     }
                 } else {
                     presented = renderer.drawFrame(window, {}, drawPlaceholder);
@@ -1860,7 +1868,8 @@ int main(int argc, char** argv) {
                         };
 
                         if (!window.waitForRedraw(pacedDeadline - fallbackNow, std::move(injection),
-                                                  {&frameWake, isAwaitingEmptyCommit ? 1U : 0U}, isReadyToPaint)) {
+                                                  {&frameWake, isAwaitingEmptyCommit ? 1U : 0U}, isReadyToPaint,
+                                                  deliverEarlyInput)) {
                             break;
                         }
 

@@ -18,6 +18,7 @@
 #include <poll.h>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <wayland-client.h>
 
@@ -44,6 +45,10 @@ constexpr std::string_view kWaylandErrorSource = "rnl-window";
 // No `xdg_surface.configure` this window sends ever carries this serial, so the compositor is guaranteed to
 // reject it rather than coincidentally accept it as a stale-but-valid one.
 constexpr uint32_t kInvalidAckConfigureSerial = 0xFFFFFFFF;
+
+uint32_t presentationFeedbackId(struct wp_presentation_feedback* feedback) {
+    return wl_proxy_get_id(reinterpret_cast<wl_proxy*>(feedback));
+}
 
 constexpr bool closesWaylandWindow(WaylandDispatchOutcome outcome) noexcept {
     return outcome == WaylandDispatchOutcome::ProtocolError || outcome == WaylandDispatchOutcome::DisplayError;
@@ -112,9 +117,9 @@ const wp_presentation_feedback_listener WaylandWindow::kPresentationFeedbackAfte
     .discarded = WaylandWindow::handleFeedbackDiscardedAfterIdle,
 };
 
-WaylandWindow::WaylandWindow(const WindowIdentity& identity, WindowSize initialSize)
-    : size_(initialSize), title_(identity.title), forceClientDecorations_(identity.forceClientDecorations),
-      noDecorations_(identity.noDecorations) {
+WaylandWindow::WaylandWindow(const WindowIdentity& identity, WindowSize initialSize, bool logFrames)
+    : logFrames_(logFrames), size_(initialSize), title_(identity.title),
+      forceClientDecorations_(identity.forceClientDecorations), noDecorations_(identity.noDecorations) {
     display_ = wl_display_connect(nullptr);
 
     if (display_ == nullptr) {
@@ -363,6 +368,9 @@ void WaylandWindow::requestPresentationFeedback() {
     // Tagged per feedback rather than by resetting `FrameTiming` here: the previous frame's `presented` can still be
     // in flight when the loop skips, because a compositor sends `wl_surface.frame` before the flip that presents it.
     struct wp_presentation_feedback* feedback = wp_presentation_feedback(presentation_, surface_);
+    if (logFrames_) {
+        requestedFeedbackId_ = presentationFeedbackId(feedback);
+    }
     wp_presentation_feedback_add_listener(
         feedback, hasSkippedFrame_ ? &kPresentationFeedbackAfterIdleListener : &kPresentationFeedbackListener, this);
     hasSkippedFrame_ = false;
@@ -389,6 +397,7 @@ bool WaylandWindow::isAwaitingEmptyCommit() const noexcept {
 bool WaylandWindow::isPresentationSupported() const noexcept { return presentation_ != nullptr; }
 
 std::vector<WaylandWindow::PresentationEvent> WaylandWindow::takePresentationEvents() {
+    requestedFeedbackId_.reset();
     std::vector<PresentationEvent> taken;
     taken.swap(presentationEvents_);
 
@@ -412,7 +421,8 @@ std::optional<std::chrono::nanoseconds> WaylandWindow::refreshInterval() const {
 bool WaylandWindow::hasPresentedFirstFrame() const noexcept { return presentedFirstFrame_; }
 
 bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std::optional<WaitInjection> injection,
-                                  std::span<const int> wakeDescriptors, const std::function<bool()>& isWakeWanted) {
+                                  std::span<const int> wakeDescriptors, const std::function<bool()>& isWakeWanted,
+                                  const std::function<void(std::vector<InputEvent>)>& deliverInput) {
     const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + fallbackTimeout;
 
     if (clipboard_ != nullptr) {
@@ -420,6 +430,7 @@ bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std:
     }
 
     const ToplevelState stateAtEntry = toplevelState_;
+    const DecorationMode decorationAtEntry = decorationMode();
     const bool isWakeable = !wakeDescriptors.empty();
     bool isWoken = false;
 
@@ -434,6 +445,14 @@ bool WaylandWindow::waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std:
 
         if (now >= deadline) {
             break;
+        }
+
+        if (deliverInput && !pendingResize_ && decorationMode() == decorationAtEntry && seat_ != nullptr) {
+            auto events = seat_->takeDiscreteEvents();
+            if (!events.empty()) {
+                deliverInput(std::move(events));
+                continue;
+            }
         }
 
         const bool hasArrived = dispatchWithTimeout(
@@ -836,8 +855,10 @@ void WaylandWindow::handleFeedbackPresented(void* data, struct wp_presentation_f
     const uint64_t presentedNanoseconds = (seconds * kNanosecondsPerSecond) + nanoseconds;
     const uint64_t sequence = (static_cast<uint64_t>(sequenceHigh) << kHighWordShift) | sequenceLow;
 
-    window->presentationEvents_.emplace_back(
-        window->frameTiming_.recordPresented(sequence, presentedNanoseconds, refresh, flags));
+    const auto frame = window->frameTiming_.recordPresented(sequence, presentedNanoseconds, refresh, flags);
+    if (window->logFrames_) {
+        window->presentationEvents_.push_back({presentationFeedbackId(feedback), frame});
+    }
     window->presentedFirstFrame_ = true;
     wp_presentation_feedback_destroy(feedback);
 }
@@ -861,7 +882,9 @@ void WaylandWindow::handleFeedbackDiscardedAfterIdle(void* data, struct wp_prese
 
 void WaylandWindow::recordDiscardedFeedback(struct wp_presentation_feedback* feedback, bool startsRun) {
     frameTiming_.recordDiscarded(startsRun);
-    presentationEvents_.emplace_back(std::nullopt);
+    if (logFrames_) {
+        presentationEvents_.push_back({presentationFeedbackId(feedback), std::nullopt});
+    }
 
     // A discarded content update is owed no `wl_surface.frame` callback, so a client that only draws on one would
     // stop here and show whatever the compositor last accepted, which after the first frame is nothing.

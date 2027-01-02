@@ -40,9 +40,8 @@ namespace react_native_linux {
  * `deliverInput` is the third, and is called once per frame whether or not the compositor sent anything: it
  * hit-tests and enqueues the frame's events, integrates a frame of scroll physics, and then induces the event
  * beat, which is what releases everything Fabric has queued — input, scroll-position state updates, layout
- * events, JavaScript-driven events — onto the JavaScript thread at frame cadence instead of per raw compositor
- * event. The session is where the frame clock lives, because the scroll physics is the first thing in this stack
- * that needs to know how long the last frame took.
+ * events, JavaScript-driven events — onto the JavaScript thread. While a painted frame is in flight,
+ * `deliverEarlyInput` can dispatch a batch and induce that beat without advancing the frame clock or scroll physics.
  *
  * The same beat is what publishes `Dimensions`: `resize` records the configured extent in the host's
  * `DimensionsSource` and `deliverInput` emits at most one `didUpdateDimensions` per frame for whatever accumulated
@@ -63,14 +62,9 @@ namespace react_native_linux {
  * renderer's present — happens at all this iteration, which `deliverInput`'s per-input frame timing does not need
  * to know about. See *Frame clock* in docs/cpp-toolchain.md for why the two are independent.
  *
- * `takeFrame` is where the frame journal of #345 sees its dirty edge, at the tick's own time: a tick that damaged
- * nothing presents nothing, so it opens no interval.
- * `recordPaintStart`/`recordPaintEnd` bracket the paint span `WindowMain` runs between `takeFrame` and the
- * renderer's present, and `closeJournalFrame` closes the interval once a `wp_presentation` result exists for it.
- * `deliverInput` feeds the batch's size to `FrameJournal::recordInput` before dispatching, which is what makes
- * an injected input event traceable to the presented frame that answered it: the closed frame's log line names
- * how many input events the window had received but no presented frame had yet answered when its dirty edge
- * fired. See *Frame journal* in docs/cpp-toolchain.md.
+ * `recordDrawOutcome` binds the dirty edge from `takeFrame` and the paint span to their feedback request.
+ * Each invalidation takes the pending input from both delivery paths, including new damage on a retry.
+ * See *Frame journal* in docs/cpp-toolchain.md.
  *
  * Shutdown contract: destruction stops the surface, drains the JavaScript thread so the queued unmount runs while
  * the scheduler delegate is still alive, and only then destroys the Fabric host and the instance, in that order.
@@ -97,6 +91,7 @@ public:
      */
     void setTextInputFocusSink(TextInputFocusSink* textInputFocusSink);
     void deliverInput(std::vector<InputEvent> events);
+    void deliverEarlyInput(std::vector<InputEvent> events);
 
     /**
      * The loop is about to sleep because it has nothing to do (#711). Whatever counts frame time in the next
@@ -146,7 +141,7 @@ public:
      * Delegates to `FrameClock::recordDrawOutcome` after every draw `recordFrameTick` asked for. A submitted frame
      * also fires `onShow` for the `<Modal>`s it painted first (ADR-0005); a failed one leaves them for the next.
      */
-    void recordDrawOutcome(bool presented);
+    void recordDrawOutcome(bool presented, std::optional<uint32_t> feedbackId);
     SceneFrame takeFrame(std::chrono::steady_clock::time_point now);
     bool hasReportedFatalError() const;
 
@@ -160,13 +155,9 @@ public:
     void recordPaintStart(std::chrono::steady_clock::time_point now);
     void recordPaintEnd(std::chrono::steady_clock::time_point now);
 
-    /**
-     * Closes the frame journal's open interval, if any, against a `wp_presentation` result. `std::nullopt` is the
-     * idle-boundary outcome — nothing was dirty since the last close — not an error.
-     */
-    std::optional<FrameJournal::ClosedFrame> closeJournalFrame(uint64_t presentedNanoseconds);
-    /** A presentation the compositor discarded: abandons the open interval so no latency reads across it. */
-    void reportJournalDiscontinuity();
+    /** A discard has no presentation time and abandons only the matching frame. */
+    std::optional<FrameJournal::ClosedFrame> closeJournalFrame(uint32_t feedbackId,
+                                                               std::optional<uint64_t> presentedNanoseconds);
     FrameJournal::Summary frameJournalSummary() const;
 
     /**
@@ -189,6 +180,8 @@ public:
     const FrameClock& frameClock() const noexcept;
 
 private:
+    void recordInput(std::vector<InputEvent>& events);
+
     /**
      * Applies the portal's answer before the bundle runs, so a module-scope `Appearance.getColorScheme()` already
      * sees the desktop's scheme rather than `kFallbackColorScheme` followed by a change event one frame later.

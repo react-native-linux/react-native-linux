@@ -67,6 +67,10 @@ constexpr int32_t kVulkanErrorFullScreenExclusiveModeLost = -1'000'255'000;
  */
 VulkanRecovery vulkanRecoveryFor(int32_t result) noexcept;
 
+constexpr bool vulkanSwapchainOperationSucceeded(VulkanRecovery recovery) noexcept {
+    return recovery == VulkanRecovery::Proceed || recovery == VulkanRecovery::PresentThenRecreateSwapchain;
+}
+
 /**
  * The spelling of a result for a diagnostic. An unnamed value returns an empty view and the caller prints the
  * number, because inventing a name for a result this table has never seen would be a lie in a crash message.

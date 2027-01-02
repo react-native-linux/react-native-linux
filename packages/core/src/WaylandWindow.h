@@ -139,7 +139,7 @@ struct WindowIdentity {
  */
 class WaylandWindow final {
 public:
-    WaylandWindow(const WindowIdentity& identity, WindowSize initialSize);
+    WaylandWindow(const WindowIdentity& identity, WindowSize initialSize, bool logFrames = false);
     WaylandWindow(const WaylandWindow&) = delete;
     WaylandWindow(WaylandWindow&&) = delete;
     WaylandWindow& operator=(const WaylandWindow&) = delete;
@@ -258,13 +258,13 @@ public:
     bool isAwaitingEmptyCommit() const noexcept;
     bool isPresentationSupported() const noexcept;
 
-    /**
-     * One `wp_presentation_feedback` outcome, in the order the compositor delivered it: the presented frame, or
-     * `std::nullopt` for a `discarded` content update. The frame journal (#345) needs the order, not just the
-     * counts — a presented frame followed by a discarded one is a closed interval and then a discontinuity, and
-     * charging the discontinuity first would throw away the presentation's latency and its hang.
-     */
-    using PresentationEvent = std::optional<FrameTiming::Frame>;
+    struct PresentationEvent {
+        uint32_t feedbackId;
+        std::optional<FrameTiming::Frame> frame; // Empty for a discarded update.
+    };
+
+    /** The frame log's feedback request since the last drain, absent for bufferless commits. */
+    std::optional<uint32_t> requestedFeedbackId() const noexcept { return requestedFeedbackId_; }
 
     /** The feedback events recorded since the last call, in the order the compositor reported them. */
     std::vector<PresentationEvent> takePresentationEvents();
@@ -328,6 +328,9 @@ public:
      * outstanding (#1005): then the first of them to become readable ends the wait, and so does anything the
      * compositor or a clipboard transfer sends, and input. A negative one is ignored. With `isWakeWanted`, a wake
      * other than input ends the wait only when it returns true; it is called on this thread.
+     * Only a painted frame's wait can call `deliverInput` because input ends every other wait. It runs on this
+     * thread between dispatches through the last discrete event without advancing key repeat or starting another
+     * frame. A changed decoration mode leaves input queued for the new title bar geometry.
      */
     struct WaitInjection {
         std::chrono::steady_clock::time_point due;
@@ -335,7 +338,8 @@ public:
     };
 
     bool waitForRedraw(std::chrono::nanoseconds fallbackTimeout, std::optional<WaitInjection> injection = std::nullopt,
-                       std::span<const int> wakeDescriptors = {}, const std::function<bool()>& isWakeWanted = {});
+                       std::span<const int> wakeDescriptors = {}, const std::function<bool()>& isWakeWanted = {},
+                       const std::function<void(std::vector<InputEvent>)>& deliverInput = {});
     bool isKeyHeld() const noexcept;
 
     /**
@@ -472,6 +476,8 @@ private:
     wl_callback* frameCallback_{nullptr};
     bool isCallbackOfEmptyCommit_{false};
     FrameTiming frameTiming_;
+    bool logFrames_;
+    std::optional<uint32_t> requestedFeedbackId_;
     std::vector<PresentationEvent> presentationEvents_;
     std::optional<uint32_t> presentationClockId_;
     WindowSize size_;

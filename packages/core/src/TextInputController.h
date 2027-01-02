@@ -170,7 +170,6 @@ private:
         std::shared_ptr<const TextInputShadowNode> shadowNode;
         EditorModel editor;
         std::string reactTreeText;
-        std::string emittedText;
         int emittedEventCount{0};
         size_t emittedSelectionBegin{0};
         size_t emittedSelectionEnd{0};

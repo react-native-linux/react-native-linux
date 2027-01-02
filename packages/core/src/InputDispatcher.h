@@ -109,6 +109,8 @@ public:
 
     void dispatch(const std::vector<InputEvent>& events);
 
+    void publishPendingChange() { textInputController_.publishPendingChange(); }
+
     /**
      * Applies the frame's `dispatchCommand` queue. `focus` is a `<View>` ref's
      * `focus({ preventScroll, focusVisible })` — `preventScroll` true skips the scroll-into-view every other focus

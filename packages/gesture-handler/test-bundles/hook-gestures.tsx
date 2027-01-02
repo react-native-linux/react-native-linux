@@ -16,7 +16,7 @@ const doubleTapCount = 2;
 const doubleTapDelay = 250;
 // One object, not module-level lets: the worklets Babel plugin turns these gesture callbacks into worklets, and a
 // worklet captures a primitive by copy but an object by reference, so only an object's counts are shared between them.
-const counts = { singleTaps: 0, doubleTaps: 0, scrollBegins: 0 };
+const counts = { singleTaps: 0, doubleTaps: 0, scrollBegins: 0, panEnds: 0 };
 
 const PannedBox = (): React.JSX.Element => {
   const [translationX, setTranslationX] = useState(0);
@@ -100,8 +100,9 @@ const NativeScroll = (): React.JSX.Element => {
   );
 };
 
-const report = (message: string): void => {
-  console.log(message);
+const reportPanEnd = (translationX: number): void => {
+  counts.panEnds += 1;
+  console.log(`intercept-pan: end ${String(counts.panEnds)} translationX=${String(Math.round(translationX))}`);
 };
 
 // No runOnJS: the callback is a worklet on the UI runtime, reached through the Reanimated handler that
@@ -109,7 +110,7 @@ const report = (message: string): void => {
 const InterceptedPan = (): React.JSX.Element => {
   const pan = usePanGesture({
     onDeactivate: (event) => {
-      scheduleOnRN(report, `intercept-pan: end translationX=${String(Math.round(event.translationX))}`);
+      scheduleOnRN(reportPanEnd, event.translationX);
     },
   });
 

@@ -428,6 +428,14 @@ void FabricHost::dispatchInput(const std::vector<InputEvent>& events) {
     inputDispatcher_->dispatch(events);
 }
 
+void FabricHost::deliverEarlyInput(const std::vector<InputEvent>& events) {
+    react_native_assert(std::this_thread::get_id() == owningThread_);
+
+    dispatchInput(events);
+    inputDispatcher_->publishPendingChange();
+    induceEventBeat();
+}
+
 void FabricHost::injectFocusCommand(facebook::react::Tag tag) {
     react_native_assert(std::this_thread::get_id() == owningThread_);
 

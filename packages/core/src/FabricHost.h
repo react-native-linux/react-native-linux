@@ -53,11 +53,11 @@ class ReactHost;
  * thread. The owner drains that thread before destroying the host, because the queued rendering update holds a
  * raw pointer to the scheduler delegate and upstream only guards it behind a feature flag that is off by default.
  *
- * Input is the other trio the frame thread calls while the surface is running. `dispatchInput` hit-tests and
+ * Input runs on the frame thread while the surface is running. `dispatchInput` hit-tests and
  * enqueues, `advanceScroll` integrates a frame of scroll physics and writes the resulting `contentOffset` back
  * through a state update, `induceEventBeat` releases everything the queue has accumulated onto the JavaScript
- * thread, and the frame loop calls them in that order once per frame — which is what makes event delivery
- * frame-paced rather than per raw compositor event. See *Input* and *ScrollView* in docs/cpp-toolchain.md.
+ * thread. Between frames, `deliverEarlyInput` dispatches and publishes the focused field's edits before the
+ * beat, leaving scrolling and the compositor's text-input flush to the frame loop.
  *
  * `CrossThreadMountingStressTest` runs this contract under TSan: commits and image decodes from their own threads
  * while the test thread makes every frame-thread call above, input included.
@@ -122,6 +122,7 @@ public:
      */
     void setTextInputFocusSink(TextInputFocusSink* textInputFocusSink);
     void dispatchInput(const std::vector<InputEvent>& events);
+    void deliverEarlyInput(const std::vector<InputEvent>& events);
 
     /**
      * Queues a `focus` `dispatchCommand` for `tag`, the same way a `<View>` ref's `focus()` reaches
@@ -135,7 +136,7 @@ public:
 
     /**
      * Finishes the frame started by `dispatchInput` and reports whether any `<ScrollView>` is still moving.
-     * Must run before `induceEventBeat` so text input updates and scroll events reach React on the same beat.
+     * Runs before the frame's `induceEventBeat` so text input updates and scroll events reach React together.
      *
      * A frame that dispatched an `onScroll` also pushes the animation backend synchronously — upstream's
      * `UIManagerAnimationBackend::trigger` — before it returns, so an `Animated.event` value bound to

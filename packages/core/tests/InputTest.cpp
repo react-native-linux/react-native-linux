@@ -148,6 +148,80 @@ TEST(InputQueueTest, DrainEmptiesTheQueue) {
     EXPECT_TRUE(queue.drain().empty());
 }
 
+TEST(InputQueueTest, EachDiscreteEventReleasesThePrefixAndLeavesMotionAndWheelForTheFrame) {
+    InputQueue queue;
+    for (const auto kind :
+         {InputEventKind::PointerButtonPress, InputEventKind::PointerButtonRelease, InputEventKind::KeyPress,
+          InputEventKind::KeyRelease, InputEventKind::TouchDown, InputEventKind::TouchUp, InputEventKind::TouchCancel,
+          InputEventKind::ImeCommit, InputEventKind::ImeDeleteSurrounding, InputEventKind::ImePreedit}) {
+        queue.push(makeMotion(1, 0));
+        queue.push(makeMotion(2, 0));
+        queue.push({.kind = kind});
+        queue.push(makeMotion(3, 0));
+        queue.push({.kind = InputEventKind::PointerScrollDiscrete, .scrollAmount = 1});
+        queue.push({.kind = InputEventKind::PointerScrollContinuous, .scrollAmount = 12});
+
+        const auto early = queue.drainThroughDiscrete();
+        ASSERT_EQ(early.size(), 2U);
+        EXPECT_EQ(early[0].surfacePoint, makePoint(2, 0));
+        EXPECT_EQ(early[1].kind, kind);
+        EXPECT_TRUE(queue.drainThroughDiscrete().empty());
+        const auto remaining = queue.drain();
+        ASSERT_EQ(remaining.size(), 2U);
+        EXPECT_EQ(remaining[0].surfacePoint, makePoint(3, 0));
+        EXPECT_EQ(remaining[1].kind, InputEventKind::PointerScrollDiscrete);
+    }
+}
+
+TEST(InputQueueTest, TheLastDiscreteEventTakesTheWholeOrderedPrefix) {
+    InputQueue queue;
+    queue.push({.kind = InputEventKind::PointerScrollDiscrete, .scrollAmount = 1});
+    queue.push({.kind = InputEventKind::PointerScrollContinuous, .scrollAmount = 12});
+    queue.push(makeMotion(1, 2));
+    queue.push({.kind = InputEventKind::KeyPress});
+    queue.push({.kind = InputEventKind::KeyRelease});
+    queue.push({.kind = InputEventKind::PointerButtonPress});
+    queue.push({.kind = InputEventKind::PointerButtonRelease});
+    queue.push({.kind = InputEventKind::KeyPress, .repeat = true});
+    const auto batch = queue.drainThroughDiscrete();
+    ASSERT_EQ(batch.size(), 6U);
+    EXPECT_EQ(batch[0].kind, InputEventKind::PointerScrollDiscrete);
+    EXPECT_EQ(batch[1].kind, InputEventKind::PointerMotion);
+    EXPECT_EQ(batch[2].kind, InputEventKind::KeyPress);
+    EXPECT_EQ(batch[3].kind, InputEventKind::KeyRelease);
+    EXPECT_EQ(batch[4].kind, InputEventKind::PointerButtonPress);
+    EXPECT_EQ(batch[5].kind, InputEventKind::PointerButtonRelease);
+    EXPECT_TRUE(queue.drainThroughDiscrete().empty());
+    EXPECT_EQ(queue.drain().size(), 1U);
+}
+
+TEST(InputQueueTest, ACommitKeepsItsDeleteAndTrailingPreeditTogether) {
+    InputQueue queue;
+    queue.push({.kind = InputEventKind::ImeDeleteSurrounding, .deleteBeforeLength = 1});
+    queue.push({.kind = InputEventKind::ImeCommit, .text = "b"});
+    queue.push({.kind = InputEventKind::ImePreedit, .text = "c"});
+    const auto batch = queue.drainThroughDiscrete();
+    ASSERT_EQ(batch.size(), 3U);
+    EXPECT_EQ(batch[0].kind, InputEventKind::ImeDeleteSurrounding);
+    EXPECT_EQ(batch[1].text, "b");
+    EXPECT_EQ(batch[2].text, "c");
+    EXPECT_TRUE(queue.isEmpty());
+}
+
+TEST(InputQueueTest, NeitherAFullDrainNorADroppedPressLeavesAnEarlyBatch) {
+    InputQueue queue;
+    queue.push({.kind = InputEventKind::KeyPress});
+    queue.drain();
+    queue.push({.kind = InputEventKind::KeyPress, .repeat = true});
+    for (size_t index = 1; index < kInputQueueCapacity; ++index) {
+        queue.push({.kind = InputEventKind::PointerScrollStop});
+    }
+    queue.push({.kind = InputEventKind::PointerButtonRelease});
+    EXPECT_EQ(queue.droppedEventCount(), 1U);
+    EXPECT_TRUE(queue.drainThroughDiscrete().empty());
+    EXPECT_EQ(queue.drain().size(), kInputQueueCapacity);
+}
+
 TEST(InputQueueTest, CountsWhatItDropsPastCapacity) {
     constexpr size_t kOverflowCount = 3;
 

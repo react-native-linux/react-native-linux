@@ -194,14 +194,18 @@ globalThis.mountAgain = (text) => {
   field = node(2, 'TextInput', { accessible: true, width: 240, text, ...globalThis.fieldProps });
   commit();
 };
+globalThis.fieldEvents = '';
 fabric.registerEventHandler((handle, type, payload) => {
   if (type === 'topChange') {
+    globalThis.fieldEvents += payload.text + '/';
     const text = globalThis.answer(payload.text);
     eventCount = payload.eventCount;
     globalThis.render({ text });
     if (text !== payload.text) {
       fabric.dispatchCommand(field, 'setTextAndSelection', [eventCount, text, -1, -1]);
     }
+  } else if (type === 'topSubmitEditing') {
+    globalThis.fieldEvents += 'submit:' + payload.text + '/';
   } else if (type === 'topContentSizeChange') {
     globalThis.contentHeight = payload.contentSize.height;
   } else if (type === 'topKeyPress') {
@@ -272,6 +276,14 @@ protected:
 
     // Text of any length, which a key event does not carry.
     void insert(const std::string& text) { frame({InputEvent{.kind = InputEventKind::ImeCommit, .text = text}}); }
+
+    std::string fieldEvents() {
+        reactHost_.drainJavaScriptThread();
+
+        return onJavaScriptThread<std::string>(reactHost_, [](facebook::jsi::Runtime& runtime) {
+            return runtime.global().getProperty(runtime, "fieldEvents").getString(runtime).utf8(runtime);
+        });
+    }
 
     void settle() {
         for (int count = 0; count < kSettleFrames; ++count) {
@@ -349,6 +361,50 @@ INSTANTIATE_TEST_SUITE_P(
         Answer{.name = "Rewritten", .script = "(text) => text.toUpperCase()", .painted = {.text = "ABCDE", .caret = 5}},
         Answer{.name = "Cleared", .script = "() => ''", .painted = {.text = "", .caret = 0}}),
     [](const ::testing::TestParamInfo<Answer>& answer) { return answer.param.name; });
+
+TEST_F(TypingTest, EarlyKeyAndImeEditsReachJavaScriptOnceBeforeTheNextFrame) {
+    mount(kAccept);
+
+    fabricHost_->deliverEarlyInput({InputEvent{.kind = InputEventKind::KeyPress, .key = "d", .text = "d"}});
+    EXPECT_EQ(fieldEvents(), "abcd/");
+    fabricHost_->deliverEarlyInput({InputEvent{.kind = InputEventKind::ImeCommit, .text = "ef"}});
+    EXPECT_EQ(fieldEvents(), "abcd/abcdef/");
+
+    settle();
+    EXPECT_EQ(fieldEvents(), "abcd/abcdef/");
+}
+
+TEST_F(TypingTest, AnEarlyReleaseDoesNotEchoTheParentsRewrite) {
+    mount("(text) => text.toUpperCase()");
+    fabricHost_->deliverEarlyInput({InputEvent{.kind = InputEventKind::KeyPress, .key = "d", .text = "d"}});
+    EXPECT_EQ(fieldEvents(), "abcd/");
+
+    fabricHost_->deliverEarlyInput({InputEvent{.kind = InputEventKind::KeyRelease, .key = "d"}});
+    EXPECT_EQ(fieldEvents(), "abcd/");
+    settle();
+    EXPECT_EQ(fieldEvents(), "abcd/");
+    EXPECT_EQ(painted().text, "ABCD");
+}
+
+TEST_F(TypingTest, TheNextKeyPressDoesNotEchoTheParentsRewrite) {
+    mount("(text) => text.toUpperCase()");
+    press("d", "d");
+    EXPECT_EQ(fieldEvents(), "abcd/");
+
+    press("ArrowLeft");
+    settle();
+    EXPECT_EQ(fieldEvents(), "abcd/");
+    EXPECT_EQ(painted().text, "ABCD");
+}
+
+TEST_F(TypingTest, AnEarlyBatchReportsTheEditOnceBeforeSubmitting) {
+    mount(kAccept);
+    fabricHost_->deliverEarlyInput({InputEvent{.kind = InputEventKind::KeyPress, .key = "d", .text = "d"},
+                                    InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter"}});
+    EXPECT_EQ(fieldEvents(), "abcd/submit:abcd/");
+    settle();
+    EXPECT_EQ(fieldEvents(), "abcd/submit:abcd/");
+}
 
 TEST_F(TypingTest, AValueSetAfterTheBlurIsInTheNextFrame) {
     mount(kAccept);

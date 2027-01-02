@@ -78,7 +78,6 @@ const expectedEvents = [
   { type: 'topContentSizeChange' },
   { type: 'topSelectionChange', text: '123x', eventCount: 2 },
   { type: 'topKeyUp' },
-  { type: 'topChange', text: '123', eventCount: 2 },
   { type: 'topContentSizeChange' },
   { type: 'topSelectionChange', text: '123', eventCount: 2 },
 ];
