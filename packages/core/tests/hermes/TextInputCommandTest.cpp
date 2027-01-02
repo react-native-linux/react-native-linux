@@ -504,16 +504,21 @@ TEST_F(TypingTest, AComposingRunIsPaintedWithItsUnderlineWhileJavaScriptIsBlocke
     release.set_value();
 }
 
-// The line break goes in with its key, ahead of the letter in the same frame.
-TEST_F(TypingTest, AModifiedReturnBreaksTheLineInAFieldThatSubmitsOnReturn) {
+// JavaScript answers only after every key is in, so a line break it had to insert would carry an old event count.
+TEST_F(TypingTest, AModifiedReturnBreaksTheLineWhileJavaScriptIsBlocked) {
     mount(kAccept, "{ multiline: true, height: 96, submitBehavior: 'submit' }");
+    std::promise<void> release = blockJavaScript();
 
-    frame({InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter", .modifiers = {.shift = true}},
-           InputEvent{.kind = InputEventKind::KeyPress, .key = "d", .text = "d"},
-           InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter", .modifiers = {.shift = true, .control = true}},
-           InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter"}});
+    press("d", "d");
+    frame({InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter", .modifiers = {.shift = true}}});
+    press("e", "e");
+    frame(
+        {InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter", .modifiers = {.shift = true, .control = true}}});
+    press("Enter");
+    release.set_value();
+    settle();
 
-    EXPECT_EQ(painted(), (PaintedField{.text = "abc\nd\n", .caret = 6}));
+    EXPECT_EQ(painted(), (PaintedField{.text = "abcd\ne\n", .caret = 7}));
 }
 
 // #1007: the focused node's claim comes before its editor.
