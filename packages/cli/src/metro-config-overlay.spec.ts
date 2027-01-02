@@ -109,6 +109,17 @@ describe("createLinuxResolveRequest", () => {
     expect(result).toStrictEqual({ filePath: linuxOverlayIndex["Libraries/Utilities/Platform"], type: "sourceFile" });
   });
 
+  it("substitutes the Modal overlay for every importer but itself, which wraps the upstream file", () => {
+    const resolution = { filePath: upstreamFile("Modal/Modal.js"), type: "sourceFile" };
+    const overlay = linuxOverlayIndex["Libraries/Modal/Modal"] ?? "";
+    const context = { originModulePath: overlay, resolveRequest: (): unknown => resolution };
+    const specifier = "react-native/Libraries/Modal/Modal";
+
+    expect(existsSync(overlay)).toBe(true);
+    expect(resolveWith(resolution, specifier).result).toStrictEqual({ filePath: overlay, type: "sourceFile" });
+    expect(createLinuxResolveRequest(() => false)(context, specifier, "linux")).toBe(resolution);
+  });
+
   it("substitutes a package overlay for the file that produced", () => {
     const { result } = resolveWith({ filePath: expoPolyfill("index.js"), type: "sourceFile" }, "./polyfill");
 

@@ -35,6 +35,7 @@ const linuxOverlayIndex: Readonly<Record<string, string>> = {
     coreLinuxUtilitiesDirectory,
     "../Components/ScrollView/processDecelerationRate.linux.ts",
   ),
+  "Libraries/Modal/Modal": path.join(coreLinuxUtilitiesDirectory, "..", "Modal", "Modal.linux.tsx"),
   "Libraries/NativeComponent/BaseViewConfig": path.join(coreLinuxNativeComponentDirectory, "BaseViewConfig.linux.ts"),
   "Libraries/ReactNative/AppContainer": path.join(
     coreLinuxUtilitiesDirectory,
@@ -214,7 +215,7 @@ const resolveWithBaselessVariant = <Resolution>(
  */
 const createLinuxResolveRequest = (isPackageResolvable: (packageName: string) => boolean) => {
   const replacedFileByOverlay = new Map<string, string>();
-  const takeOverlay = (resolvedFile: string, platform: string | null): string | null => {
+  const takeOverlay = (resolvedFile: string, platform: string | null, importer?: string): string | null => {
     const overlayPath =
       resolveLinuxOverlayForResolvedFile(resolvedFile, platform) ??
       resolveLinuxPackageOverlayForResolvedFile(resolvedFile, platform);
@@ -223,7 +224,7 @@ const createLinuxResolveRequest = (isPackageResolvable: (packageName: string) =>
       replacedFileByOverlay.set(overlayPath, resolvedFile);
     }
 
-    return overlayPath;
+    return overlayPath === importer ? null : overlayPath;
   };
 
   return <Context, Resolution>(
@@ -255,7 +256,7 @@ const createLinuxResolveRequest = (isPackageResolvable: (packageName: string) =>
         return virtual;
       }
     }
-    const overlayPath = resolvedFile === null ? null : takeOverlay(resolvedFile, platform);
+    const overlayPath = resolvedFile === null ? null : takeOverlay(resolvedFile, platform, context.originModulePath);
 
     return overlayPath === null ? resolution : { filePath: overlayPath, type: "sourceFile" };
   };

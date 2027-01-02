@@ -48,9 +48,9 @@
     "modal-focus: focus first",
     "modal-focus: focus second",
     "modal-focus: request close",
-    "modal-focus: focus open",
+    "modal-focus: dismiss 1",
     "modal-focus: blur open",
     "modal-focus: draft hi!"
   ],
-  "reject": ["modal-focus: back", "modal-focus: page scroll"]
+  "reject": ["modal-focus: back", "modal-focus: page scroll", "modal-focus: dismiss 2", "modal-focus: dismiss unshown"]
 }

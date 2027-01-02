@@ -18,9 +18,10 @@ interface OverrideReportRow extends OverrideEntry {
 /**
  * ADR-0001's override budget. Raising it is a reviewed edit to this number, with the reason in the pull request.
  * 23 is for `processDecelerationRate` (#1012), which upstream leaves undefined outside iOS and Android. Delete that
- * override and lower this to 22 once upstream returns a rate for every platform.
+ * override and lower this to 22 once upstream returns a rate for every platform. 24 is for `Modal` (#1109), whose
+ * `onDismiss` upstream calls on iOS only.
  */
-const OVERRIDE_BUDGET = 23;
+const OVERRIDE_BUDGET = 24;
 const MINOR_INDEX = 1;
 const HUNK_NOT_FOUND = -1;
 

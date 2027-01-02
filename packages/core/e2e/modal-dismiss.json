@@ -1,0 +1,9 @@
+{
+  "name": "modal-dismiss",
+  "bundle": "modal-dismiss.tsx",
+  "ready": "modal-dismiss: committed",
+  "frames": 900,
+  "steps": ["sleep 1500"],
+  "expect": ["modal-dismiss: show 1", "modal-dismiss: show 2", "modal-dismiss: dismiss 1"],
+  "reject": ["modal-dismiss: dismiss 2", "modal-dismiss: show 1 without a ref", "modal-dismiss: show 2 without a ref"]
+}
