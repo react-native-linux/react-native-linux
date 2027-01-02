@@ -334,6 +334,8 @@ facebook::react::ScrollEvent makeScrollEvent(const ScrollViewMetrics& metrics, f
     scrollEvent.zoomScale = 1;
     scrollEvent.timestamp = static_cast<facebook::react::Float>(
         facebook::react::HighResTimeStamp::now().toDOMHighResTimeStamp() / kMillisecondsPerSecond);
+    // A glide scrolls under a held press without ending it, as on Android. The InputDispatcher cancels for a wheel.
+    scrollEvent.responderIgnoreScroll = true;
 
     return scrollEvent;
 }

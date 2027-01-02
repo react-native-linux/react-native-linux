@@ -1602,9 +1602,11 @@ Run `ctest --preset dev -R 'clearQueuesAllowsTaskDestructorsToScheduleTasks|Runt
 building `rnl_core_hermes_tests`.
 
 Hermes, the prop ledger and the native bindings are unchanged. Only the tool version moved in the codegen lock.
-For Linux bundles, Metro 0.87.3 and later use virtual copies of `TextInput.js` and `TextInputState.js` from the
-app's React Native package. The Linux resolver applies guarded edits to select the Linux host and enable its render,
-focus, and blur branches before Metro inlines the platform. This works with the stock React Native package.
+For Linux bundles, Metro 0.87.3 and later use virtual copies of `TextInput.js`, `TextInputState.js` and
+`ScrollView.js` from the app's React Native package. The Linux resolver applies guarded edits before Metro inlines the
+platform: the text input files select the Linux host and enable its render, focus, and blur branches, and
+`ScrollView.js` gives a press during a glide to the row under it (#1104). This works with the stock React Native
+package.
 
 ### 0.87.1 to 0.88.1 (#636)
 
@@ -5122,6 +5124,13 @@ target at rest. That is Chromium's behaviour; GTK 4 jumps.
 `packages/core/e2e/scroll-wheel-notch.json` is the proof: one notch, three in quick succession and one back on a list
 at the `normal` rate each rest where they should and in under a second.
 
+**A press during a glide reaches the row under it** (#1104). On a phone a finger stops the glide, so React Native's
+`ScrollView` keeps that press for itself until 16 ms after the glide. Here a press does not stop the glide, and the
+click was lost. The Linux bundle drops that check, and scroll events carry `responderIgnoreScroll`, as on Android, so
+content that moves under a held press does not end it. A wheel turn during the press still does (#244).
+`packages/core/e2e/press-during-glide.json` and its `-120hz` twin press during a glide, hold past its end, drag off the
+row, turn the wheel under a held press and click right after the end.
+
 A touchpad does not go through the momentum curve either while the fingers are down: `wl_pointer.axis`
 deltas move the content one-to-one, and the velocity they imply over their frame is tracked so that the
 `axis_stop` that follows starts the fling from it. A frame in which the fingers were still therefore flings
@@ -6092,8 +6101,9 @@ order.
   active contacts without waiting for a frame. `TouchWireTest` sends Wayland messages over a socket pair.
   Cage has no virtual touchscreen, so `gesture-touchscreen` replays decoded contacts at the seat queue through
   `--inject-key-sequence` and checks gesture and responder events in the running app. A finger drag does
-  not scroll a `ScrollView` yet. Lifting inside a row can accidentally fire its `onPress` (#942). A pan ending on
-  its starting control can still send a click or toggle a Switch with either mouse or touch (#946).
+  not scroll a `ScrollView` yet. Lifting inside a row can accidentally fire its `onPress`, and a tap on a gliding list
+  presses the row instead of stopping the list (#942). A pan ending on its starting control can still send a click or
+  toggle a Switch with either mouse or touch (#946).
 - **Scroll** is no longer a deferral. `wl_pointer.axis`, `axis_stop` and `axis_discrete` are queued and routed to
   a `<ScrollView>` rather than to the pointer state machine, because a wheel moves a container and a click hits a
   node. `axis_source` is still ignored, and *ScrollView* says why.

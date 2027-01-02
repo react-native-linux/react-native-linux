@@ -2,7 +2,11 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 
-const textInputPath = /[/\\]react-native[/\\]Libraries[/\\]Components[/\\]TextInput[/\\]TextInput(?:State)?\.js$/u;
+const adaptedPath =
+  /[/\\]react-native[/\\]Libraries[/\\]Components[/\\](?:ScrollView[/\\]ScrollView|TextInput[/\\]TextInput(?:State)?)\.js$/u;
+// On Linux a press does not stop a glide, so the row under the pointer gets it and not the list.
+const glideCheck = "if (this._isAnimating()) {\n        return true;\n      }";
+const glideCheckSegments = 2;
 const androidBranch = "Platform.OS === 'android')";
 const linuxBranch = "Platform.OS === 'linux')";
 const androidHost = "require('./AndroidTextInputNativeComponent').default";
@@ -17,28 +21,40 @@ interface VirtualResolution {
   readonly virtualPath: string;
 }
 
-const adaptTextInputSource = (filePath: string, source: string): string => {
+const adaptScrollViewSource = (source: string): string | null =>
+  source.split(glideCheck).length === glideCheckSegments ? source.replace(glideCheck, "") : null;
+
+const adaptTextInputSource = (fileName: string, source: string): string | null => {
   const platformBranches = source.split(androidBranch);
-  const fileName = path.basename(filePath);
   const expectedHostSegments = fileName === "TextInputState.js" ? stateHostSegments : inputHostSegments;
-  if (platformBranches.length !== expectedBranchSegments || source.split(androidHost).length !== expectedHostSegments) {
+
+  return platformBranches.length === expectedBranchSegments && source.split(androidHost).length === expectedHostSegments
+    ? platformBranches.join(linuxBranch).replace(androidHost, linuxHost)
+    : null;
+};
+
+const adaptSource = (filePath: string): string => {
+  const fileName = path.basename(filePath);
+  const source = readFileSync(filePath, "utf8");
+  const adapted = fileName === "ScrollView.js" ? adaptScrollViewSource(source) : adaptTextInputSource(fileName, source);
+  if (adapted === null) {
     const { version }: { readonly version: string } = createRequire(filePath)("../../../package.json");
     throw new Error(`Unexpected ${fileName} source in React Native ${version} (Linux supports 0.88.1 and 0.88.2).`);
   }
-  return platformBranches.join(linuxBranch).replace(androidHost, linuxHost);
+  return adapted;
 };
 
-const resolveTextInputModule = (filePath: string, context: object): VirtualResolution => {
+const resolveReactNativeModule = (filePath: string, context: object): VirtualResolution => {
   // Metro 0.87.3 introduced virtual modules and this resolver context property.
   if (!("unstable_resolveExportsFromPackageRoot" in context)) {
     throw new Error("Start the app via the React Native Linux command, which requires Metro 0.87.3 or later.");
   }
 
   return {
-    source: adaptTextInputSource(filePath, readFileSync(filePath, "utf8")),
+    source: adaptSource(filePath),
     type: "virtualModule",
     virtualPath: filePath.replace(/\.js$/u, ".linux.js"),
   };
 };
 
-export { type VirtualResolution, resolveTextInputModule, textInputPath };
+export { type VirtualResolution, adaptedPath, resolveReactNativeModule };
