@@ -154,7 +154,7 @@ void WindowSession::deliverInput(std::vector<InputEvent> events) {
         }
     }
 
-    // The frame journal's input tag (#345): the events this batch carries are charged to the next dirty edge, so
+    // The frame journal's input tag (#345): the events this batch carries are charged to the next invalidation, so
     // the presented frame that answers them names them in the frame log. Charged before anything else the batch
     // does, because everything below — dispatch, the event beat, the scroll integration — is work the tag answers.
     frameJournal_.recordInput(events.size(), earliestEventTimeNanoseconds(events));
@@ -213,8 +213,9 @@ void WindowSession::tickAnimations(std::chrono::steady_clock::time_point now, bo
     fabricHost_->tickAnimations(now);
 }
 
-void WindowSession::recordDrawOutcome(bool presented) {
+void WindowSession::recordDrawOutcome(bool presented, std::optional<uint32_t> feedbackId) {
     frameClock_.recordDrawOutcome(presented);
+    frameJournal_.recordDrawOutcome(presented, feedbackId);
 
     if (presented) {
         fabricHost_->emitShownOverlays();
@@ -261,11 +262,10 @@ void WindowSession::recordPaintEnd(std::chrono::steady_clock::time_point now) {
     frameJournal_.recordPaintEnd(toNanosecondsSinceEpoch(now));
 }
 
-std::optional<FrameJournal::ClosedFrame> WindowSession::closeJournalFrame(uint64_t presentedNanoseconds) {
-    return frameJournal_.recordPresented(presentedNanoseconds);
+std::optional<FrameJournal::ClosedFrame>
+WindowSession::closeJournalFrame(uint32_t feedbackId, std::optional<uint64_t> presentedNanoseconds) {
+    return frameJournal_.recordFeedback(feedbackId, presentedNanoseconds);
 }
-
-void WindowSession::reportJournalDiscontinuity() { frameJournal_.recordDiscontinuity(); }
 
 FrameJournal::Summary WindowSession::frameJournalSummary() const { return frameJournal_.summarise(); }
 

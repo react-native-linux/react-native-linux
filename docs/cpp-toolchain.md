@@ -642,7 +642,8 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   so an app holding a 60 s interval still goes idle. Input needs no signal: it arrives on the Wayland socket, which
   ends the wait. A resize, a chrome change, a
   pending capture and a discarded content update draw regardless, and so does every tick after a draw that presented
-  nothing (`FrameClock::recordDrawOutcome`): that draw already took the damage and armed no callback. `IdleWakeTest`
+  nothing (`FrameClock::recordDrawOutcome`). A failed acquire or present already took the damage, so the clock
+  retries even when the window has no new work and the compositor sends no callback. `IdleWakeTest`
   proves each producer wakes an idle clock from another thread and that a pending timer or an unchanged editor state
   does not, and the `idle-wake` and `text-input-typing` scenarios prove the window presents nothing while idle. The
   frame presented after a skip starts a new `FrameTiming` run, also when the first update after the skip is
@@ -677,9 +678,7 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   callbacks and animations run in an early turn only when it has damage to paint, and `--frames` does not count such a
   turn. Painting arms the painted frame's own callback, so at most one painted frame is in flight. `EmptyCommitWaitTest`
   proves the wait against a fake compositor, `raf-idle` and `reanimated-clipped-count` the rate, and `early-paint` the
-  latency. The frame journal holds one open interval, so a frame painted early before the previous one is reported as
-  presented adds to that interval, and its input is charged to a later frame
-  ([#1083](https://github.com/react-native-linux/react-native-linux/issues/1083)).
+  latency. An early paint has its own journal interval even if the previous frame still awaits presentation feedback.
 - `onFallbackTimeout(now, hasPendingWork)`. An idle occluded window with a static picture must not spin the GPU on
   every fallback wakeup; a window with something still moving must not stall just because nothing sent it a
   callback.
@@ -8906,16 +8905,15 @@ and the picture that answers it — GPUI's `PresentedFrame::dirty_to_present_dur
 invalidation a frame is answering to the moment that frame was presented, not from the start of its own paint.
 
 `FrameJournal` (`packages/core/src/FrameJournal.{h,cpp}`) is that metric, pure in the shape of `FrameClock` and
-`FrameTiming`: no clock reads, no Wayland, every timestamp a nanosecond count the caller supplies. `recordDamage`
-is the clean-to-dirty edge and only the edge — a call while an interval is already open is a coalesced
-invalidation, counted but not moving `dirtyAt`, exactly as GPUI's journal counts how many invalidations one frame
-answered. `recordPaintStart`/`recordPaintEnd` bracket the paint span of whichever frame closes the interval, and
+`FrameTiming`: no clock reads, no Wayland, every timestamp a nanosecond count the caller supplies. The first
+`recordDamage` sets `dirtyAt`. Further invalidations before submission increment the count without moving `dirtyAt`.
+`recordPaintStart`/`recordPaintEnd` bracket the paint span of whichever frame closes the interval, and
 are no-ops with no interval open, because a frame that changes nothing must not invent a dirty edge.
-`recordPresented` closes the
-interval against a presentation result; `std::nullopt` is the idle-boundary outcome, not an error. A
-`wp_presentation_feedback.discarded`, or any other reason a caller cannot say which presentation answered an
-interval, is `recordDiscontinuity`: it abandons the interval outright, so the next `recordPresented` starts clean
-and a latency is never computed across a frame the compositor threw away.
+`recordDrawOutcome` saves the dirty interval under the feedback ID only when the draw committed a buffer.
+`vkQueuePresentKHR` commits on `VK_SUCCESS` or `VK_SUBOPTIMAL_KHR`. A failed present leaves the interval open
+for the retry even though the renderer already requested feedback.
+`recordFeedback` closes only the matching interval and ignores unknown IDs.
+A discard drops that interval and its input without recording a sample.
 
 **The hang rule has two independent triggers**, matching GPUI's `crates/gpui/src/profiler/hang.rs`: a paint whose
 own span reached a threshold, or a total dirty-to-present that reached a second, larger threshold — "many small
@@ -8932,13 +8930,9 @@ does not have because it knows nothing about Wayland. Reading that hint into the
 damage presents nothing, so it opens no interval. `WindowMain` brackets the actual
 Skia work with `recordPaintStart`/`recordPaintEnd` inside the paint callback it already passes `drawFrame` — not
 `drawFrame`'s own swapchain bookkeeping and not the present call after it, because neither is the work
-`paintScene` is answering the frame's damage with. Closing an interval happens where `--frame-log` drains
-`WaylandWindow::takePresentationEvents()`, which is **one ordered stream** of `wp_presentation_feedback` outcomes
-— a presented frame, or `std::nullopt` for a discarded content update — in the order the compositor delivered
-them. Order is load-bearing rather than cosmetic: a presented frame followed by a discarded one is a closed
-interval and then a discontinuity, and the cumulative-discarded-count reading this replaced charged every
-discontinuity in a drain first, which threw away that presentation's latency and its hang. `FrameTiming` keeps its
-own cumulative `frames`/`discarded` counters unchanged; the ordered stream exists for the journal.
+`paintScene` is answering the frame's damage with. For `--frame-log`, `WindowMain` drains
+`WaylandWindow::takePresentationEvents()` in delivery order. Each presentation or discard carries the ID of
+its own feedback object. `FrameTiming` keeps its cumulative `frames` and `discarded` counters.
 
 **The clock domains are converted rather than assumed.** `wp_presentation.clock_id` names the clock the
 compositor's timestamps are in, and the journal's dirty edges come from `std::chrono::steady_clock`, so
@@ -8957,12 +8951,10 @@ journal's own line for the same event:
 ```
 
 `paintNs` is absent when no paint span was recorded for that interval; `inputEvents` is absent when the frame
-answered no input, which is most frames; `hang` is always present. `inputEvents` is the input tag — the number of
-events the window had received but no presented frame had yet answered when the interval's dirty edge fired, fed
-by `WindowSession::deliverInput` from the batch's size before it dispatches. It is what makes an injected input
-event traceable to the presented frame that answered it: the charge accumulates until a dirty edge takes it,
-survives an idle-boundary present and a discontinuity (input nobody answered is still owed an answer), and is
-lost only with an interval the compositor discarded. The run ends
+answered no input, which is most frames; `hang` is always present. `WindowSession::deliverInput` records each
+batch before dispatch. Every `recordDamage` adds pending events to the interval's `inputEvents` and keeps the
+earliest event time. A retry without new damage leaves pending input for the next invalidation because the
+picture still answers only the earlier damage. A discard drops only the input charged to that interval. The run ends
 with the journal's own summary line, beside `FrameTiming`'s:
 
 ```json
