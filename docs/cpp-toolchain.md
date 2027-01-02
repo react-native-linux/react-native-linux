@@ -8847,7 +8847,7 @@ frames on scrolling: 6,400 frames, of which 1,050 to 2,450 are startup (the bund
 the first token patch; the high end at a load average of 34), about 3,100 (half the run) are 231 wheel notches
 played four times in four orders after one sideways pan across the highlighted first screen and back, and the rest
 is a tail that only absorbs a slower startup. It gates
-`{"p50Ms": 9.5, "p95Ms": 12.5, "minFrames": 1440, "maxHangs": 20}` on the Debug build CI runs; the
+`{"p50Ms": 9.5, "p95Ms": 12.5, "minFrames": 3070, "maxHangs": 20}` on the Debug build CI runs; the
 floor is explained below. The hang count
 covers the whole run, but p50 and p95 are ranked over the window's last 4,096 intervals (`FrameTiming`'s and
 `FrameJournal`'s `kDefaultSampleCapacity`), frames 2,305 to 6,400 of this run: after a startup of 2,450 frames they
@@ -8863,18 +8863,20 @@ scenario's first version read p95 8.62 ms with 1 hang there. The hangs are the f
 patch, rows mounting during the scroll and late patches repainting rows. With the sideways pan added, three runs
 at load averages of 11 to 12 read p50 8.46–8.57 ms, p95 9.03–9.37 ms and 7 to 13 hangs.
 
-`minFrames` was 3,500 until #985 and is not a lower bar now: its unit changed from presented ticks to pictures that
-differ. Before #985 the other two swapchain images repainted every change, so a run presented about twice as many
-frames as pictures. One CI job ran both builds in turn, five times each, on an AMD EPYC 7763:
+`minFrames` counts presented frames. Since #985 only a change is presented, so the count stands in for the pictures
+that differ, without comparing them. Before, about twice as many frames were presented as pictures changed. Until
+#1044 a scroll reached the screen only once JavaScript had applied it, so JavaScript limited the number of pictures
+and the number followed the runner: 1,637 to 2,938 a run in CI. #1044 moves the scroll without waiting for JavaScript.
+The run of the commit before it presented 1,961 frames, its own 3,971, and the next 12 green runs of main 3,489 to
+3,671. The floor is 88 % of 3,489, the slowest of them (c987c8df). It lies above 2,938, the most a scroll that waits
+for JavaScript drew.
 
-| Build | Presented frames | Pictures that differ | Arrival of a change to its tick, p50 / p95 |
-| --- | --- | --- | --- |
-| Before #985 | 3,583–3,677 | 1,637–1,688 | 7.7–7.8 ms / 10.7–11.5 ms |
-| With #985 | 1,837–1,906 | 1,835–1,904 | 6.3–6.6 ms / 9.5–10.6 ms |
-
-The floor is 88 % of 1,637, the slowest run before #985: the share 3,500 was of the 3,993 frames main presented in CI.
-JavaScript limits the number of pictures, so it follows the runner, and a faster one drew 2,938 before #985. The floor
-therefore catches a loss of about 22 % on the EPYC 7763 and of about half on the faster runner.
+**On a real GPU (#1008).** A Release `rnl_window` of 4e444f17 with minified bytecode, on a Radeon 890M in a headless
+cage, presented 120.5 and 122.2 new pictures per second over the 29.7 s of wheel scrolling, two runs at load averages
+of 3.5 to 5.2. That is 96.7 and 98.1 % of the 124.6 refreshes per second that `animated-views-120hz` reached in the
+same rig. The gaps between them were p50 8.25 and 8.14 ms, p95 8.62 and 8.41 ms. In both runs 99.9 % of them round to
+one refresh, an estimate that finds single missed refreshes but not a steady shortfall. T3 Code itself was not
+measured.
 
 With optimized Hermes, unoptimized C++ exceeded the 12.5 ms p95 budget on four-core CI runners (12.95 and
 14.12 ms), so the window job uses `-O2 -g`, which measured 9.75, 9.95 and 10.71 ms p95 on four local CPUs.
