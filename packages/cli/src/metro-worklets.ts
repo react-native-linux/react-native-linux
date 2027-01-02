@@ -1,4 +1,4 @@
-import type { VirtualResolution } from "./metro-text-input.ts";
+import type { VirtualResolution } from "./metro-react-native.ts";
 import { createRequire } from "node:module";
 import { hash } from "node:crypto";
 import { readFileSync } from "node:fs";

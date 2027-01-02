@@ -1,0 +1,32 @@
+{
+  "name": "press-during-glide-120hz",
+  "bundle": "press-during-glide.tsx",
+  "ready": "press-during-glide: committed",
+  "frames": 900,
+  "outputRefreshHz": 120,
+  "steps": [
+    "sleep 500",
+    "move 200 200",
+    "sleep 100",
+    "wheel down 3",
+    "await press-during-glide: glide 1 begins",
+    "click 200 200",
+    "await press-during-glide: press 1",
+    "sleep 500",
+    "wheel down 3",
+    "await press-during-glide: glide 2 begins",
+    "sleep 400",
+    "click 200 200",
+    "await press-during-glide: press 2",
+    "sleep 300"
+  ],
+  "expect": [
+    "press-during-glide: pressIn while gliding",
+    "press-during-glide: press 1",
+    "press-during-glide: glide 2 begins",
+    "press-during-glide: glide 2 ends",
+    "press-during-glide: pressIn at rest",
+    "press-during-glide: press 2"
+  ],
+  "reject": ["press-during-glide: press 3"]
+}

@@ -1,8 +1,8 @@
+import { adaptedPath, resolveReactNativeModule } from "./metro-react-native.ts";
 import { coreDirectory, resolveLinuxPackageOverlayForResolvedFile } from "./package-overlays.ts";
 import { packageAliases, resolveLinuxPackageAlias } from "./package-aliases.ts";
-import { resolveTextInputModule, textInputPath } from "./metro-text-input.ts";
 import type { SourceFileResolution } from "./metro-worklets.ts";
-import type { VirtualResolution } from "./metro-text-input.ts";
+import type { VirtualResolution } from "./metro-react-native.ts";
 import path from "node:path";
 import { resolveWorkletsModule } from "./metro-worklets.ts";
 
@@ -248,8 +248,8 @@ const createLinuxResolveRequest = (isPackageResolvable: (packageName: string) =>
         ? resolution.filePath
         : null;
     if (platform === linuxPlatform && resolvedFile !== null) {
-      const virtual = textInputPath.test(resolvedFile)
-        ? resolveTextInputModule(resolvedFile, context)
+      const virtual = adaptedPath.test(resolvedFile)
+        ? resolveReactNativeModule(resolvedFile, context)
         : resolveWorkletsModule(resolvedFile);
       if (virtual !== null) {
         return virtual;
