@@ -1,6 +1,7 @@
 #include "FrameWake.h"
 #include "WaylandWindow.h"
 #include "presentation-time-server-protocol.h"
+#include "xdg-decoration-unstable-v1-server-protocol.h"
 #include "xdg-shell-server-protocol.h"
 
 #include <atomic>
@@ -56,6 +57,7 @@ public:
 
         wl_global_create(display_, &wl_compositor_interface, 1, this, bindCompositor);
         wl_global_create(display_, &xdg_wm_base_interface, 1, this, bindWmBase);
+        wl_global_create(display_, &zxdg_decoration_manager_v1_interface, 1, this, bindDecorations);
         wl_global_create(display_, &wp_presentation_interface, 1, this, bindPresentation);
         wl_global_create(display_, &wl_seat_interface, react_native_linux::kMinimumSeatVersion, this, bindSeat);
         setenv("WAYLAND_SOCKET", std::to_string(sockets[1]).c_str(), 1);
@@ -77,10 +79,21 @@ public:
 
     void sendInput() { inputRequested_ = true; }
 
+    void changeDecorationsAndPress() { decorationChangeRequested_ = true; }
+
 private:
     void serve() {
         while (!isStopping_) {
             wl_event_loop_dispatch(wl_display_get_event_loop(display_), 1);
+
+            if (decorationChangeRequested_.exchange(false)) {
+                wl_array states{};
+                zxdg_toplevel_decoration_v1_send_configure(decoration_, ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+                xdg_toplevel_send_configure(toplevel_, 64, 64, &states);
+                xdg_surface_send_configure(xdgSurface_, 2);
+                wl_pointer_send_button(pointer_, 3, 10, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+                wl_pointer_send_frame(pointer_);
+            }
 
             if (inputRequested_.exchange(false)) {
                 wl_pointer_send_motion(pointer_, 1, 0, 0);
@@ -160,13 +173,39 @@ private:
         static const struct xdg_wm_base_interface methods {
             .destroy = destroyResource, .create_positioner = nullptr,
             .get_xdg_surface =
-                [](wl_client* client, wl_resource* /*resource*/, uint32_t id, wl_resource* /*surface*/) {
-                    createResource(client, &xdg_surface_interface, id, &kXdgSurfaceMethods, nullptr);
+                [](wl_client* client, wl_resource* resource, uint32_t id, wl_resource* /*surface*/) {
+                    auto* compositor = static_cast<FakeCompositor*>(wl_resource_get_user_data(resource));
+                    compositor->xdgSurface_ =
+                        createResource(client, &xdg_surface_interface, id, &kXdgSurfaceMethods, compositor);
                 },
             .pong = nullptr
         };
 
         createResource(client, &xdg_wm_base_interface, id, &methods, data);
+    }
+
+    static void bindDecorations(wl_client* client, void* data, uint32_t /*version*/, uint32_t id) {
+        static const struct zxdg_decoration_manager_v1_interface methods {
+            .destroy = destroyResource,
+            .get_toplevel_decoration = [](wl_client* client, wl_resource* manager, uint32_t id, wl_resource* toplevel) {
+                static const struct zxdg_toplevel_decoration_v1_interface methods {
+                    .destroy = destroyResource,
+                    .set_mode =
+                        [](wl_client*, wl_resource* decoration, uint32_t mode) {
+                            zxdg_toplevel_decoration_v1_send_configure(decoration, mode);
+                            xdg_surface_send_configure(
+                                static_cast<FakeCompositor*>(wl_resource_get_user_data(decoration))->xdgSurface_, 1);
+                        },
+                    .unset_mode = nullptr
+                };
+                auto* compositor = static_cast<FakeCompositor*>(wl_resource_get_user_data(manager));
+                compositor->toplevel_ = toplevel;
+                compositor->decoration_ =
+                    createResource(client, &zxdg_toplevel_decoration_v1_interface, id, &methods, compositor);
+            }
+        };
+
+        createResource(client, &zxdg_decoration_manager_v1_interface, id, &methods, data);
     }
 
     static void bindPresentation(wl_client* client, void* data, uint32_t /*version*/, uint32_t id) {
@@ -189,6 +228,10 @@ private:
     wl_display* display_{wl_display_create()};
     wl_resource* pointer_{};
     wl_resource* keyboard_{};
+    wl_resource* xdgSurface_{};
+    wl_resource* toplevel_{};
+    wl_resource* decoration_{};
+    std::atomic<bool> decorationChangeRequested_{false};
     std::atomic<bool> inputRequested_{false};
     std::vector<wl_resource*> frames_;
     std::vector<wl_resource*> feedback_;
@@ -237,9 +280,8 @@ const struct xdg_toplevel_interface FakeCompositor::kToplevelMethods {
 const struct xdg_surface_interface FakeCompositor::kXdgSurfaceMethods {
     .destroy = destroyResource,
     .get_toplevel =
-        [](wl_client* client, wl_resource* resource, uint32_t id) {
+        [](wl_client* client, wl_resource* /*resource*/, uint32_t id) {
             createResource(client, &xdg_toplevel_interface, id, &kToplevelMethods, nullptr);
-            xdg_surface_send_configure(resource, 1);
         },
     .get_popup = nullptr, .set_window_geometry = nullptr,
     .ack_configure = [](wl_client* /*client*/, wl_resource* /*resource*/, uint32_t /*serial*/) {}
@@ -344,6 +386,21 @@ TEST_F(EmptyCommitWaitTest, CloseDuringDeliveryEndsTheWaitBeforeAnotherDispatch)
     const auto start = std::chrono::steady_clock::now();
     EXPECT_FALSE(window_->waitForRedraw(kLongWait, std::nullopt, {}, {}, [this](auto) { window_->requestClose(); }));
     EXPECT_LT(std::chrono::steady_clock::now() - start, kLongWait);
+}
+
+TEST_F(EmptyCommitWaitTest, SameSizeDecorationChangeLeavesThePressForTheNewTitleBar) {
+    presentFrame();
+    ASSERT_EQ(window_->decorationMode(), react_native_linux::DecorationMode::Server);
+    compositor_.changeDecorationsAndPress();
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_TRUE(window_->waitForRedraw(kLongWait, std::nullopt, {}, {}, [](auto) { ADD_FAILURE(); }));
+    EXPECT_LT(std::chrono::steady_clock::now() - start, kLongWait);
+    EXPECT_FALSE(window_->hasFrameCallbackFired());
+    EXPECT_FALSE(window_->takePendingResize());
+    EXPECT_EQ(window_->decorationMode(), react_native_linux::DecorationMode::Client);
+    const auto events = window_->takeInputEvents();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events.front().kind, InputEventKind::PointerButtonPress);
 }
 
 TEST_F(EmptyCommitWaitTest, DeliveryDoesNotEndTheHiddenWindowsFallbackWait) {

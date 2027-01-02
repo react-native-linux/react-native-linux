@@ -67,6 +67,7 @@ const std::vector<ForeignThreadCall> kForeignThreadCalls{
     {"FabricHost::stopAdditionalSurface", [](Hosts& hosts) { hosts.fabricHost->stopAdditionalSurface(11); }},
     {"FabricHost::setTextInputFocusSink", [](Hosts& hosts) { hosts.fabricHost->setTextInputFocusSink(nullptr); }},
     {"FabricHost::dispatchInput", [](Hosts& hosts) { hosts.fabricHost->dispatchInput({}); }},
+    {"FabricHost::deliverEarlyInput", [](Hosts& hosts) { hosts.fabricHost->deliverEarlyInput({}); }},
     {"FabricHost::injectFocusCommand", [](Hosts& hosts) { hosts.fabricHost->injectFocusCommand(1); }},
     {"FabricHost::advanceScroll", [](Hosts& hosts) { hosts.fabricHost->advanceScroll(kFrameMilliseconds); }},
     {"FabricHost::advanceCaretBlink",

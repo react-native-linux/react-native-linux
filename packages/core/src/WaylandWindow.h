@@ -329,7 +329,8 @@ public:
      * compositor or a clipboard transfer sends, and input. A negative one is ignored. With `isWakeWanted`, a wake
      * other than input ends the wait only when it returns true; it is called on this thread.
      * While a painted frame is outstanding, `deliverInput` runs on this thread between dispatches, through the
-     * last discrete event, without advancing key repeat or starting another frame.
+     * last discrete event, without advancing key repeat or starting another frame. A decoration change ends
+     * the wait so hit testing uses the new title bar geometry.
      */
     struct WaitInjection {
         std::chrono::steady_clock::time_point due;

@@ -150,9 +150,10 @@ TEST(InputQueueTest, DrainEmptiesTheQueue) {
 
 TEST(InputQueueTest, EachDiscreteEventReleasesThePrefixAndLeavesMotionAndWheelForTheFrame) {
     InputQueue queue;
-    for (const auto kind : {InputEventKind::PointerButtonPress, InputEventKind::PointerButtonRelease,
-                            InputEventKind::KeyPress, InputEventKind::KeyRelease, InputEventKind::TouchDown,
-                            InputEventKind::TouchUp, InputEventKind::TouchCancel, InputEventKind::ImeCommit}) {
+    for (const auto kind :
+         {InputEventKind::PointerButtonPress, InputEventKind::PointerButtonRelease, InputEventKind::KeyPress,
+          InputEventKind::KeyRelease, InputEventKind::TouchDown, InputEventKind::TouchUp, InputEventKind::TouchCancel,
+          InputEventKind::ImeCommit, InputEventKind::ImeDeleteSurrounding, InputEventKind::ImePreedit}) {
         queue.push(makeMotion(1, 0));
         queue.push(makeMotion(2, 0));
         queue.push({.kind = kind});
@@ -196,21 +197,15 @@ TEST(InputQueueTest, TheLastDiscreteEventTakesTheWholeOrderedPrefix) {
 
 TEST(InputQueueTest, ACommitKeepsItsDeleteAndTrailingPreeditTogether) {
     InputQueue queue;
-    queue.push({.kind = InputEventKind::ImePreedit, .text = "a"});
     queue.push({.kind = InputEventKind::ImeDeleteSurrounding, .deleteBeforeLength = 1});
-    EXPECT_TRUE(queue.drainThroughDiscrete().empty());
     queue.push({.kind = InputEventKind::ImeCommit, .text = "b"});
     queue.push({.kind = InputEventKind::ImePreedit, .text = "c"});
     const auto batch = queue.drainThroughDiscrete();
-    ASSERT_EQ(batch.size(), 4U);
-    EXPECT_EQ(batch[2].text, "b");
-    EXPECT_EQ(batch[3].text, "c");
+    ASSERT_EQ(batch.size(), 3U);
+    EXPECT_EQ(batch[0].kind, InputEventKind::ImeDeleteSurrounding);
+    EXPECT_EQ(batch[1].text, "b");
+    EXPECT_EQ(batch[2].text, "c");
     EXPECT_TRUE(queue.isEmpty());
-
-    queue.push({.kind = InputEventKind::KeyRelease});
-    queue.push({.kind = InputEventKind::ImePreedit, .text = "d"});
-    EXPECT_EQ(queue.drainThroughDiscrete().size(), 1U);
-    EXPECT_EQ(queue.drain().size(), 1U);
 }
 
 TEST(InputQueueTest, NeitherAFullDrainNorADroppedPressLeavesAnEarlyBatch) {

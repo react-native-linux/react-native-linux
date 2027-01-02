@@ -335,6 +335,26 @@ INSTANTIATE_TEST_SUITE_P(
         Answer{.name = "Cleared", .script = "() => ''", .painted = {.text = "", .caret = 0}}),
     [](const ::testing::TestParamInfo<Answer>& answer) { return answer.param.name; });
 
+TEST_F(TypingTest, EarlyKeyAndImeEditsReachJavaScriptOnceBeforeTheNextFrame) {
+    mount("(text) => { globalThis.changes += text + '/'; return text; }");
+    run("globalThis.changes = '';");
+    const auto changes = [this] {
+        reactHost_.drainJavaScriptThread();
+
+        return onJavaScriptThread<std::string>(reactHost_, [](facebook::jsi::Runtime& runtime) {
+            return runtime.global().getProperty(runtime, "changes").getString(runtime).utf8(runtime);
+        });
+    };
+
+    fabricHost_->deliverEarlyInput({InputEvent{.kind = InputEventKind::KeyPress, .key = "d", .text = "d"}});
+    EXPECT_EQ(changes(), "abcd/");
+    fabricHost_->deliverEarlyInput({InputEvent{.kind = InputEventKind::ImeCommit, .text = "ef"}});
+    EXPECT_EQ(changes(), "abcd/abcdef/");
+
+    settle();
+    EXPECT_EQ(changes(), "abcd/abcdef/");
+}
+
 TEST_F(TypingTest, AValueSetAfterTheBlurIsInTheNextFrame) {
     mount(kAccept);
     press("d", "d");

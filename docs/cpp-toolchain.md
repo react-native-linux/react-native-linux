@@ -681,14 +681,18 @@ Two inputs, one flag, and both draw only if `hasPendingWork` is true:
   latency. An early paint has its own journal interval even if the previous frame still awaits presentation feedback.
 
   **Input during a painted frame (#1079).** While a buffer is in flight, a physical pointer button or key press
-  or release, a touch down, up or cancel, or an IME commit triggers early delivery. A preedit immediately after
-  a commit goes with it. The window drains the queue in order through the last such event, including preceding
-  motion and scroll axis events. Trailing motion stays queued. A pending resize defers delivery until the window
-  applies the new layout. The window routes chrome events and sends the rest to `WindowSession::deliverEarlyInput`.
-  Hit testing uses the live mounted tree, which can already differ from the last presented picture. The window
-  keeps no snapshot of that tree at presentation time. The session induces the event beat and the window resumes
-  the same wait. An event worklet can run inline, but frame callbacks, animation steps, scroll integration and
-  key repeat keep their usual cadence.
+  or release, a touch down, up or cancel, or any IME event triggers early delivery. The window drains the queue
+  in order through the last such event, including preceding motion and scroll axis events. Trailing motion stays
+  queued. A pending resize defers delivery until the window applies the new layout. A decoration mode change
+  ends the wait so the normal turn updates the chrome before routing input.
+
+  The window routes chrome events and sends the rest to `WindowSession::deliverEarlyInput`. Hit testing uses
+  the live mounted tree, which can already differ from the last presented picture. The window keeps no snapshot
+  of that tree at presentation time. After dispatch, `FabricHost::deliverEarlyInput` calls `publishPendingChange`
+  for the focused field before inducing the event beat. The compositor's text-input flush stays on the normal
+  turn to avoid an extra commit that could invalidate a pending IME serial. The window resumes the same wait.
+  An event worklet can run inline, but frame callbacks, animation steps, scroll integration and key repeat keep
+  their usual cadence.
 - `onFallbackTimeout(now, hasPendingWork)`. An idle occluded window with a static picture must not spin the GPU on
   every fallback wakeup; a window with something still moving must not stall just because nothing sent it a
   callback.

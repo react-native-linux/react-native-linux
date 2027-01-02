@@ -558,13 +558,12 @@ void InputQueue::push(const InputEvent& event) {
         return;
     }
 
-    const bool followsCommit = event.kind == InputEventKind::ImePreedit && !events_.empty() &&
-                               events_.back().kind == InputEventKind::ImeCommit;
     events_.push_back(event);
     if (event.kind == InputEventKind::PointerButtonPress || event.kind == InputEventKind::PointerButtonRelease ||
         (event.kind == InputEventKind::KeyPress && !event.repeat) || event.kind == InputEventKind::KeyRelease ||
         event.kind == InputEventKind::TouchDown || event.kind == InputEventKind::TouchUp ||
-        event.kind == InputEventKind::TouchCancel || event.kind == InputEventKind::ImeCommit || followsCommit) {
+        event.kind == InputEventKind::TouchCancel || event.kind == InputEventKind::ImeCommit ||
+        event.kind == InputEventKind::ImeDeleteSurrounding || event.kind == InputEventKind::ImePreedit) {
         discreteEnd_ = events_.size();
     }
 }
@@ -639,17 +638,9 @@ void ScrollAxisLock::release() {
 }
 
 std::vector<InputEvent> InputQueue::drainThroughDiscrete() {
-    if (discreteEnd_ == 0) {
-        return {};
-    }
-    if (discreteEnd_ == events_.size()) {
-        return drain();
-    }
-
-    const auto end = events_.begin() + static_cast<std::ptrdiff_t>(discreteEnd_);
+    const auto end = events_.begin() + static_cast<std::ptrdiff_t>(std::exchange(discreteEnd_, 0));
     std::vector<InputEvent> batch(std::make_move_iterator(events_.begin()), std::make_move_iterator(end));
     events_.erase(events_.begin(), end);
-    discreteEnd_ = 0;
     return batch;
 }
 

@@ -159,8 +159,7 @@ void WindowSession::recordInput(std::vector<InputEvent>& events) {
 
 void WindowSession::deliverEarlyInput(std::vector<InputEvent> events) {
     recordInput(events);
-    fabricHost_->dispatchInput(events);
-    fabricHost_->induceEventBeat();
+    fabricHost_->deliverEarlyInput(events);
 }
 
 void WindowSession::deliverInput(std::vector<InputEvent> events) {

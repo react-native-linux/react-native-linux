@@ -498,9 +498,8 @@ TEST_F(ReanimatedModuleTest, APressBetweenFramesRunsItsWorkletOnceAndAnimatesOnT
                     "'() => { globalThis.workletRuns++; globalThis.animateTranslateX(20); }');");
     const float restingTranslateX = animatedPrimitive(*fabricHost_).matrix.translateX;
 
-    fabricHost_->dispatchInput(
+    fabricHost_->deliverEarlyInput(
         {InputEvent{.kind = InputEventKind::PointerButtonPress, .surfacePoint = {.x = 20, .y = 20}, .button = 0}});
-    fabricHost_->induceEventBeat();
     reactHost_.drainJavaScriptThread();
 
     EXPECT_EQ(uiGlobal(*uiRuntime_, "workletRuns"), 1);
