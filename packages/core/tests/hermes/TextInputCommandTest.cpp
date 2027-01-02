@@ -195,6 +195,8 @@ fabric.registerEventHandler((handle, type, payload) => {
     }
   } else if (type === 'topContentSizeChange') {
     globalThis.contentHeight = payload.contentSize.height;
+  } else if (type === 'topKeyPress') {
+    globalThis.keyPresses = (globalThis.keyPresses ?? '') + JSON.stringify(payload.key);
   }
 });
 commit();
@@ -520,6 +522,97 @@ TEST_F(TypingTest, AModifiedReturnBreaksTheLineWhileJavaScriptIsBlocked) {
 
     EXPECT_EQ(painted(), (PaintedField{.text = "abcd\ne\n", .caret = 7}));
 }
+
+struct ModifiedReturn {
+    std::string name;
+    std::string fieldProps;
+    std::vector<InputEvent> events;
+    PaintedField painted;
+    std::string keyPresses;
+};
+
+class ModifiedReturnTest : public TypingTest, public ::testing::WithParamInterface<ModifiedReturn> {};
+
+// A modified Return is one typed line break: one onKeyPress, and every rule of typed text.
+TEST_P(ModifiedReturnTest, ActsAsTypedText) {
+    mount(kAccept, GetParam().fieldProps);
+
+    for (const InputEvent& event : GetParam().events) {
+        frame({event});
+    }
+
+    settle();
+
+    EXPECT_EQ(painted(), GetParam().painted);
+    EXPECT_EQ(onJavaScriptThread<std::string>(
+                  reactHost_,
+                  [](facebook::jsi::Runtime& runtime) {
+                      const facebook::jsi::Value keyPresses = runtime.global().getProperty(runtime, "keyPresses");
+
+                      return keyPresses.isString() ? keyPresses.getString(runtime).utf8(runtime) : std::string();
+                  }),
+              GetParam().keyPresses);
+}
+
+constexpr char kSubmitting[] = "{ multiline: true, height: 96, submitBehavior: 'submit' }";
+const InputEvent kShiftReturn{
+    .kind = InputEventKind::KeyPress, .key = "Enter", .code = "Enter", .modifiers = {.shift = true}};
+const std::string kEnterPress = R"("Enter")";
+
+INSTANTIATE_TEST_SUITE_P(
+    Rules, ModifiedReturnTest,
+    ::testing::Values(
+        ModifiedReturn{.name = "Shift",
+                       .fieldProps = kSubmitting,
+                       .events = {kShiftReturn},
+                       .painted = {.text = "abc\n", .caret = 4},
+                       .keyPresses = kEnterPress},
+        ModifiedReturn{.name = "Alt",
+                       .fieldProps = kSubmitting,
+                       .events = {{.kind = InputEventKind::KeyPress, .key = "Enter", .modifiers = {.alt = true}}},
+                       .painted = {.text = "abc\n", .caret = 4},
+                       .keyPresses = kEnterPress},
+        ModifiedReturn{.name = "Meta",
+                       .fieldProps = kSubmitting,
+                       .events = {{.kind = InputEventKind::KeyPress, .key = "Enter", .modifiers = {.meta = true}}},
+                       .painted = {.text = "abc\n", .caret = 4},
+                       .keyPresses = kEnterPress},
+        ModifiedReturn{
+            .name = "ReplacesTheSelection",
+            .fieldProps = kSubmitting,
+            .events = {{.kind = InputEventKind::KeyPress, .key = "a", .modifiers = {.control = true}}, kShiftReturn},
+            .painted = {.text = "\n", .caret = 1},
+            .keyPresses = kEnterPress},
+        ModifiedReturn{.name = "StopsAtMaximumLength",
+                       .fieldProps = "{ multiline: true, height: 96, submitBehavior: 'submit', maxLength: 3 }",
+                       .events = {kShiftReturn},
+                       .painted = {.text = "abc", .caret = 3},
+                       .keyPresses = kEnterPress},
+        ModifiedReturn{.name = "LeavesAReadOnlyField",
+                       .fieldProps = "{ multiline: true, height: 96, submitBehavior: 'submit', editable: false }",
+                       .events = {kShiftReturn},
+                       .painted = {.text = "abc", .caret = 3},
+                       .keyPresses = ""},
+        ModifiedReturn{
+            .name = "LeavesAComposingRun",
+            .fieldProps = kSubmitting,
+            .events =
+                {{.kind = InputEventKind::ImePreedit, .text = "ni", .preeditCursorBegin = 2, .preeditCursorEnd = 2},
+                 kShiftReturn},
+            .painted = {.text = "abcni", .caret = 5},
+            .keyPresses = ""},
+        ModifiedReturn{.name = "LeavesASingleLine",
+                       .fieldProps = "{ height: 48, submitBehavior: 'submit' }",
+                       .events = {kShiftReturn},
+                       .painted = {.text = "abc", .caret = 3},
+                       .keyPresses = kEnterPress},
+        ModifiedReturn{.name = "LeavesAKeyTheAppClaims",
+                       .fieldProps = "{ multiline: true, height: 96, submitBehavior: 'submit', "
+                                     "keyDownEvents: [{ code: 'Enter', shiftKey: true }] }",
+                       .events = {kShiftReturn},
+                       .painted = {.text = "abc", .caret = 3},
+                       .keyPresses = ""}),
+    [](const ::testing::TestParamInfo<ModifiedReturn>& info) { return info.param.name; });
 
 // #1007: the focused node's claim comes before its editor.
 TEST_F(TypingTest, AKeyTheFieldClaimsPutsNoTextIntoTheScene) {

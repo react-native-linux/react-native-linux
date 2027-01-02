@@ -7141,8 +7141,9 @@ leave. The numbered decisions issue #54 asks to be written down:
    besides that is `submitBehavior`, through upstream's own `getNonDefaultSubmitBehavior`: `newline` (the
    multiline default) inserts a line break, `blurAndSubmit` (the single-line default) submits and blurs, and
    `submit` — which is what `blurOnSubmit={false}` compiles to — submits and keeps focus. `onEndEditing` follows
-   `onSubmitEditing` in all three of the submitting cases. One exception, as on the web: in a multiline field that
-   submits, a Return held with Shift, Alt or Meta inserts a line break and submits nothing.
+   `onSubmitEditing` in all three of the submitting cases. One exception, as GTK inserts a line break whatever is held
+   and react-native-macos submits on a bare Return only: in a multiline field that submits, a Return held with Shift,
+   Alt or Meta inserts a line break and submits nothing.
 3. **Escape blurs.** It is the other keyboard way out, and a field that swallowed both Escape and Enter would be
    a trap.
 4. **Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+A reach the field and never the application** — react-native-macos#2075 —
