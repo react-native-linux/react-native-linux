@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include <react/renderer/components/modal/ModalHostViewShadowNode.h>
@@ -63,9 +64,12 @@ inline PointerTargetTransform transformOfHit(const SceneHit& hit) {
  * arithmetically wrong about the result; this class only feeds it tags and turns its answers into events, a scene
  * mark and a text-input enable.
  *
- * Key *events* go to the focused node and to nothing else. A key pressed with nothing focused reaches no node
- * rather than the surface root, because a root with no instance handle cannot be an event target — see the
- * deferral in *Input*. What such a key can still do is scroll: `scrollByKey` is the last thing `dispatchKeyEvent`
+ * Key *events* go to the focused node. With nothing focused, a chord (Ctrl, Alt or Meta) a view claims in
+ * `keyDownEvents` goes to the last such view in sibling z-order that is displayed, and inside the presented
+ * `<Modal>` if there is one; neither
+ * react-native-windows nor react-native-macos does this, and it is what an app's window-wide shortcuts need. Any
+ * other key reaches no node, because a root with no instance handle cannot be an event target — see the deferral
+ * in *Input*. What such a key can still do is scroll: `scrollByKey` is the last thing `dispatchKeyEvent`
  * tries, and with nothing focused it moves the surface's outermost `<ScrollView>`, which is what makes a page of
  * unfocusable text readable without a mouse. That is a platform action rather than a delivered event, so it needs
  * no target with an instance handle.
@@ -157,7 +161,10 @@ private:
     void retargetUnmountedContacts(const std::shared_ptr<const facebook::react::ShadowNode>& root);
     void finishTouch(const InputEvent& event, const Contact& contact, facebook::react::PointerEvent pointer);
     void dispatchKeyEvent(const InputEvent& event);
-    void emitKeyEvent(const InputEvent& event, bool isComposing) const;
+    /** Where a key goes instead of the focused node: to the claim it found on its press, until its release. */
+    facebook::react::SharedEventEmitter unfocusedKeyTarget(const InputEvent& event);
+    static void emitKeyEvent(const InputEvent& event, bool isComposing,
+                             const facebook::react::SharedEventEmitter& emitter);
     void emitActivation(const InputEvent& event) const;
     void emitFocusEvent(const facebook::react::ShadowNode& shadowNode, bool isFocused) const;
     void emitSwitchChange(const facebook::react::ShadowNode& shadowNode) const;
@@ -258,6 +265,7 @@ private:
     std::shared_ptr<const facebook::react::TouchEventEmitter> hoveredEmitter_;
 
     std::map<int, Contact> contacts_;
+    std::map<std::string, facebook::react::SharedEventEmitter> unfocusedKeyTargets_;
 
     /**
      * The field tag and content purpose the last frame told the compositor's text input, so a trace line is

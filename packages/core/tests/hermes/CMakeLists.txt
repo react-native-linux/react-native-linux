@@ -143,6 +143,7 @@ add_executable(rnl_core_hermes_tests
     StatusBarManagerModuleTest.cpp
     TextDecoderTest.cpp
     TextInputCommandTest.cpp
+    UnfocusedKeyClaimTest.cpp
     WorkletsModuleTest.cpp
     ThreadAffinityTest.cpp
     WebSocketModuleTest.cpp

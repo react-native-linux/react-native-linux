@@ -109,8 +109,13 @@ const checkFilter = async (session: Session): Promise<void> => {
         state["checked"] === "checked",
     ),
   );
-  input.send(key("Escape"));
-  await waitFor(session, "filter dismissal", (nodes) => !menuOpen(nodes));
+  // The app's chords stay out of the screen behind the menu.
+  input.send(["key Control_L press", ...key("n"), "key Control_L release", ...key("Escape")]);
+  await waitFor(
+    session,
+    "filter dismissal, with the workspace still behind it",
+    (nodes) => !menuOpen(nodes) && workspaceOpen(nodes),
+  );
 };
 
 const checkSettings = async (session: Session, steps: string[]): Promise<void> => {
@@ -188,5 +193,5 @@ const driveSidebar = async (
   assert.equal(failure, null);
 };
 
-export { DEFAULT_WIDTH, NARROW_WIDTH, driveSidebar, exerciseSidebar, read, resize, retry };
+export { DEFAULT_WIDTH, NARROW_WIDTH, driveSidebar, exerciseSidebar, read, resize, retry, waitFor };
 export type { Session };

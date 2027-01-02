@@ -38,6 +38,7 @@ export default defineConfig({
         // The views around it are drawn by the t3-expo-ui golden and e2e.
         "packages/test-harness/modules/t3-expo-ui/src/components/ui/controlValues.linux.ts",
         "packages/test-harness/modules/t3-expo-ui/src/native/codeBlockMarkdown.linux.ts",
+        "packages/test-harness/modules/t3-expo-ui/src/native/keyboardChords.linux.ts",
         // The stand-ins of T3 Code's desktop profile have their contract tests beside them.
         "packages/test-harness/test-bundles/t3code-desktop-profile/expo-camera.ts",
         "packages/test-harness/test-bundles/t3code-desktop-profile/expo-keep-awake.ts",

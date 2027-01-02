@@ -20,6 +20,7 @@ import { findExecutable, findLavapipeIcd } from "./window-golden.ts";
 import { injectorBinaryPath, windowBinaryPath } from "./e2e-processes.ts";
 import type { Rig } from "./fixture-window.ts";
 import type { WindowRun } from "./e2e/t3code.ts";
+import { exerciseActions } from "./t3code-actions.ts";
 import { exerciseComposer } from "./t3code-composer.ts";
 import { exerciseReview } from "./t3code-review.ts";
 import { gradeScreenshot } from "./e2e/grade.ts";
@@ -211,6 +212,7 @@ const runWithServer = async (server: Server, baseDirectory: string, rig: Rig): P
           await exerciseThreads(session);
           await exerciseCodeFence(session, baseDirectory, runT3);
           await exerciseComposer(session);
+          await exerciseActions(session);
           await exerciseReview(session, { baseDirectory, environment: { ...env, ...bus }, goldensDirectory, runT3 });
         }),
       rig,

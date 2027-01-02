@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FabricHost.h"
 #include "ReactHost.h"
 
 #include <chrono>
@@ -8,6 +9,7 @@
 #include <jsi/jsi.h>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace react_native_linux {
 
@@ -20,6 +22,27 @@ Result onJavaScriptThread(ReactHost& reactHost, std::function<Result(facebook::j
         [&result, &work](facebook::jsi::Runtime& runtime) { result.set_value(work(runtime)); });
 
     return result.get_future().get();
+}
+
+/** Delivers `events` and one frame, then returns the fixture's `events` global, comma-joined, and empties it. */
+inline std::string sendAndTakeEvents(ReactHost& reactHost, FabricHost& fabricHost,
+                                     const std::vector<InputEvent>& events) {
+    fabricHost.dispatchInput(events);
+    fabricHost.advanceScroll(16);
+    fabricHost.induceEventBeat();
+    reactHost.drainJavaScriptThread();
+
+    return onJavaScriptThread<std::string>(reactHost, [](facebook::jsi::Runtime& runtime) {
+        const facebook::jsi::Object taken = runtime.global().getPropertyAsObject(runtime, "events");
+        const std::string joined = taken.getPropertyAsFunction(runtime, "join")
+                                       .callWithThis(runtime, taken, ",")
+                                       .getString(runtime)
+                                       .utf8(runtime);
+
+        taken.setProperty(runtime, "length", 0);
+
+        return joined;
+    });
 }
 
 /**
