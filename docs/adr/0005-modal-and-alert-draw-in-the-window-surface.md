@@ -207,10 +207,14 @@ overlay's subtree, as `aria-modal` and iOS's `accessibilityViewIsModal` do. Its 
   `transparent` wins, so `backdropColor` is ignored on a transparent modal, and a transparent modal's scrim is a
   child `View` of the application's.
 - `presentationStyle` is accepted, and every style covers the surface, as on Android.
-- `Modal.onDismiss` never fires on Linux, and `Modal.js` is not overridden for it. Upstream gates `onDismiss`,
-  `onOrientationChange` and `allowSwipeDismissal` on `Platform.OS === 'ios'`, so Linux has Android's behaviour.
-  `CommandPalette` already carries the 400 ms fallback that Android relies on. This is a different callback from
-  `AlertOptions.onDismiss`, which Linux does fire (see *Alert*).
+- `Modal.onDismiss` fires once each time `visible` turns false (#1109). Upstream gates it on
+  `Platform.OS === 'ios'`, so `Modal.linux.tsx` wraps `Modal.js` and calls it from the second animation frame after
+  the commit that takes the modal out. That commit has mounted by then; nothing waits for the window to present it,
+  and the focus the dismissal returns may arrive before or after the call. A `focus()` or another `<Modal>` from the
+  handler holds either way. It does not fire for a modal that was never visible, nor when one is unmounted while
+  visible, as on iOS. Neither is it called for one unmounted within those two frames, or for one shown again within
+  them. `onOrientationChange` and `allowSwipeDismissal` stay iOS only. This is a different callback from
+  `AlertOptions.onDismiss` (see *Alert*).
 - `animationType` paints as `none` in the first slice.
 
 **Out of the first slice, each named:**
@@ -367,6 +371,6 @@ Escape.
    keyboard focus. No `rootTag` API.
 3. **Initial focus for `Modal`.** It follows `<dialog>.showModal()` and moves to the first focusable. A prompt
    focuses its field instead, and an application's own focus wins.
-4. **`Modal.onDismiss`.** It never fires on Linux, which is Android's behaviour, and `Modal.js` is not
-   overridden. `AlertOptions.onDismiss` is a different callback, and Linux fires it when a cancelable alert is
+4. **`Modal.onDismiss`.** It fires as on iOS, after the modal is hidden (#1109; first decided the other way, as
+   Android). `AlertOptions.onDismiss` is a different callback, and Linux fires it when a cancelable alert is
    dismissed with no button.

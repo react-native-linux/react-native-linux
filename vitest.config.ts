@@ -16,6 +16,7 @@ export default defineConfig({
         "packages/enriched-markdown/src/*.tsx",
         // The same for ADR-0005's alert views and MenuView's Modal overlay: their rules are in alertRequests.ts and menuModel.ts, and e2e scenarios draw and drive them.
         "packages/core/src-linux/Libraries/Alert/AlertModal.tsx",
+        "packages/core/src-linux/Libraries/Modal/Modal.linux.tsx",
         "packages/core/src-linux/Libraries/ReactNative/AppContainer.linux.tsx",
         "packages/core/src-linux/@react-native-menu/menu/UIMenuView.linux.tsx",
         "scripts/codegen-core/**/*.spec.ts",

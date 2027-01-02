@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { AppRegistry, BackHandler, Modal, Pressable, ScrollView, TextInput, View } from "react-native";
 
 let firstPresses = 0;
+let dismissals = 0;
 
 const log = (line: string): void => {
   console.log(`modal-focus: ${line}`);
@@ -60,6 +61,10 @@ const App = (): React.JSX.Element => {
             log("request close");
             setIsOpen(false);
           }}
+          onDismiss={() => {
+            dismissals += 1;
+            log(`dismiss ${String(dismissals)}`);
+          }}
           onShow={() => log("show")}
           transparent
           visible={isOpen}
@@ -86,6 +91,7 @@ const App = (): React.JSX.Element => {
           </View>
         </Modal>
       </ScrollView>
+      <Modal onDismiss={() => log("dismiss unshown")} visible={false} />
     </View>
   );
 };

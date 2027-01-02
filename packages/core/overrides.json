@@ -10,6 +10,13 @@
     },
     {
       "type": "derived",
+      "file": "src-linux/Libraries/Modal/Modal.linux.tsx",
+      "baseFile": "packages/react-native/Libraries/Modal/Modal.js",
+      "baseHash": "a62ba18b949fdb2910aff7cea1e123f0136b3576",
+      "issue": 1109
+    },
+    {
+      "type": "derived",
       "file": "src-linux/Libraries/NativeComponent/BaseViewConfig.linux.ts",
       "baseFile": "packages/react-native/Libraries/NativeComponent/BaseViewConfig.android.js",
       "baseHash": "b0f63d01fc01565c857d97c7f32c26364c60c95f",
