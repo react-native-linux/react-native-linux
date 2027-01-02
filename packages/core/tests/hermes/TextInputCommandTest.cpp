@@ -504,6 +504,18 @@ TEST_F(TypingTest, AComposingRunIsPaintedWithItsUnderlineWhileJavaScriptIsBlocke
     release.set_value();
 }
 
+// The line break goes in with its key, ahead of the letter in the same frame.
+TEST_F(TypingTest, AModifiedReturnBreaksTheLineInAFieldThatSubmitsOnReturn) {
+    mount(kAccept, "{ multiline: true, height: 96, submitBehavior: 'submit' }");
+
+    frame({InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter", .modifiers = {.shift = true}},
+           InputEvent{.kind = InputEventKind::KeyPress, .key = "d", .text = "d"},
+           InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter", .modifiers = {.shift = true, .control = true}},
+           InputEvent{.kind = InputEventKind::KeyPress, .key = "Enter"}});
+
+    EXPECT_EQ(painted(), (PaintedField{.text = "abc\nd\n", .caret = 6}));
+}
+
 // #1007: the focused node's claim comes before its editor.
 TEST_F(TypingTest, AKeyTheFieldClaimsPutsNoTextIntoTheScene) {
     mount(kAccept, "{ height: 48, keyDownEvents: [{ code: 'KeyD' }] }");

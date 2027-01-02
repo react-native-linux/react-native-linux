@@ -19,7 +19,7 @@ const chord = (modifier: string, name: string): string[] => [
   `key ${modifier} release`,
 ];
 /** The variant inserts Shift+Return's line break in JavaScript, which a key sent within a frame of it overtakes. */
-const LINE_BREAK = ["sleep 300", ...chord("Shift_L", "Return"), "sleep 300"];
+const LINE_BREAK = chord("Shift_L", "Return");
 
 const find = (elements: readonly ElementBounds[], name: string, value: unknown): ElementBounds => {
   const element = elements.find(

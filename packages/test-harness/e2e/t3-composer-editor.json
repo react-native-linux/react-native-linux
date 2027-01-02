@@ -18,6 +18,7 @@
     "key Return press",
     "key Return release",
     "key Shift_L release",
+    "type y",
     "sleep 500",
     "key Control_L press",
     "type a",
@@ -54,6 +55,7 @@
     "t3-composer-editor: plain text=\"a\\nb\\n\"",
     "t3-composer-editor: plain text=\"a\\nb\\nc\"",
     "t3-composer-editor: send text=\"x\\n\"",
+    "t3-composer-editor: send text=\"x\\ny\"",
     "t3-composer-editor: send text=\"\"",
     "t3-composer-editor: send text=\"r\"",
     "t3-composer-editor: send submit alternate=false text=\"r\""
