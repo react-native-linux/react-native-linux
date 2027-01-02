@@ -9,6 +9,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -145,22 +146,24 @@ bool claimsKey(const facebook::react::HandledKeyEvent& claim, const InputEvent& 
            claim.shiftKey == event.modifiers.shift;
 }
 
+bool claimsKey(const facebook::react::ShadowNode& node, const InputEvent& event) {
+    const auto viewProps = std::dynamic_pointer_cast<const facebook::react::ViewProps>(node.getProps());
+
+    return viewProps != nullptr && std::ranges::any_of(viewProps->keyDownEvents,
+                                                       [&event](const auto& claim) { return claimsKey(claim, event); });
+}
+
 /** Linux's own rule, not react-native-windows' routing: the focused node's claim comes before a field's editor, an
  * ancestor's after it. */
 KeyClaim keyClaim(const facebook::react::ShadowNode& focused, const facebook::react::ShadowNode& root,
                   const InputEvent& event) {
-    const auto claims = [&event](const facebook::react::ShadowNode& node) {
-        const auto viewProps = std::dynamic_pointer_cast<const facebook::react::ViewProps>(node.getProps());
-        return viewProps != nullptr && std::ranges::any_of(viewProps->keyDownEvents, [&event](const auto& claim) {
-                   return claimsKey(claim, event);
-               });
-    };
-    if (claims(focused)) {
+    if (claimsKey(focused, event)) {
         return KeyClaim::BeforeEditor;
     }
     const auto ancestors = focused.getFamily().getAncestors(root);
 
-    return std::ranges::any_of(ancestors, [&claims](const auto& ancestor) { return claims(ancestor.first.get()); })
+    return std::ranges::any_of(ancestors,
+                               [&event](const auto& ancestor) { return claimsKey(ancestor.first.get(), event); })
                ? KeyClaim::AfterEditor
                : KeyClaim::None;
 }
@@ -191,6 +194,28 @@ bool isDisplayNone(const facebook::react::ShadowNode& shadowNode) {
         dynamic_cast<const facebook::react::LayoutableShadowNode*>(&shadowNode);
 
     return layoutable != nullptr && layoutable->getLayoutMetrics().displayType == facebook::react::DisplayType::None;
+}
+
+/** The claim a chord with nothing focused goes to: the last in sibling z-order, and of two nested ones the inner. */
+std::shared_ptr<const facebook::react::ShadowNode> topmostClaimant(const facebook::react::ShadowNode& shadowNode,
+                                                                   const InputEvent& event) {
+    auto children = shadowNode.getChildren();
+
+    std::ranges::stable_sort(children, {}, [](const auto& child) { return child->getOrderIndex(); });
+
+    for (const auto& child : std::views::reverse(children)) {
+        if (isDisplayNone(*child)) {
+            continue;
+        }
+        if (auto claimant = topmostClaimant(*child, event); claimant != nullptr) {
+            return claimant;
+        }
+        if (claimsKey(*child, event)) {
+            return child;
+        }
+    }
+
+    return nullptr;
 }
 
 /** The props of a `<Text>` inside another one, or null: the outer one is a `<Paragraph>`, which has `ViewProps`. */
@@ -825,6 +850,8 @@ void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
         activationKeyDownTag_ = focusModel_.focusedTag();
     }
 
+    const facebook::react::SharedEventEmitter unfocusedTarget = unfocusedKeyTarget(event);
+
     // The key reaches React before anything else, so a Tab is visible to the node that had focus rather than
     // swallowed by the platform, and a composing key is visible with `isComposing` set — react-native-windows
     // #5821 needs a handler to tell a real Enter from the one that commits an IME candidate. There is no return
@@ -834,7 +861,10 @@ void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
     if (event.kind == InputEventKind::KeyPress) {
         textInputController_.publishPendingChange();
     }
-    emitKeyEvent(event, isComposing);
+    emitKeyEvent(event, isComposing,
+                 unfocusedTarget != nullptr ? unfocusedTarget
+                 : focusedNode_ != nullptr  ? focusedNode_->getEventEmitter()
+                                            : nullptr);
 
     // A composing key is not editor input: the commit is the text, and letting the key edit the buffer too would
     // insert every character twice. That is the react-native-macos#683 and #2312 ordering rule from *IME* in
@@ -846,6 +876,11 @@ void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
     // While a dismissal is committed but not yet mounted, the Escape is no one's: the modal is already closing, and
     // going back as well would act on the screen beneath it.
     if (isBareEscapePress(event) && isOverlaySettling_) {
+        return;
+    }
+
+    // A claim taken with nothing focused stops the platform's own answer too.
+    if (unfocusedTarget != nullptr) {
         return;
     }
 
@@ -906,13 +941,43 @@ void InputDispatcher::dispatchKeyEvent(const InputEvent& event) {
     scrollByKey(event);
 }
 
-void InputDispatcher::emitKeyEvent(const InputEvent& event, bool isComposing) const {
-    if (focusedNode_ == nullptr) {
-        return;
+facebook::react::SharedEventEmitter InputDispatcher::unfocusedKeyTarget(const InputEvent& event) {
+    if (event.kind == InputEventKind::KeyRelease) {
+        const auto pressed = unfocusedKeyTargets_.extract(event.code);
+
+        return pressed.empty() ? nullptr : pressed.mapped();
     }
 
-    const facebook::react::SharedEventEmitter& emitter = focusedNode_->getEventEmitter();
+    // A repeat is the press's: searching again could hand it, and the release, to a view mounted since.
+    if (event.repeat) {
+        const auto pressed = unfocusedKeyTargets_.find(event.code);
 
+        return pressed == unfocusedKeyTargets_.end() ? nullptr : pressed->second;
+    }
+
+    // A press whose release never came, as when the window lost the keyboard, must not claim this key's next release.
+    unfocusedKeyTargets_.erase(event.code);
+
+    const std::shared_ptr<const facebook::react::ShadowNode> scope =
+        overlayNode_ != nullptr ? overlayNode_ : syncedRoot_;
+    // A plain key stays the platform's: a wrapper's Tab or Enter claim must not swallow the key that starts focus.
+    const bool isChord = event.modifiers.control || event.modifiers.alt || event.modifiers.meta;
+
+    if (!isChord || focusedNode_ != nullptr || scope == nullptr) {
+        return nullptr;
+    }
+
+    const auto claimant = topmostClaimant(*scope, event);
+
+    if (claimant == nullptr) {
+        return nullptr;
+    }
+
+    return unfocusedKeyTargets_[event.code] = claimant->getEventEmitter();
+}
+
+void InputDispatcher::emitKeyEvent(const InputEvent& event, bool isComposing,
+                                   const facebook::react::SharedEventEmitter& emitter) {
     if (emitter == nullptr) {
         return;
     }

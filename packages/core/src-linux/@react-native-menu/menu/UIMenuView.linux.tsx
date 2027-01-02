@@ -121,6 +121,13 @@ const hoverRow = (view: Overlay, target: RowTarget): void =>
   target.item.children.length > ROOT
     ? expandRow(view, target, false)
     : updateMenu(view.setMenu, (state) => focusItem(state, target.level, target.item.key));
+const keyDownRow = (view: Overlay, target: RowTarget, key: string): void => {
+  if (key === "ArrowRight" && target.item.children.length > ROOT) {
+    expandRow(view, target, true);
+    return;
+  }
+  updateMenu(view.setMenu, (current) => stepKey(view.levels, current, { key, level: target.level }));
+};
 const renderLabel = ({ action }: MenuItemEntry, { color, dim }: Record<"color" | "dim", string>): React.JSX.Element => (
   <View style={styles.textColumn}>
     <Text numberOfLines={1} style={[styles.title, { color }]}>
@@ -149,11 +156,11 @@ const renderRow = (view: Overlay, level: number, item: MenuItemEntry): React.JSX
       accessibilityState={rowA11y(item, view.levels[level + NEXT]?.key === item.key)}
       disabled={disabled}
       key={item.key}
-      onKeyDown={({ currentTarget: node, nativeEvent: { key } }) =>
-        key === "ArrowRight" && item.children.length > ROOT
-          ? expandRow(view, { item, level, node }, true)
-          : updateMenu(view.setMenu, (current) => stepKey(view.levels, current, { key, level }))
-      }
+      onKeyDown={(event) => {
+        // A key a row receives ends there: bubbled out of the Modal, a chord would run behind the open menu.
+        event.stopPropagation();
+        keyDownRow(view, { item, level, node: event.currentTarget }, event.nativeEvent.key);
+      }}
       // Tab moves focus natively; its key-up lands on the new row.
       onKeyUp={({ nativeEvent: { key } }) => {
         if (key === "Tab") {

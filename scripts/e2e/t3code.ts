@@ -14,8 +14,15 @@ const MOBILE_PACKAGE_NAME = "@t3tools/mobile";
 const PAIRING_URL_PATTERN = /^Pairing URL: (?<pairingUrl>\S+)$/mu;
 const SUCCESSFUL_EXIT_STATUS = 0;
 const TAIL_LINE_COUNT = 40;
-/** A JavaScript error of any kind, and the composer mounting as an empty view, which leaves nothing to type in. */
-const REJECTED_TRACE_LINES = ["[js-error]", "'ViewManagerAdapter_T3ComposerEditor' has no native component"];
+/**
+ * A JavaScript error of any kind, the composer mounting as an empty view, which leaves nothing to type in, and the
+ * keyboard command view mounting as one, which leaves every chord unheard.
+ */
+const REJECTED_TRACE_LINES = [
+  "[js-error]",
+  "'ViewManagerAdapter_T3ComposerEditor' has no native component",
+  "ViewManagerAdapter_T3KeyboardCommands",
+];
 /**
  * The screenshot comparison of T3 Code's main screen: everything above LogBox's toast, whose warning count varies from
  * run to run, with no pixel budget. The golden holds for the CI container image.

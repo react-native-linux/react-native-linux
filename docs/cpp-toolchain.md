@@ -6341,12 +6341,20 @@ is how a handler tells a real Enter from the Enter that commits an IME candidate
 
 ### Routing, and the unhandled-key policy
 
-Key *events* go to the focused node and to nothing else. A key pressed with nothing focused reaches **no node**,
-and that is a policy rather than an omission: the surface root has no instance handle — see *Input* — so it
-cannot be an event target, and on Wayland a key that reached this client is a key the compositor
-already routed here, so there is nothing to escape to. react-native-macos#683 is what a platform that passes
-unconsumed keys back to the system sounds like. Such a key can still **scroll**, which is a platform action and
-not a delivered event; see *Keyboard scrolling* below.
+Key *events* go to the focused node. With nothing focused, a chord (a key with Ctrl, Alt or Meta) that a view claims
+in `keyDownEvents` goes to the claiming view that is last in sibling z-order, and of two nested ones to the inner,
+with its repeats and `keyUp` following to the same view. A plain key, claimed or not, stays the platform's, so a wrapper's Tab
+claim does not stop the first Tab from starting focus: a window shortcut is a chord.
+A view under `display: 'none'`, such as a covered stack screen, and a view behind a presented `<Modal>` get
+nothing. Nothing is focused by this, and the claim stops the platform's own answer to the key as it does for a
+focused view. Neither react-native-windows nor react-native-macos hands a key to a view that has no focus; Linux
+does because an application's window-wide shortcuts are such a view (T3 Code's `T3KeyboardCommands`), which iOS
+serves from the responder chain. Every other key pressed with nothing focused reaches **no node**, and that is a
+policy rather than an omission: the surface root has no instance handle — see *Input* — so it cannot be an event
+target, and on Wayland a key that reached this client is a key the compositor already routed here, so there is
+nothing to escape to. react-native-macos#683 is what a platform that passes unconsumed keys back to the system
+sounds like. Such a key can still **scroll**, which is a platform action and not a delivered event; see *Keyboard
+scrolling* below.
 
 The key reaches React **before** the traversal or activation it may also trigger, so a Tab is visible to the node
 that had focus rather than swallowed by the platform. A key that arrives while a field is composing is delivered

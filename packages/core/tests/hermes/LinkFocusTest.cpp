@@ -113,22 +113,7 @@ protected:
     }
 
     std::string send(const std::vector<InputEvent>& events) {
-        fabricHost_->dispatchInput(events);
-        fabricHost_->advanceScroll(16);
-        fabricHost_->induceEventBeat();
-        reactHost_.drainJavaScriptThread();
-
-        return onJavaScriptThread<std::string>(reactHost_, [](facebook::jsi::Runtime& runtime) {
-            const facebook::jsi::Object events = runtime.global().getPropertyAsObject(runtime, "events");
-            const std::string joined = events.getPropertyAsFunction(runtime, "join")
-                                           .callWithThis(runtime, events, ",")
-                                           .getString(runtime)
-                                           .utf8(runtime);
-
-            events.setProperty(runtime, "length", 0);
-
-            return joined;
-        });
+        return sendAndTakeEvents(reactHost_, *fabricHost_, events);
     }
 
     /** The lines the ring is drawn around, or none when no link has it. */

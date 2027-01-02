@@ -83,4 +83,4 @@ const exerciseComposer = async (session: Session): Promise<void> => {
   await checkDraft(session, "composer-feed-click", PLACEHOLDER);
 };
 
-export { exerciseComposer };
+export { chord, click, exerciseComposer, press };

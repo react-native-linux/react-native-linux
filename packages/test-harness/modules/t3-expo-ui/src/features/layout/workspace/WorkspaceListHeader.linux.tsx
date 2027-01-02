@@ -50,6 +50,8 @@ export function WorkspaceListHeader({ sidebar, filter, onOpenSettings, onOpenEnv
       <Modal transparent visible={open} onRequestClose={close}>
         <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
         <ScrollView
+          // The app's chords stay out of the screen behind the menu.
+          onKeyDown={(event) => event.stopPropagation()}
           className="rounded-2xl border border-border bg-screen"
           contentContainerClassName="gap-3 p-3"
           style={{ marginTop: 64, marginLeft: 8, width: sidebar.width - 16, flexGrow: 0 }}
