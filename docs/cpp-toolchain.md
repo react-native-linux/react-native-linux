@@ -9997,6 +9997,14 @@ shares the container-matrix decision with #349 and #356's e2e.
    and restoring both as hazard 2 does; a Release configure's `-O3` still follows it. Hermes' `assert`s stay on in
    Debug, because they follow `NDEBUG`. `HermesBuildTest` fails while `HermesInternal.getRuntimeProperties().Build`
    answers `SlowDebug`. Without the slow-debug checks but at `-O0`, `"main"` took 22.3 s.
+8. **Hermes' collector asserts on a reference that another thread just released** (#1099). JSI lets any thread release
+   a reference, and Hermes' finalizer thread does so for the functions a host object keeps. The collector checks that
+   the reference is in use, then asserts it again, so a release in between aborts a build with assertions. Without
+   them it is harmless: only the JavaScript thread, which is the one visiting, reuses a released slot.
+   [The patch](../packages/core/patches/hermes.patch) removes the second check, and a configure stops when it no longer
+   applies. Drop its weak half with a Hermes that has
+   [e70834c](https://github.com/facebook/hermes/commit/e70834cefc266ed69f8c4d79234dc226b75bf8fd), and all of it once
+   `HermesBuildTest` passes without it.
 
 ## First-build fix ledger (2026-09-01, clang 22, Arch)
 

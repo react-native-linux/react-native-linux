@@ -295,6 +295,16 @@ else()
     if(NOT TARGET hermesvm)
         message(FATAL_ERROR "Hermes did not define the hermesvm target; check the pinned Hermes version")
     endif()
+
+    # #1099. A build directory keeps its Hermes checkout, patched or not.
+    set(RNL_HERMES_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/patches/hermes.patch")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RNL_HERMES_PATCH}")
+    execute_process(COMMAND git apply --reverse --check "${RNL_HERMES_PATCH}"
+        WORKING_DIRECTORY "${hermes_SOURCE_DIR}" RESULT_VARIABLE RNL_HERMES_UNPATCHED ERROR_QUIET)
+    if(RNL_HERMES_UNPATCHED)
+        execute_process(COMMAND git apply "${RNL_HERMES_PATCH}"
+            WORKING_DIRECTORY "${hermes_SOURCE_DIR}" COMMAND_ERROR_IS_FATAL ANY)
+    endif()
 endif()
 
 target_link_libraries(jsi PUBLIC folly_runtime glog)
