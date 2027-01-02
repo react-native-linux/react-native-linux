@@ -643,7 +643,8 @@ void TextInputController::reconcile(TextInputField& field) {
 
     field.reactTreeText = reactTreeText;
     field.writtenEventCount = -1;
-    field.editor.reconcileProps(reactTreeText, static_cast<int>(stateData.mostRecentEventCount));
+    // Not the state's count: `writeState` replaces that with the field's own, which would pass any old value.
+    field.editor.reconcileProps(reactTreeText, field.shadowNode->getConcreteProps().mostRecentEventCount);
 }
 
 void TextInputController::publish(TextInputField& field) {

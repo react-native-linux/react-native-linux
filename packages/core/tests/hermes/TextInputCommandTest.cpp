@@ -167,11 +167,20 @@ globalThis.renderRow = () => {
   commit();
 };
 globalThis.render = (props) => {
-  field = fabric.cloneNodeWithNewProps(field, { ...props, mostRecentEventCount: eventCount });
+  field = fabric.cloneNodeWithNewProps(field, { mostRecentEventCount: eventCount, ...props });
   handles[0].stateNode.node = field;
   commit();
 };
 globalThis.unmount = () => commit(false);
+globalThis.renderWithoutCount = () => {
+  field = fabric.cloneNodeWithNewProps(field, { text: 'no count' });
+  commit();
+};
+// One render from before every key, after which the parent renders no more.
+globalThis.renderStale = () => {
+  globalThis.render({ text: 'stale', mostRecentEventCount: 0 });
+  globalThis.render = () => {};
+};
 globalThis.showMention = (text = '@you', style = {}) => {
   const value = node(4, 'TextInput', { accessible: true, width: 240, height: 48, text: 'see ', ...globalThis.fieldProps });
   const mention = node(6, 'RCTVirtualText', { color: 0xff0000ff | 0, ...style });
@@ -368,6 +377,46 @@ TEST_F(TypingTest, AFieldMountedAgainUnderItsTagStartsWithItsOwnValue) {
     EXPECT_EQ(painted().text, "draft");
     frame({});
     EXPECT_EQ(painted().text, "draft");
+}
+
+// JavaScript runs in order: the commit of the old value, then the state write of the key typed meanwhile.
+TEST_F(TypingTest, AValueOlderThanTheKeysIsRefusedAfterAStateWriteLandsOnIt) {
+    mount(kAccept);
+    press("d", "d");
+    settle();
+
+    std::promise<void> release = blockJavaScript();
+    reactHost_.reactInstance().getUnbufferedRuntimeExecutor()([](facebook::jsi::Runtime& runtime) {
+        runtime.global().getPropertyAsFunction(runtime, "renderStale").call(runtime);
+    });
+    press("e", "e");
+    release.set_value();
+    reactHost_.drainJavaScriptThread();
+    frame({});
+    EXPECT_EQ(painted().text, "abcde");
+
+    settle();
+    EXPECT_EQ(painted().text, "abcde");
+}
+
+TEST_F(TypingTest, AValueSetAfterTypingStoppedIsTakenWithoutACommand) {
+    mount(kAccept);
+    press("d", "d");
+    settle();
+
+    run("globalThis.render({ text: 'set by a button' });");
+    frame({});
+
+    EXPECT_EQ(painted().text, "set by a button");
+}
+
+TEST_F(TypingTest, AFieldWithoutAnEventCountTakesAValueBeforeItsFirstEdit) {
+    mount(kAccept);
+
+    run("globalThis.renderWithoutCount();");
+    frame({});
+
+    EXPECT_EQ(painted().text, "no count");
 }
 
 TEST_F(TypingTest, AStyleOnlyCommitIsInTheNextFrameFocusedOrNot) {

@@ -6883,6 +6883,11 @@ The rule, and both halves of it are load-bearing:
 **A value from React is adopted only when `reactTreeAttributedString` changed *and* the `mostRecentEventCount` it
 arrived with equals the buffer's.**
 
+The count is the one React stamped on the value, the `mostRecentEventCount` prop, and not the state's. `writeState`
+puts the field's own count into the state and leaves React's text there, so that pair would pass a value any number of
+keys old whenever a state write came between the commit and the frame that reads it. iOS pairs the state's count with
+the field's own buffer only, which the same write replaces.
+
 - Without the *changed* test, an uncontrolled field is emptied on every re-render: `TextInput.js` sends
   `text: ''` for a field with no `value`, and echoes the event count faithfully, so the counts match and an
   unconditional adopt would delete what the user typed.
