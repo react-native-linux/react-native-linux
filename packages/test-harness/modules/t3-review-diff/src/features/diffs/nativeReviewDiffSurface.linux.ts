@@ -44,7 +44,7 @@ import {
   type NativeReviewDiffLayout as Layout,
   type NativeReviewDiffScrollOffset as ScrollOffset,
   type NativeReviewDiffTokens as Tokens,
-} from "./nativeReviewDiffRows";
+} from "./nativeReviewDiffRows.linux";
 import type {
   NativeReviewDiffRow,
   NativeReviewDiffTheme,

@@ -23,7 +23,7 @@ const TITLES: readonly string[] = Array.from({ length: THREAD_COUNT }, (_thread,
 /** Adds two projects and the threads of `TITLES` to the server on `baseDirectory`, which holds everything it writes. */
 const seedThreads = async (
   baseDirectory: string,
-  runT3: (cliArguments: readonly string[]) => Promise<void>,
+  runT3: (cliArguments: readonly string[]) => Promise<unknown>,
 ): Promise<void> => {
   const projects = ["Alpha", "Beta"].map((name) => path.join(baseDirectory, "projects", name));
 

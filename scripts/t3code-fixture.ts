@@ -21,6 +21,7 @@ import { injectorBinaryPath, windowBinaryPath } from "./e2e-processes.ts";
 import type { Rig } from "./fixture-window.ts";
 import type { WindowRun } from "./e2e/t3code.ts";
 import { exerciseComposer } from "./t3code-composer.ts";
+import { exerciseReview } from "./t3code-review.ts";
 import { gradeScreenshot } from "./e2e/grade.ts";
 import { isRecord } from "./e2e/fields.ts";
 import path from "node:path";
@@ -29,6 +30,7 @@ import { runFixtureWindow } from "./fixture-window.ts";
 import { seedThreads } from "./e2e/t3code-threads.ts";
 import { tmpdir } from "node:os";
 import { waitUntil } from "./e2e/discovery.ts";
+import { withSessionBus } from "./headless-compositor.ts";
 
 const SUCCESSFUL_EXIT_STATUS = 0;
 const FAILURE_EXIT_STATUS = 1;
@@ -53,7 +55,7 @@ const fixtureDirectory = path.join(repositoryRoot, "build", "t3code");
 const bundlePath = path.join(fixtureDirectory, "index.linux.bundle.js");
 const overlayDirectory = path.join(fixtureDirectory, OVERLAY_DIRECTORY_NAME);
 /** The modules whose variants import nothing but T3 Code's own files from apps/mobile/src (#707). */
-const variantsDirectories = ["t3-expo-ui", "t3-composer-editor"].map((name) =>
+const variantsDirectories = ["t3-expo-ui", "t3-composer-editor", "t3-review-diff"].map((name) =>
   path.join(repositoryRoot, "packages", "test-harness", "modules", name, "src"),
 );
 const checkout = path.resolve(argv[CHECKOUT_ARGUMENT_INDEX] ?? env["T3CODE_ROOT"] ?? "");
@@ -134,11 +136,13 @@ const startServer = (baseDirectory: string): Server => {
   }
 };
 
-const runT3 = async (cliArguments: readonly string[]): Promise<void> => {
+const runT3 = async (cliArguments: readonly string[]): Promise<string> => {
   const options = { cwd: checkout, env: t3Environment, killSignal: "SIGKILL", timeout: SERVER_TIMEOUT_MS } as const;
 
   try {
-    await promisify(execFile)(execPath, [serverEntry, ...cliArguments], options);
+    const { stdout: output } = await promisify(execFile)(execPath, [serverEntry, ...cliArguments], options);
+
+    return output;
   } catch (error) {
     throw isRecord(error) && error["killed"] === true
       ? new Error(`"t3 ${cliArguments.join(" ")}" did not finish within ${String(SERVER_TIMEOUT_MS)} ms`, {
@@ -195,6 +199,7 @@ const runWithServer = async (server: Server, baseDirectory: string, rig: Rig): P
 
   rmSync(screenshotPath, { force: true });
   const link = buildPairingLink(pairingUrl);
+  const bus = { DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(baseDirectory, "bus")}` };
   reportRun(
     await runFixtureWindow({
       bundle: bundlePath,
@@ -206,9 +211,10 @@ const runWithServer = async (server: Server, baseDirectory: string, rig: Rig): P
           await exerciseThreads(session);
           await exerciseCodeFence(session, baseDirectory, runT3);
           await exerciseComposer(session);
+          await exerciseReview(session, { baseDirectory, environment: { ...env, ...bus }, goldensDirectory, runT3 });
         }),
       rig,
-      scenario: { env: {}, name: SCENARIO_NAME, windowFlags: ["--no-decorations", link] },
+      scenario: { env: bus, name: SCENARIO_NAME, windowFlags: ["--no-decorations", link] },
       screenshotPath: path.join(artifactsDirectory, "restored.png"),
     }),
   );
@@ -221,7 +227,7 @@ const runAgainstServer = async (rig: Rig): Promise<void> => {
     const server = startServer(baseDirectory);
 
     try {
-      await runWithServer(server, baseDirectory, rig);
+      await withSessionBus(baseDirectory, () => runWithServer(server, baseDirectory, rig));
     } finally {
       await stopServer(server);
     }
