@@ -399,6 +399,35 @@ TEST_F(TypingTest, AValueOlderThanTheKeysIsRefusedAfterAStateWriteLandsOnIt) {
     EXPECT_EQ(painted().text, "abcde");
 }
 
+TEST_F(TypingTest, AnOldValueAHiddenFieldKeptInItsStateIsRefused) {
+    mount(kAccept);
+    run("globalThis.rerender = globalThis.render; globalThis.render = () => {};");
+    press("d", "d");
+    press("e", "e");
+    settle();
+
+    run("rerender({ text: 'abcd', mostRecentEventCount: 1 });"
+        "rerender({ text: 'abcde', mostRecentEventCount: 2, display: 'none' });");
+    frame({});
+    run("rerender({ display: 'flex', mostRecentEventCount: 2 });");
+    frame({});
+
+    EXPECT_EQ(painted(), (PaintedField{.text = "abcde", .caret = 5}));
+}
+
+TEST_F(TypingTest, AParentThatDeclinesTheLastKeyBeforeAFrameReadsEitherCommitIsObeyed) {
+    mount("(text) => text.replace('e', '')");
+
+    std::promise<void> release = blockJavaScript();
+    press("d", "d");
+    press("e", "e");
+    release.set_value();
+    reactHost_.drainJavaScriptThread();
+    frame({});
+
+    EXPECT_EQ(painted(), (PaintedField{.text = "abcd", .caret = 4}));
+}
+
 TEST_F(TypingTest, AValueSetAfterTypingStoppedIsTakenWithoutACommand) {
     mount(kAccept);
     press("d", "d");

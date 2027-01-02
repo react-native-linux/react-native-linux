@@ -643,8 +643,11 @@ void TextInputController::reconcile(TextInputField& field) {
 
     field.reactTreeText = reactTreeText;
     field.writtenEventCount = -1;
-    // Not the state's count: `writeState` replaces that with the field's own, which would pass any old value.
-    field.editor.reconcileProps(reactTreeText, field.shadowNode->getConcreteProps().mostRecentEventCount);
+    // Neither count is React's alone: `writeState` replaces the state's with the field's own, and a hidden field is not
+    // laid out, so its state keeps the text of an older commit under the prop's newer count.
+    const int eventCount = std::min(static_cast<int>(stateData.mostRecentEventCount),
+                                    field.shadowNode->getConcreteProps().mostRecentEventCount);
+    field.editor.reconcileProps(reactTreeText, eventCount);
 }
 
 void TextInputController::publish(TextInputField& field) {
